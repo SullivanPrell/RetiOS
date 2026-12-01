@@ -509,14 +509,14 @@ private struct AttachmentsView: View {
 
 #if canImport(UIKit)
 import UIKit
-private func platformImage(_ data: Data) -> Image? {
+func platformImage(_ data: Data) -> Image? {
   UIImage(data: data).map { Image(uiImage: $0) }
 }
 #elseif canImport(AppKit)
 import AppKit
-private func platformImage(_ data: Data) -> Image? {
+func platformImage(_ data: Data) -> Image? {
   NSImage(data: data).map { Image(nsImage: $0) }
 }
 #else
-private func platformImage(_ data: Data) -> Image? { nil }
+func platformImage(_ data: Data) -> Image? { nil }
 #endif

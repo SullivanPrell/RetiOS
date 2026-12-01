@@ -439,12 +439,11 @@ final class MicronSyntaxTests: XCTestCase {
     assertTokens("`[url", [(.linkDelimiter, 0, 2)])
   }
 
+  /// `parseLink` consumes through the "]" whether or not the URL is empty
+  /// (MicronParser.py:1055), so the whole link renders nothing.
   func testLinkWithEmptyUrlIsDiscardedEntirely() {
-    assertTokens("`[]", [(.linkDelimiter, 0, 2)])
-    // Only "`[" is consumed, so the rest is re-read as ordinary text—which
-    // means the separator backtick now introduces a command, and "`]" is not
-    // one. That second deletion is the parser's behaviour, not an artefact.
-    assertTokens("`[label`]", [(.linkDelimiter, 0, 2), (.unknownCommand, 7, 2)])
+    assertTokens("`[]", [(.unknownCommand, 0, 3)])
+    assertTokens("`[label`]x", [(.unknownCommand, 0, 9)])
   }
 
   // MARK: - Fields
@@ -575,6 +574,7 @@ final class MicronSyntaxTests: XCTestCase {
       `c`F00f`f``
       `:anchor
       `{/page/p`5}
+      `(Logo`:/media/l.webp)
       `[Label`url`a|b]
       `<32|name`value>
       `Q
@@ -683,16 +683,13 @@ final class MicronSyntaxTests: XCTestCase {
     XCTAssertEqual(unclosed[0].range, NSRange(location: 4, length: 2))
     XCTAssertTrue(unclosed[0].message.contains("closing ]"))
 
-    // Two diagnostics: the dead link, then the "`]" the rescan turns into an
-    // unknown command.
+    // One diagnostic: `parseLink` consumes the dead link through its "]"
+    // (MicronParser.py:1055), so nothing inside it is read again.
     let empty = MicronLinter.diagnostics(in: "`[label`]")
-    XCTAssertEqual(empty.count, 2)
-    XCTAssertEqual(empty[0].severity, .error)
-    // The diagnostic spans the whole attempted link even though only the
-    // "`[" is consumed.
-    XCTAssertEqual(empty[0].range, NSRange(location: 0, length: 9))
-    XCTAssertTrue(empty[0].message.contains("no URL"))
-    XCTAssertTrue(empty[1].message.contains("`]"))
+    XCTAssertEqual(empty.count, 1)
+    XCTAssertEqual(empty.first?.severity, .error)
+    XCTAssertEqual(empty.first?.range, NSRange(location: 0, length: 9))
+    XCTAssertTrue(empty.first?.message.contains("no URL") ?? false)
   }
 
   func testWellFormedLinksDoNotLint() {
@@ -814,5 +811,40 @@ final class MicronSyntaxTests: XCTestCase {
       "unexpected: \(messages(page))"
     )
     XCTAssertFalse(MicronSyntax.tokens(in: page).isEmpty)
+  }
+
+  // MARK: - NomadNetSwift 1.6.0 constructs
+
+  /// `parseLine` strips a collapsible prefix and parses the rest as a heading.
+  func testCollapsibleHeadingPrefixIsAHeadingMarker() {
+    assertTokens(
+      "`->Title",
+      [(.headingMarker, 0, 2), (.headingMarker, 2, 1), (.headingText, 3, 5)])
+    XCTAssertEqual(messages("`+>Open\n`->Closed"), [])
+  }
+
+  /// `parseLine` consumes a whole image line, or drops it when it's malformed.
+  func testImageLineIsOneTokenAndAMalformedOneIsFlagged() {
+    assertTokens("`(Logo`w=4`:/media/l.webp)", [(.image, 0, 26)])
+    XCTAssertEqual(messages("`(Logo`:/media/l.webp)"), [])
+    XCTAssertEqual(messages("`(no url)").count, 1)
+    XCTAssertEqual(messages("`(Logo`:/media/l.webp").count, 1)
+  }
+
+  /// `parseLink` drops a link with more than three parts.
+  func testLinkWithFourPartsIsDropped() {
+    XCTAssertTrue(messages("`[a`b`c`d]").first?.contains("more than three") ?? false)
+    assertTokens("`[a`b`c`d]", [(.unknownCommand, 0, 10)])
+  }
+
+  /// A `WxR` descriptor is part of the field, as `parseField` reads it.
+  func testMultiRowFieldDescriptorIsAField() {
+    assertTokens(
+      "`<20x5|msg`>",
+      [
+        (.fieldDelimiter, 0, 2), (.fieldDescriptor, 2, 8), (.fieldDelimiter, 10, 1),
+        (.fieldDelimiter, 11, 1),
+      ])
+    XCTAssertEqual(messages("`<20x5|msg`>"), [])
   }
 }

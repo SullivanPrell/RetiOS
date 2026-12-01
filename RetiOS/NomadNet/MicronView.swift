@@ -11,12 +11,15 @@
 import NomadNet
 import SwiftUI
 
-/// Renders a parsed Micron AST ([MicronNode]) into SwiftUI views.
+/// Renders a parsed Micron page into SwiftUI views.
 ///
 /// Form fields are rendered as interactive controls. When a link is tapped,
-/// `onLinkTapped` is called with the link and the fields it submits.
+/// `onLinkTapped` is called with the link and the fields it submits. A collapsible
+/// heading toggles its section when tapped (Browser.py:1155-1178).
 struct MicronView: View {
-  let nodes: [MicronNode]
+  let page: NomadNet.MicronPage
+  /// Fetches a page image's bytes. `nil` keeps every image as its alt-text placeholder.
+  var loadImage: ((MicronImage) async -> Data?)?
   /// Called when a link is tapped.
   ///
   /// The second argument holds the `field_` values the link submits, keyed by
@@ -24,21 +27,53 @@ struct MicronView: View {
   var onLinkTapped: ((MicronLink, [String: String]) -> Void)?
 
   @State private var form = MicronForm()
+  @State private var collapsed: Set<Int> = []
 
   var body: some View {
+    let hidden = MicronFold.hidden(page, collapsed: collapsed)
     LazyVStack(alignment: .leading, spacing: 1) {
-      ForEach(Array(nodes.enumerated()), id: \.offset) { _, node in
-        MicronNodeView(
-          node: node,
-          form: $form,
-          onLinkTapped: { link in
-            onLinkTapped?(link, form.submission(for: link.fields, in: nodes))
-          }
-        )
+      ForEach(page.nodes.indices.filter { !hidden.contains($0) }, id: \.self) { index in
+        row(index)
       }
     }
-    .onAppear { form = MicronForm(defaultsFrom: nodes) }
-    .onChange(of: nodes) { _, newNodes in form = MicronForm(defaultsFrom: newNodes) }
+    .onAppear { reset(page) }
+    .onChange(of: page) { _, newPage in reset(newPage) }
+  }
+
+  /// Field defaults come from every node, so a field in a collapsed section still submits.
+  private func reset(_ page: NomadNet.MicronPage) {
+    form = MicronForm(defaultsFrom: page.nodes)
+    collapsed = MicronFold.initiallyCollapsed(page)
+  }
+
+  @ViewBuilder
+  private func row(_ index: Int) -> some View {
+    let node = page.nodes[index]
+    if page.collapsibles[index] != nil {
+      let isCollapsed = collapsed.contains(index)
+      Button {
+        collapsed.formSymmetricDifference([index])
+      } label: {
+        nodeView(MicronFold.heading(node, collapsed: isCollapsed, in: page))
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+      .accessibilityHint("Shows or hides this section")
+    } else {
+      nodeView(node)
+    }
+  }
+
+  private func nodeView(_ node: MicronNode) -> MicronNodeView {
+    MicronNodeView(
+      node: node,
+      form: $form,
+      loadImage: loadImage,
+      onLinkTapped: { link in
+        onLinkTapped?(link, form.submission(for: link.fields, in: page.nodes))
+      }
+    )
   }
 
   /// A row of text spans as one paragraph, so it wraps as NomadNet's `urwid.Text` does.
@@ -82,7 +117,20 @@ struct MicronView: View {
   }
 
   /// NomadNet's section indent: two cells per level past the first (MicronParser.py:696-700).
-  static func indent(_ depth: Int) -> CGFloat { CGFloat(max(0, depth - 1) * 2 * 8) }
+  static func indent(_ depth: Int) -> CGFloat { CGFloat(max(0, depth - 1) * 2) * cellWidth }
+
+  /// The width of one terminal cell, in points.
+  static let cellWidth: CGFloat = 8
+  /// The height of one terminal row, in points.
+  static let cellHeight: CGFloat = 16
+
+  static func frameAlignment(_ alignment: MicronAlignment?) -> Alignment {
+    switch alignment {
+    case .center: return .center
+    case .right: return .trailing
+    case .left, nil: return .leading
+    }
+  }
 }
 
 // MARK: - Node
@@ -90,6 +138,7 @@ struct MicronView: View {
 private struct MicronNodeView: View {
   let node: MicronNode
   @Binding var form: MicronForm
+  var loadImage: ((MicronImage) async -> Data?)?
   var onLinkTapped: ((MicronLink) -> Void)?
 
   var body: some View {
@@ -121,7 +170,7 @@ private struct MicronNodeView: View {
       VStack(alignment: .leading, spacing: 0) {
         let lines = MicronTable.nodes(rows: rows, alignment: alignment, maxWidth: maxWidth)
         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-          MicronNodeView(node: line, form: $form, onLinkTapped: onLinkTapped)
+          MicronNodeView(node: line, form: $form, loadImage: loadImage, onLinkTapped: onLinkTapped)
         }
       }
       .font(.body.monospaced())
@@ -133,11 +182,7 @@ private struct MicronNodeView: View {
       EmptyView()
 
     case .image(let image, let depth):
-      // shortcut: shows the alt text only; fetch and draw the image when Pages gets image loading.
-      Text(image.altText.isEmpty ? image.url : image.altText)
-        .italic()
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, MicronView.indent(depth))
+      MicronImageView(image: image, depth: depth, loadImage: loadImage)
     }
   }
 
@@ -254,12 +299,17 @@ private struct MicronFieldView: View {
   var body: some View {
     switch field.fieldType {
     case .text:
-      TextField(placeholder, text: textBinding)
-        .textFieldStyle(.roundedBorder)
-        .frame(maxWidth: fieldWidth)
-        .font(.caption.monospaced())
-        .autocorrectionDisabled()
-        .rnsNoAutocapitalization()
+      // A `WxR` field shows R rows (MicronParser.py:984-995).
+      TextField(
+        placeholder, text: textBinding,
+        axis: MicronForm.lines(field) == nil ? .horizontal : .vertical
+      )
+      .lineLimit(MicronForm.lines(field) ?? 1, reservesSpace: true)
+      .textFieldStyle(.roundedBorder)
+      .frame(maxWidth: fieldWidth)
+      .font(.caption.monospaced())
+      .autocorrectionDisabled()
+      .rnsNoAutocapitalization()
 
     case .masked:
       SecureField(placeholder, text: textBinding)
@@ -326,6 +376,41 @@ private struct MicronFieldView: View {
 
   private var isRadioSelected: Bool {
     form.values[field.name] == field.value
+  }
+}
+
+// MARK: - Image
+
+/// A page image, drawn once its bytes load, and its alt text until then (Browser.py:953-996).
+///
+/// `w=` and `h=` bound it in cells when they're all digits (MicronParser.py:261-265).
+private struct MicronImageView: View {
+  let image: MicronImage
+  let depth: Int
+  var loadImage: ((MicronImage) async -> Data?)?
+  @State private var data: Data?
+
+  var body: some View {
+    Group {
+      if let data, let picture = platformImage(data) {
+        picture
+          .resizable()
+          .scaledToFit()
+          .frame(
+            maxWidth: MicronMedia.cells(image.width).map { CGFloat($0) * MicronView.cellWidth },
+            maxHeight: MicronMedia.cells(image.height).map { CGFloat($0) * MicronView.cellHeight }
+          )
+          .accessibilityLabel(image.altText)
+          .accessibilityHidden(image.altText.isEmpty)
+      } else {
+        Text(image.altText.isEmpty ? image.url : image.altText)
+          .italic()
+          .foregroundStyle(.secondary)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: MicronView.frameAlignment(image.alignment))
+    .padding(.leading, MicronView.indent(depth))
+    .task(id: image.url) { data = await loadImage?(image) }
   }
 }
 

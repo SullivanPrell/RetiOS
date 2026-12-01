@@ -167,7 +167,10 @@ struct NomadNetBrowserContent: View {
             .padding(.top, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        MicronView(nodes: nomadNet.currentNodes) { link, fields in
+        MicronView(
+          page: nomadNet.currentPage ?? NomadNet.MicronPage(nodes: []),
+          loadImage: { await nomadNet.imageData(for: $0) }
+        ) { link, fields in
           handleLink(link, fields: fields)
         }
         .id(nomadNet.currentURL?.toString() ?? "")

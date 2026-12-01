@@ -126,17 +126,64 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     }
   }
 
-  /// Recall the identity, build the destination, and run the link + page request.
-  ///
-  /// Only called once a path is known.
+  /// Run the page request once a path is known.
   private func establishAndRequest(
     _ url: NomadNetURL,
     fields: [String: String],
     destHash: Data,
     transport: Transport
   ) {
+    // Build the request data as an INLINE msgpack map and submit it via the
+    // nativeValue overload—NOT encode()+data:, which re-wraps the already-packed
+    // Data as a msgpack .bytes value (double-packing), so a Python NomadNet node
+    // reads bytes instead of a dict and drops every field/var. See bugs/008.
+    let requestValue = NomadNetBrowser.encodeValue(fields: fields, variables: url.variables) ?? .nil
+    linkRequest(destHash: destHash, path: url.path, value: requestValue, transport: transport) {
+      [weak self] result in
+      switch result {
+      case .success(let data): self?.handleResponse(data, url: url)
+      case .failure(let failure): self?.onError?(failure.reason, url)
+      }
+    }
+  }
+
+  /// Fetch a page image from its node's `/media` handler, as `Browser.__load_image` does
+  /// (Browser.py:983-996).
+  ///
+  /// - Returns: The response bytes, or `nil` when there's no path yet or the request fails.
+  // shortcut: with no path it requests one and returns nil, where Python waits and retries;
+  // retry when a page with cross-node images needs it.
+  func fetchMedia(hash: Data, path: String) async -> Data? {
+    guard let transport else { return nil }
+    guard transport.hasPath(to: hash) else {
+      try? transport.requestPath(for: hash)
+      return nil
+    }
+    return await withCheckedContinuation { continuation in
+      linkRequest(
+        destHash: hash, path: "/media", value: MicronMedia.request(path: path),
+        transport: transport
+      ) { continuation.resume(returning: try? $0.get()) }
+    }
+  }
+
+  /// Why a link request ended without a response.
+  struct RequestFailure: Error {
+    let reason: String
+  }
+
+  /// Recall the identity, build the destination, link, and send one request.
+  ///
+  /// Only called once a path is known. `completion` runs exactly once.
+  private func linkRequest(
+    destHash: Data,
+    path: String,
+    value: MsgPack.Value,
+    transport: Transport,
+    completion: @escaping (Result<Data, RequestFailure>) -> Void
+  ) {
     guard let remoteIdentity = Identity.recall(destinationHash: destHash) else {
-      onError?("Destination not yet known — wait for announce", url)
+      completion(.failure(RequestFailure(reason: "Destination not yet known — wait for announce")))
       return
     }
 
@@ -150,15 +197,11 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
         aspects: ["node"]
       )
     } catch {
-      onError?("Failed to build destination: \(error.localizedDescription)", url)
+      completion(
+        .failure(
+          RequestFailure(reason: "Failed to build destination: \(error.localizedDescription)")))
       return
     }
-
-    // Build the request data as an INLINE msgpack map and submit it via the
-    // nativeValue overload—NOT encode()+data:, which re-wraps the already-packed
-    // Data as a msgpack .bytes value (double-packing), so a Python NomadNet node
-    // reads bytes instead of a dict and drops every field/var. See bugs/008.
-    let requestValue = NomadNetBrowser.encodeValue(fields: fields, variables: url.variables) ?? .nil
 
     // One-shot latch shared by every terminal path (response / failure /
     // establishment timeout / link close). Ensures exactly one of them
@@ -166,6 +209,10 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     // successful load does NOT make `onClosed` fire a spurious error over the
     // page the user just loaded.
     let concluded = ConclusionLatch()
+    let fail = { (reason: String) in
+      guard concluded.claim() else { return }
+      completion(.failure(RequestFailure(reason: reason)))
+    }
 
     do {
       let link = try Link.initiate(destination: dest, transport: transport)
@@ -181,44 +228,36 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
           try? l.identify(as: identity)
         }
         // Route a thrown request (for example, the link went stale between
-        // establishment and this call) to onError instead of swallowing it
-        // with `try?`—otherwise no callback ever fires and the UI spins
+        // establishment and this call) to the failure path instead of swallowing
+        // it with `try?`—otherwise no callback ever fires and the UI spins
         // forever with no feedback.
         do {
           try l.request(
-            path: url.path,
-            nativeValue: requestValue,
-            responseCallback: { [weak self] data, _ in
+            path: path,
+            nativeValue: value,
+            responseCallback: { data, _ in
               guard concluded.claim() else { return }
-              self?.handleResponse(data, url: url)
+              completion(.success(data))
               try? l.teardown()
             },
-            failedCallback: { [weak self] reason, _ in
-              guard concluded.claim() else { return }
-              self?.onError?(reason, url)
+            failedCallback: { reason, _ in
+              fail(reason)
               try? l.teardown()
             },
-            timeout: timeout
+            timeout: self.timeout
           )
         } catch {
-          guard concluded.claim() else { return }
-          self.onError?("Request failed: \(error.localizedDescription)", url)
+          fail("Request failed: \(error.localizedDescription)")
           try? l.teardown()
         }
       }
-      link.onTimeout = { [weak self] _ in
-        guard concluded.claim() else { return }
-        self?.onError?("Link establishment timed out", url)
-      }
+      link.onTimeout = { _ in fail("Link establishment timed out") }
       // Surface an unexpected link close (before a response concluded) as an
       // error rather than an endless spinner. The success/failure paths above
       // claim the latch before their own teardown, so a normal close is a no-op.
-      link.onClosed = { [weak self] _ in
-        guard concluded.claim() else { return }
-        self?.onError?("Link closed before the page loaded", url)
-      }
+      link.onClosed = { _ in fail("Link closed before the page loaded") }
     } catch {
-      onError?(error.localizedDescription, url)
+      completion(.failure(RequestFailure(reason: error.localizedDescription)))
     }
   }
 }
