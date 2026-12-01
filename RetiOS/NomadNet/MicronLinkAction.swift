@@ -30,7 +30,8 @@ struct MicronForm: Equatable {
 
   /// The defaults the markup sets.
   ///
-  /// A later prechecked radio wins, as `urwid.RadioButton` unsets the rest of its group.
+  /// The last prechecked radio of a name is selected: NomadNet leaves every prechecked
+  /// `urwid.RadioButton` on, and its walk keeps the last one's value (Browser.py:429-433).
   init(defaultsFrom nodes: [MicronNode]) {
     for field in Self.fields(in: nodes) {
       switch field.fieldType {
