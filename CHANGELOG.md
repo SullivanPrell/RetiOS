@@ -5,6 +5,8 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+## [0.9.1]—NomadNet pages load, and Micron forms send what NomadNet sends
+
 ### Fixed
 
 - **NomadNet pages load again.** RetiOS builds on ReticulumSwift 1.31.1, which grinds a link
@@ -20,6 +22,13 @@ and `MARKETING_VERSION` in `project.yml`.
 - **Micron pages render closer to NomadNet.** A table draws as a box, with its Micron markup
   parsed. A line with styled words wraps as one paragraph. Background colors and section
   indentation show, and `gNN` greys match urwid's percentage.
+
+### Changed
+
+- RetiOS builds on ReticulumSwift 1.32.0. A resource transfer times each stage as Python RNS
+  does, so a lost part on a TCP link costs well under a second, not 30 s. A second announce in
+  the same second waits 2.5 s instead of being dropped by peers. Channel messages retry as late as
+  Python's do.
 
 ## [0.9.0]—background mail, and a Mac app that keeps running
 

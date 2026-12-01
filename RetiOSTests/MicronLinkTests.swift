@@ -68,7 +68,7 @@ final class MicronLinkTests: XCTestCase {
     XCTAssertEqual(submission("`<a`1>\n`<b`2>", link: ["b", "x=1"]), ["b": "2"])
   }
 
-  func testLastPrecheckedRadioWinsAsInAnURWIDGroup() {
+  func testLastPrecheckedRadioIsSent() {
     let markup = "`<^|size|s|*`>S\n`<^|size|l|*`>L"
     XCTAssertEqual(submission(markup, link: ["size"]), ["size": "l"])
   }
