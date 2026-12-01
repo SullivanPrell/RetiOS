@@ -167,8 +167,8 @@ struct NomadNetBrowserContent: View {
             .padding(.top, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        MicronView(nodes: nomadNet.currentNodes) { link, formValues in
-          handleLink(link, formValues: formValues)
+        MicronView(nodes: nomadNet.currentNodes) { link, fields in
+          handleLink(link, fields: fields)
         }
         .id(nomadNet.currentURL?.toString() ?? "")
         .padding()
@@ -206,77 +206,11 @@ struct NomadNetBrowserContent: View {
     nomadNet.navigate(to: trimmed)
   }
 
-  private func handleLink(_ link: MicronLink, formValues: [String: String] = [:]) {
-    let target = link.url
-    guard !target.isEmpty else { return }
-
-    // Skip in-page anchors and RRC links—not page navigation.
-    if target.hasPrefix("#") || target.hasPrefix("rrc://") { return }
-
-    // Split the link's data items into form-field references and inline
-    // variable assignments. A bare name (`who`) is a form-field reference:
-    // send the field's current value as `field_<name>`. A `name=value` item
-    // is a URL variable: send as `var_<name>`. Mirrors Python's NomadNet
-    // Browser—a submitted form field MUST reach the node as `field_<name>`,
-    // not as a URL variable, or the node's request handler never sees it.
-    // (Previously every item was flattened into the URL as `name=value`, so
-    // form fields were mis-sent as `var_*` and inline variables were dropped.)
-    var fieldValues: [String: String] = [:]  // → field_<name>
-    var urlVariables: [String: String] = [:]  // → var_<name>
-    for item in link.fields {
-      if let eq = item.firstIndex(of: "=") {
-        let name = String(item[..<eq])
-        if !name.isEmpty { urlVariables[name] = String(item[item.index(after: eq)...]) }
-      } else if let value = formValues[item], !value.isEmpty {
-        fieldValues[item] = value
-      }
-    }
-    let suffix =
-      urlVariables.isEmpty
-      ? ""
-      : "`" + urlVariables.map { "\($0.key)=\($0.value)" }.joined(separator: "|")
-
-    if target.hasPrefix("/") {
-      // Root-relative path: prepend current node hash.
-      if let current = nomadNet.currentURL {
-        let combined = current.destinationHash.hexString + ":" + target + suffix
-        nomadNet.navigate(to: combined, fields: fieldValues)
-      }
-    } else if target.hasPrefix(":") {
-      // Colon-prefixed path (":page/about.mu" or ":/page/about.mu")—relative
-      // to current node; strip the leading colon.
-      if let current = nomadNet.currentURL {
-        let path = String(target.dropFirst())
-        let combined = current.destinationHash.hexString + ":" + path + suffix
-        nomadNet.navigate(to: combined, fields: fieldValues)
-      }
-    } else {
-      // Determine whether this is an absolute NomadNet URL:
-      // must start with exactly 32 hex chars, optionally followed by ":".
-      let hexLen = NomadNetURL.hashHexLength
-      let looksAbsolute =
-        target.count >= hexLen
-        && String(target.prefix(hexLen)).allSatisfy(\.isHexDigit)
-        && (target.count == hexLen
-          || String(target.dropFirst(hexLen)).hasPrefix(":"))
-
-      if looksAbsolute {
-        nomadNet.navigate(to: target + suffix, fields: fieldValues)
-      } else if let current = nomadNet.currentURL {
-        // Relative path—resolve against the directory of the current page.
-        // for example, current path "/page/index.mu" + target "contact" → "/page/contact"
-        let currentDir = (current.path as NSString).deletingLastPathComponent
-        let base = currentDir.isEmpty ? "" : currentDir
-        let resolvedPath =
-          base.hasSuffix("/")
-          ? base + target
-          : base + "/" + target
-        let combined = current.destinationHash.hexString + ":" + resolvedPath + suffix
-        nomadNet.navigate(to: combined, fields: fieldValues)
-      } else {
-        // No current page context; pass through and let the parser report the error.
-        nomadNet.navigate(to: target + suffix, fields: fieldValues)
-      }
+  private func handleLink(_ link: MicronLink, fields: [String: String]) {
+    switch MicronLinkAction.resolve(link, current: nomadNet.currentURL) {
+    case .page(let url)?: nomadNet.navigate(to: url, fields: fields)
+    case .unsupported(let message)?: nomadNet.showLinkError(message)
+    case nil: break
     }
   }
 }

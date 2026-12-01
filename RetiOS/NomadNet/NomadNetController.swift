@@ -176,6 +176,9 @@ final class NomadNetController {
     navigate(to: url, fields: fields)
   }
 
+  /// Show why a tapped link didn't load, over the current page.
+  func showLinkError(_ message: String) { errorMessage = message }
+
   /// Navigate to a page, optionally carrying form-field values. `fields` are
   /// sent to the node as `field_<name>` (widget/form inputs), distinct from the
   /// URL's `var_<name>` variables—matching Python's NomadNet Browser.

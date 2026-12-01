@@ -10,6 +10,16 @@ and `MARKETING_VERSION` in `project.yml`.
 - **NomadNet pages load again.** RetiOS builds on ReticulumSwift 1.31.1, which grinds a link
   request's stamped key on every core. A NomadNet node announces a link cost of 17.8 by default,
   and on one core the phone often ran out the 15 s limit before the page request went out.
+- **NomadNet forms send what NomadNet sends.** A `*` link submits every field. A checkbox sends
+  its own value, only when checked, and checked boxes that share a name send their values joined
+  with commas. An empty text field is still sent. Before, a `*` link sent nothing and a checkbox
+  sent `true` or `false`.
+- **`nnn@`, `lxmf@`, `rrc@` and `p:` links no longer request a page that doesn't exist.** An
+  `nnn@` link opens the node. The others, and `#anchor` and `rrc://` links, show that RetiOS
+  can't open them yet.
+- **Micron pages render closer to NomadNet.** A table draws as a box, with its Micron markup
+  parsed. A line with styled words wraps as one paragraph. Background colors and section
+  indentation show, and `gNN` greys match urwid's percentage.
 
 ## [0.9.0]—background mail, and a Mac app that keeps running
 
