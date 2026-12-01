@@ -55,7 +55,7 @@ enum MicronTokenKind: String, CaseIterable, Sendable {
   case headingMarker, headingText
   case sectionReset, divider
   case styleTag, colorTag, alignTag, resetTag
-  case anchor, partial
+  case anchor, partial, image
   case linkDelimiter, linkLabel, linkURL, linkField
   case fieldDelimiter, fieldDescriptor, fieldData
   case unknownCommand
@@ -307,6 +307,16 @@ private struct MicronScanner {
       return
     }
 
+    // 2a. Collapsible heading. "`+" or "`-" before a ">" is stripped and the line
+    //     is a heading, before the field and comment checks (MicronParser.py:488-494).
+    if hi - lo > 2, chars[lo] == "`", chars[lo + 1] == "+" || chars[lo + 1] == "-",
+      chars[lo + 2] == ">"
+    {
+      emit(.headingMarker, lo, lo + 2)
+      scanLine(lo + 2, hi)
+      return
+    }
+
     // 3. Comment. Checked on the raw first character, *before* the escape
     //    prefix and before table buffering.
     if chars[lo] == "#" {
@@ -366,6 +376,21 @@ private struct MicronScanner {
     //    whole line is one token.
     if work + 1 < hi, chars[work] == "`", chars[work + 1] == "{" {
       emit(.partial, work, hi)
+      return
+    }
+
+    // 7a. Image. The whole line is consumed; `parseImage` drops it when there's no ")"
+    //     after the first character or no "`" before the last ")" (MicronParser.py:221-227).
+    if work + 1 < hi, chars[work] == "`", chars[work + 1] == "(" {
+      emit(.image, work, hi)
+      let body = Array(chars[(work + 2)..<hi])
+      let close = body.lastIndex(of: ")") ?? 0
+      if close == 0 || !body[..<close].contains("`") {
+        diagnose(
+          .error, work, hi,
+          "Image line is malformed, so the parser drops the whole line. "
+            + "Write `(alt`url) with an optional `w=, `h= or `a= between them.")
+      }
       return
     }
 
@@ -558,16 +583,22 @@ private struct MicronScanner {
               "Link is missing its closing ] — the parser drops the `[ "
                 + "and renders the rest of the line as text.")
           case .emptyURL(let end):
-            // As with every other failed construct: only the "`["
-            // is consumed, so the brackets' contents carry on being
-            // scanned as ordinary text. The *diagnostic* spans the
-            // whole attempted link, which is what the author needs
-            // to see; the token does not.
-            emit(.linkDelimiter, tagStart, index + 1)
+            // `parseLink` consumes through the "]" either way (MicronParser.py:1055).
+            emit(.unknownCommand, tagStart, end + 1)
             diagnose(
               .error, tagStart, end + 1,
               "Link has no URL — the parser drops the whole link, label "
                 + "included. Write `[label`url].")
+            index = end + 1
+            continue
+          case .tooManyParts(let end):
+            emit(.unknownCommand, tagStart, end + 1)
+            diagnose(
+              .error, tagStart, end + 1,
+              "Link has more than three `-separated parts — the parser drops "
+                + "the whole link. Write `[label`url`fields].")
+            index = end + 1
+            continue
           }
 
         default:
@@ -642,6 +673,7 @@ private struct MicronScanner {
     case ok(separators: [Int], end: Int)
     case unclosed
     case emptyURL(end: Int)
+    case tooManyParts(end: Int)
   }
 
   private func parseLink(from start: Int, to hi: Int) -> LinkParse {
@@ -653,6 +685,9 @@ private struct MicronScanner {
       if chars[index] == "`" { separators.append(index) }
       index += 1
     }
+
+    // A fourth component leaves the URL empty (MicronParser.py:1070-1071).
+    guard separators.count <= 2 else { return .tooManyParts(end: end) }
 
     // `parseLink` splits on "`": with one component that component is the
     // URL (not the label), with two or more the second is. An empty URL
@@ -676,9 +711,6 @@ private struct MicronScanner {
       } else {
         emit(.linkURL, separators[0] + 1, separators[1])
         emit(.linkDelimiter, separators[1], separators[1] + 1)
-        // The parser only ever reads components[2], so a fourth
-        // backtick-separated chunk is silently ignored; it is covered by
-        // this one token rather than pretending it means anything.
         emit(.linkField, separators[1] + 1, end)
       }
     }

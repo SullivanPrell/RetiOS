@@ -44,7 +44,9 @@ final class NomadNetController {
 
   // MARK: Browser state
 
-  private(set) var currentNodes: [MicronNode] = []
+  /// The page on screen, with its folds and glyphs.
+  private(set) var currentPage: NomadNet.MicronPage?
+  var currentNodes: [MicronNode] { currentPage?.nodes ?? [] }
   private(set) var currentURL: NomadNetURL?
   private(set) var isLoading = false
   private(set) var errorMessage: String?
@@ -75,7 +77,14 @@ final class NomadNetController {
 
   // MARK: Private
 
-  @ObservationIgnored private var browser: NomadNetBrowser?
+  @ObservationIgnored private var browser: ReticulumNomadNetBrowser?
+  /// Page images by node and path, bounded as Python bounds its image cache
+  /// (`IMAGE_CACHE_MAX_BYTES`, Browser.py:1079).
+  @ObservationIgnored private let imageCache: NSCache<NSString, NSData> = {
+    let cache = NSCache<NSString, NSData>()
+    cache.totalCostLimit = 192 * 1024 * 1024
+    return cache
+  }()
   @ObservationIgnored private var modelContext: ModelContext?
   // keeps adapter alive (RRCManager holds weak ref)
   @ObservationIgnored private var appAdapter: NomadNetAppAdapter?
@@ -142,9 +151,9 @@ final class NomadNetController {
     b.shouldIdentify = { hash in
       UserDefaults.standard.bool(forKey: NomadNetController.identifyKey(for: hash))
     }
-    b.onPageLoaded = { [weak self] nodes, url in
+    b.onPageParsed = { [weak self] page, url in
       Task { @MainActor [weak self] in
-        self?.currentNodes = nodes
+        self?.currentPage = page
         self?.currentURL = url
         self?.isLoading = false
         self?.errorMessage = nil
@@ -167,6 +176,22 @@ final class NomadNetController {
   }
 
   // MARK: - Browser navigation
+
+  /// A page image's bytes, from the cache or its node's `/media` handler (Browser.py:953-996).
+  ///
+  /// - Returns: `nil` when the URL doesn't resolve or the fetch fails.
+  func imageData(for image: MicronImage) async -> Data? {
+    guard let target = MicronMedia.target(image.url, current: currentURL), let browser else {
+      return nil
+    }
+    let key = (target.hash.hexString + ":" + target.path) as NSString
+    if let cached = imageCache.object(forKey: key) { return cached as Data }
+    guard let data = await browser.fetchMedia(hash: target.hash, path: target.path) else {
+      return nil
+    }
+    imageCache.setObject(data as NSData, forKey: key, cost: data.count)
+    return data
+  }
 
   func navigate(to urlString: String, fields: [String: String] = [:]) {
     guard let url = NomadNetURL.parse(urlString) else {

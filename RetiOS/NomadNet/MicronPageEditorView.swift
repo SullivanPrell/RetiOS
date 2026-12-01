@@ -20,8 +20,8 @@ import NomadNet
 // is UIKit-only. See the header of MicronSourceEditor.swift for the full
 // constraint and for what a Mac version would take.
 //
-// The preview is deliberately `MicronView(nodes: MicronParser.parse(text))`—the
-// exact call the Browse tab makes (NomadNetBrowserView.pageContent). Any
+// The preview is deliberately `MicronView(page: MicronParser.parsePage(text))`—the
+// parser and renderer the Browse tab uses (NomadNetBrowserView.pageContent). Any
 // other preview would be a second renderer that could disagree with what a peer
 // sees, which is the one thing a page author cannot tolerate. MicronParser is
 // non-throwing and degrades silently on malformed input, so it is safe to run
@@ -189,7 +189,7 @@ struct MicronPageEditorView: View {
 
   private var preview: some View {
     ScrollView {
-      MicronView(nodes: MicronParser.parse(text)) { _, _ in
+      MicronView(page: MicronParser.parsePage(text)) { _, _ in
         // Links are inert in preview: following one would mean leaving
         // the editor mid-edit, and a relative link has no node to
         // resolve against until the page is actually being served.
