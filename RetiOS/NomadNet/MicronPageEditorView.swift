@@ -43,6 +43,7 @@ struct MicronPageEditorView: View {
   @State private var savedText: String?
   @State private var loadFailed = false
   @State private var firstUnsavedEdit: Date?
+  @State private var previewCollapsed: Set<Int> = []
   @State private var mode: EditorMode = .edit
   @State private var previewWidth: PreviewWidth = .fit
   @State private var showLinkBuilder = false
@@ -189,11 +190,13 @@ struct MicronPageEditorView: View {
 
   private var preview: some View {
     ScrollView {
-      MicronView(page: MicronParser.parsePage(text)) { _, _ in
-        // Links are inert in preview: following one would mean leaving
-        // the editor mid-edit, and a relative link has no node to
-        // resolve against until the page is actually being served.
-      }
+      // Links are inert in preview: following one would mean leaving
+      // the editor mid-edit, and a relative link has no node to
+      // resolve against until the page is actually being served.
+      MicronView(
+        page: MicronParser.parsePage(text), onLinkTapped: { _, _ in },
+        collapsed: $previewCollapsed
+      )
       .frame(maxWidth: previewWidth.points ?? .infinity, alignment: .leading)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding()

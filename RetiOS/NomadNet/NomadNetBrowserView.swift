@@ -19,6 +19,12 @@ struct NomadNetBrowserContent: View {
   @Environment(NomadNetController.self) private var nomadNet
   @State private var urlInput = ""
   @FocusState private var urlBarFocused: Bool
+  /// The page row at the top of the screen, by its index into the page's nodes.
+  @State private var topRow: Int?
+  /// The page's collapsed headings, kept here so an anchor jump can open its section.
+  @State private var collapsed: Set<Int> = []
+  /// An RRC link to a hub not yet joined, waiting for the user to confirm it.
+  @State private var pendingRRC: MicronLinkAction.RRCLink?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -157,24 +163,59 @@ struct NomadNetBrowserContent: View {
     let hasPage = !nomadNet.currentNodes.isEmpty
 
     if hasPage || nomadNet.isLoading {
-      // Keep the page visible; any error from a link tap appears as a banner.
-      ScrollView {
-        if let error = nomadNet.errorMessage, hasPage {
-          Label(error, systemImage: "exclamationmark.triangle.fill")
+      // Keep the page visible; any error from a link tap appears as a banner, above the
+      // page so a jump to row 0 doesn't hide it.
+      if let error = nomadNet.errorMessage, hasPage {
+        Label(error, systemImage: "exclamationmark.triangle.fill")
+          .font(.caption)
+          .foregroundStyle(Color.rnsWarning)
+          .padding(.horizontal, 12)
+          .padding(.vertical, 8)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      if let file = nomadNet.downloadedFile {
+        ShareLink(item: file) {
+          Label("Saved \(file.lastPathComponent)", systemImage: "arrow.down.circle")
             .font(.caption)
-            .foregroundStyle(Color.rnsWarning)
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      ScrollView {
         MicronView(
           page: nomadNet.currentPage ?? NomadNet.MicronPage(nodes: []),
-          loadImage: { await nomadNet.imageData(for: $0) }
-        ) { link, fields in
-          handleLink(link, fields: fields)
+          loadImage: { await nomadNet.imageData(for: $0) },
+          onLinkTapped: { link, fields in handleLink(link, fields: fields) },
+          loadPartial: { partial, fields in await nomadNet.loadPartial(partial, fields: fields) },
+          collapsed: $collapsed
+        )
+        .foregroundStyle(nomadNet.currentPage?.foregroundColor.map(MicronView.color) ?? .primary)
+      }
+      // Margins, not padding: rows then span the scroll view, so keeping a row at the top
+      // after a layout change can't shift the page sideways.
+      .contentMargins(16, for: .scrollContent)
+      .scrollPosition(id: $topRow, anchor: .top)
+      .background(nomadNet.currentPage?.backgroundColor.map(MicronView.color) ?? .clear)
+      // A new page opens at the top, then jumps to its `anchor` variable once laid out
+      // (Browser.py:1947-1949).
+      .onChange(of: nomadNet.currentPage) { _, _ in
+        topRow = 0
+        guard let name = nomadNet.currentURL?.variables["anchor"] else { return }
+        Task { @MainActor in jump(to: name) }
+      }
+      .confirmationDialog(
+        "Join this RRC hub?",
+        isPresented: Binding(get: { pendingRRC != nil }, set: { if !$0 { pendingRRC = nil } }),
+        titleVisibility: .visible, presenting: pendingRRC
+      ) { link in
+        Button("Join") {
+          nomadNet.openRRC(link)
+          pendingRRC = nil
         }
-        .id(nomadNet.currentURL?.toString() ?? "")
-        .padding()
+        Button("Cancel", role: .cancel) { pendingRRC = nil }
+      } message: { link in
+        Text("Hub \(link.hub.hexString)" + (link.room.map { "\nRoom #\($0)" } ?? ""))
       }
     } else if let error = nomadNet.errorMessage {
       // Full-screen error only on initial load failure (no page to show).
@@ -212,8 +253,25 @@ struct NomadNetBrowserContent: View {
   private func handleLink(_ link: MicronLink, fields: [String: String]) {
     switch MicronLinkAction.resolve(link, current: nomadNet.currentURL) {
     case .page(let url)?: nomadNet.navigate(to: url, fields: fields)
+    case .anchor(let name)?: jump(to: name)
+    case .lxmf(let hash)?:
+      NotificationManager.shared.navigateTo = .messages
+      NotificationManager.shared.openConversationHash = hash
+    case .rrc(let rrc)?:
+      // A hub not yet joined is confirmed first (Channels.py:1960-1990).
+      if nomadNet.hasHub(rrc) { nomadNet.openRRC(rrc) } else { pendingRRC = rrc }
     case .unsupported(let message)?: nomadNet.showLinkError(message)
-    case nil: break
+    case .refreshPartials?, nil: break  // MicronView reloads partials itself.
+    }
+  }
+
+  private func jump(to anchor: String) {
+    guard let page = nomadNet.currentPage else { return }
+    if let row = MicronLinkAction.anchorRow(anchor, in: page, top: topRow ?? 0) {
+      collapsed = MicronFold.revealing(row, in: page, collapsed: collapsed)
+      topRow = row
+    } else if !anchor.isEmpty {
+      nomadNet.showLinkError("Unknown anchor: #\(anchor)")
     }
   }
 }

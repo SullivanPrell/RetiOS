@@ -46,6 +46,16 @@ final class MicronPageRenderTests: XCTestCase {
     XCTAssertEqual(form.submission(for: ["*"], in: page.nodes), ["name": "alice"])
   }
 
+  /// A jump opens every collapsed section that holds the row (Browser.py:1193-1202).
+  func testRevealingARowOpensTheSectionsThatHoldIt() {
+    // Rows: 0 A, 1 B, 2 x, 3 C, 4 D, 5 y. A folds 1..<3, B folds 2..<3, D folds 5..<6.
+    let page = MicronParser.parsePage("`->A\n`->>B\nx\n>C\n`->D\ny")
+    XCTAssertEqual(MicronFold.revealing(2, in: page, collapsed: [0, 1, 4]), [4])
+    XCTAssertEqual(MicronFold.revealing(1, in: page, collapsed: [0, 1, 4]), [1, 4])
+    XCTAssertEqual(MicronFold.revealing(3, in: page, collapsed: [0, 1, 4]), [0, 1, 4])
+    XCTAssertEqual(MicronFold.revealing(5, in: page, collapsed: [0, 4]), [0])
+  }
+
   /// The glyph goes before the heading text (MicronParser.py:425-432), from the page's `#!fold`.
   func testHeadingShowsTheGlyphForItsState() {
     let page = MicronParser.parsePage("#!fold - +\n`->A")
