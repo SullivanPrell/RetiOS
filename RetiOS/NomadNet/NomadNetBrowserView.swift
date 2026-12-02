@@ -21,6 +21,8 @@ struct NomadNetBrowserContent: View {
   @FocusState private var urlBarFocused: Bool
   /// The page row at the top of the screen, by its index into the page's nodes.
   @State private var topRow: Int?
+  /// The page's collapsed headings, kept here so an anchor jump can open its section.
+  @State private var collapsed: Set<Int> = []
   /// An RRC link to a hub not yet joined, waiting for the user to confirm it.
   @State private var pendingRRC: MicronLinkAction.RRCLink?
 
@@ -182,9 +184,11 @@ struct NomadNetBrowserContent: View {
       }
       ScrollView {
         MicronView(
-          nodes: nomadNet.currentNodes,
+          page: nomadNet.currentPage ?? NomadNet.MicronPage(nodes: []),
+          loadImage: { await nomadNet.imageData(for: $0) },
           onLinkTapped: { link, fields in handleLink(link, fields: fields) },
-          loadPartial: { partial, fields in await nomadNet.loadPartial(partial, fields: fields) }
+          loadPartial: { partial, fields in await nomadNet.loadPartial(partial, fields: fields) },
+          collapsed: $collapsed
         )
         .foregroundStyle(nomadNet.currentPage?.foregroundColor.map(MicronView.color) ?? .primary)
       }
@@ -264,6 +268,7 @@ struct NomadNetBrowserContent: View {
   private func jump(to anchor: String) {
     guard let page = nomadNet.currentPage else { return }
     if let row = MicronLinkAction.anchorRow(anchor, in: page, top: topRow ?? 0) {
+      collapsed = MicronFold.revealing(row, in: page, collapsed: collapsed)
       topRow = row
     } else if !anchor.isEmpty {
       nomadNet.showLinkError("Unknown anchor: #\(anchor)")

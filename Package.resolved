@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SullivanPrell/NomadNetSwift.git",
       "state" : {
-        "revision" : "9f3273a1feeacde48a874f5ec881905b8ee34dca",
-        "version" : "2.0.0"
+        "revision" : "f1ba7198fd0fbd808b157427d88fd71d5fe683db",
+        "version" : "2.1.0"
       }
     },
     {

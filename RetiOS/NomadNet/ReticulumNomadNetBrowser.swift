@@ -120,6 +120,20 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     send(url, fields: fields, partial: true, generation: nil, completion: completion)
   }
 
+  /// Fetches a page image from its node's `/media` handler, as `Browser.__load_image` does
+  /// (Browser.py:930-996): it waits for a path, then asks over the node's unidentified link.
+  ///
+  /// - Returns: The response bytes, or `nil` when the request fails.
+  @MainActor
+  func fetchMedia(hash: Data, path: String) async -> Data? {
+    guard let url = NomadNetURL.parse(hash.hexString + ":/media") else { return nil }
+    return await withCheckedContinuation { continuation in
+      send(
+        url, fields: [:], value: MicronMedia.request(path: path), partial: true, generation: nil
+      ) { continuation.resume(returning: try? $0.get().data) }
+    }
+  }
+
   /// Closes the page link, so the next page identifies (or not) afresh.
   ///
   /// A page still loading over it is dropped, not reported.
@@ -132,10 +146,12 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
 
   /// Waits for a path when there is none, then sends the request.
   ///
-  /// A `generation` that is no longer current abandons the wait.
+  /// A `generation` that is no longer current abandons the wait. `value` replaces the
+  /// field and variable map, for a request that isn't a page.
   private func send(
     _ url: NomadNetURL,
     fields: [String: String],
+    value: MsgPack.Value? = nil,
     partial: Bool,
     generation: Int?,
     completion: @escaping (Response) -> Void
@@ -143,7 +159,7 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     guard let transport else { return completion(.failure(.init(reason: "Transport unavailable"))) }
     let destHash = url.destinationHash
     let request: () -> Void = { [weak self] in
-      self?.request(url, fields: fields, partial: partial, completion: completion)
+      self?.request(url, fields: fields, value: value, partial: partial, completion: completion)
     }
     if transport.hasPath(to: destHash) { return request() }
 
@@ -188,6 +204,7 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
   private func request(
     _ url: NomadNetURL,
     fields: [String: String],
+    value: MsgPack.Value?,
     partial: Bool,
     completion: @escaping (Response) -> Void
   ) {
@@ -204,7 +221,8 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     // nativeValue overload—NOT encode()+data:, which re-wraps the already-packed
     // Data as a msgpack .bytes value (double-packing), so a Python NomadNet node
     // reads bytes instead of a dict and drops every field/var. See bugs/008.
-    let requestValue = NomadNetBrowser.encodeValue(fields: fields, variables: url.variables) ?? .nil
+    let requestValue =
+      value ?? NomadNetBrowser.encodeValue(fields: fields, variables: url.variables) ?? .nil
     let start: (Link) -> Void = { [weak self] l in
       guard let self else { return }
       let id = ObjectIdentifier(l)
