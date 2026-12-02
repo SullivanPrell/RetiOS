@@ -159,3 +159,72 @@ enum MicronTable {
     return MicronParser.parsePage(lines.joined(separator: "\n")).nodes
   }
 }
+
+extension MicronForm {
+  /// The rows of a multi-row text field (`WxR`, MicronParser.py:984-995), or `nil` for one row.
+  static func lines(_ field: MicronField) -> Int? {
+    field.fieldType == .text && field.rows > 1 ? field.rows : nil
+  }
+}
+
+/// A page's collapsible headings, as `Browser.init_folds` and `Browser.fold_changed` show them
+/// (Browser.py:1127-1178).
+enum MicronFold {
+  /// The headings the markup starts collapsed with `` `-> ``.
+  static func initiallyCollapsed(_ page: NomadNet.MicronPage) -> Set<Int> {
+    Set(page.collapsibles.filter(\.value).keys)
+  }
+
+  /// The nodes hidden while the `collapsed` headings are folded (`Browser.hidden_indices`).
+  static func hidden(_ page: NomadNet.MicronPage, collapsed: Set<Int>) -> Set<Int> {
+    Set(collapsed.filter { page.collapsibles[$0] != nil }.flatMap { page.foldSection(of: $0) })
+  }
+
+  /// A collapsible heading with its fold glyph before the text (MicronParser.py:425-432).
+  ///
+  /// The glyphs are the page's: NomadNetSwift keeps one `#!fold` pair per page, where Python
+  /// keeps the pair in effect at each heading.
+  static func heading(_ node: MicronNode, collapsed: Bool, in page: NomadNet.MicronPage)
+    -> MicronNode
+  {
+    guard case .heading(let level, let spans, let depth, let slug) = node else { return node }
+    let glyph = collapsed ? page.foldClosedGlyph : page.foldOpenGlyph
+    return .heading(
+      level: level, spans: [.text(glyph + " ", style: .default)] + spans, depth: depth, slug: slug)
+  }
+}
+
+/// A page image's source and request, as `Browser` loads one (Browser.py:953-996).
+enum MicronMedia {
+  /// Where an image URL points, as `Browser.parse_url` reads it (Browser.py:1204-1229).
+  ///
+  /// Takes `hash`, `hash:path` and `:path` on the page's node. An empty path is
+  /// `/page/index.mu`, and anything else is `nil`.
+  static func target(_ url: String, current: NomadNetURL?) -> (hash: Data, path: String)? {
+    let parts = url.split(separator: ":", omittingEmptySubsequences: false)
+    guard parts.count <= 2 else { return nil }
+    let path = parts.count == 2 && !parts[1].isEmpty ? String(parts[1]) : "/page/index.mu"
+    if parts[0].isEmpty {
+      guard parts.count == 2, let current else { return nil }
+      return (current.destinationHash, path)
+    }
+    guard parts[0].count == NomadNetURL.hashHexLength,
+      parts[0].allSatisfy({ $0.isASCII && $0.isHexDigit }),
+      let hash = Data(hex: String(parts[0]))
+    else { return nil }
+    return (hash, path)
+  }
+
+  /// The `/media` request data: `{"path": path, "key": None}` (Browser.py:993-996).
+  static func request(path: String) -> MsgPack.Value {
+    .map([(.string("path"), .string(path)), (.string("key"), .nil)])
+  }
+
+  /// A `w=` or `h=` value in cells, applied only when it's all digits (MicronParser.py:261-265).
+  static func cells(_ value: String?) -> Int? {
+    guard let value, !value.isEmpty, value.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+      return nil
+    }
+    return Int(value)
+  }
+}

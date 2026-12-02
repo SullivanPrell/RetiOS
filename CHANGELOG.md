@@ -5,6 +5,23 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Added
+
+- **Collapsible sections.** A `` `-> `` or `` `+> `` heading shows its fold glyph and hides or
+  shows its section when tapped, starting collapsed or open as the page says (Browser.py:1127-1178).
+  A field in a collapsed section still submits its value.
+- **Page images load.** An `` `( `` image is fetched from its node's `/media` handler, as
+  NomadNet's browser fetches it (Browser.py:953-996), and drawn within its `w=` and `h=` cells
+  with its alignment and section indent. Its alt text shows until it loads, or if it can't.
+- **Multi-row fields.** A `WxR` text field shows R rows.
+
+### Changed
+
+- RetiOS builds on NomadNetSwift 2.1.0, for each row's section depth.
+- The page editor's lint knows `` `+> ``, `` `-> `` and `` `( `` lines, flags a malformed image
+  line, and treats a link with more than three parts, or with no URL, as dropped whole, as the
+  parser does (MicronParser.py:1055, :221-227).
+
 ## [0.9.1]—NomadNet pages load, and Micron forms send what NomadNet sends
 
 ### Fixed
