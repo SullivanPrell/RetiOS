@@ -70,7 +70,8 @@ struct ConversationsView: View {
       }
       // Deep link from notification tap: switch to conversations section
       // and push directly to the relevant thread.
-      .onChange(of: notifs.openConversationHash) { _, hash in
+      // `initial`: a NomadNet `lxmf@` link sets the hash before this view may exist.
+      .onChange(of: notifs.openConversationHash, initial: true) { _, hash in
         guard let hash else { return }
         section = .conversations
         // Replace, not append: the thread may already be open.

@@ -89,26 +89,42 @@ struct MicronForm: Equatable {
 enum MicronLinkAction: Equatable {
   /// Load this NomadNet URL, with any `name=value` items on its backtick tail.
   case page(String)
-  /// A link this app can't follow yet, with the message to show.
+  /// Jump to an anchor on this page; an empty name jumps to the next heading (Browser.py:503-531).
+  case anchor(String)
+  /// Open a conversation with this LXMF destination, as lowercase hex (Browser.py:549-589).
+  case lxmf(String)
+  /// Open an RRC hub, and a room on it (Browser.py:592-632).
+  case rrc(RRCLink)
+  /// Reload the partials with these `pid` values (Browser.py:495-496).
+  case refreshPartials([String])
+  /// A link this app can't follow, with the message to show.
   case unsupported(String)
+
+  /// An `rrc@` or `rrc://` target: `hex[:dest]/room`.
+  struct RRCLink: Equatable {
+    let hub: Data
+    let destName: String?
+    let room: String?
+  }
 
   /// `nil` when there is nothing to do: an empty target, or a relative target with no page loaded.
   static func resolve(_ link: MicronLink, current: NomadNetURL?) -> MicronLinkAction? {
     var target = link.url
     guard !target.isEmpty else { return nil }
-    if target.hasPrefix("#") { return .unsupported("Can't jump to anchors here yet") }
-    if target.hasPrefix("rrc://") { return .unsupported("Can't open RRC links here yet") }
+    if target.hasPrefix("#") { return .anchor(String(target.dropFirst())) }
+    if target.hasPrefix("rrc://") { return rrcLink(String(target.dropFirst(6))) }
 
     let components = target.split(separator: "@", omittingEmptySubsequences: false)
     if components.count == 2 {
       switch components[0] {
       case "nnn", "nomadnetwork.node": target = String(components[1])
-      case "lxmf", "lxmf.delivery": return .unsupported("Can't open LXMF links here yet")
-      case "rrc", "rrc.hub.session": return .unsupported("Can't open RRC links here yet")
+      case "lxmf", "lxmf.delivery": return lxmfLink(String(components[1]))
+      case "rrc", "rrc.hub.session": return rrcLink(String(components[1]))
       default: return .unsupported("No known handler for destination type \(components[0])")
       }
     } else if target.hasPrefix("p:") {
-      return .unsupported("Can't refresh partials here yet")
+      let ids = target.split(separator: ":", omittingEmptySubsequences: false).dropFirst()
+      return .refreshPartials(ids.map(String.init))
     } else {
       target = String(components[0])
     }
@@ -117,6 +133,73 @@ enum MicronLinkAction: Equatable {
     let variables = link.fields.filter { $0.contains("=") }
     let suffix = variables.isEmpty ? "" : "`" + variables.joined(separator: "|")
     return resolveNode(target, current: current).map { .page($0 + suffix) }
+  }
+
+  private static func lxmfLink(_ target: String) -> MicronLinkAction {
+    guard target.count == NomadNetURL.hashHexLength else {
+      return .unsupported("Could not open LXMF link: Invalid length for LXMF link")
+    }
+    guard target.allSatisfy(isHex) else {
+      return .unsupported(
+        "Could not open LXMF link: Could not decode destination hash from LXMF link")
+    }
+    return .lxmf(target.lowercased())
+  }
+
+  private static func isHex(_ c: Character) -> Bool { c.isASCII && c.isHexDigit }
+
+  private static func rrcLink(_ target: String) -> MicronLinkAction {
+    var rest = Substring(target.trimmingCharacters(in: .whitespacesAndNewlines))
+    if rest.hasPrefix("/") { rest = rest.dropFirst() }
+    let (hubPart, room) = partition(rest, "/")
+    let (hex, dest) = partition(hubPart, ":")
+    let hexPart = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard hexPart.count % 2 == 0, hexPart.allSatisfy(isHex) else {
+      return .unsupported("Could not open RRC link: invalid hub hash")
+    }
+    guard let hub = NomadNetURL.parse(hexPart)?.destinationHash else {
+      return .unsupported(
+        "Could not open RRC link: hub hash must be \(NomadNetURL.hashHexLength / 2) bytes")
+    }
+    let destName = dest.trimmingCharacters(in: .whitespacesAndNewlines)
+    var roomName = room.trimmingCharacters(in: .whitespacesAndNewlines)
+    while roomName.hasPrefix("#") { roomName.removeFirst() }
+    roomName = roomName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return .rrc(
+      RRCLink(
+        hub: hub, destName: destName.isEmpty ? nil : destName,
+        room: roomName.isEmpty ? nil : roomName))
+  }
+
+  /// Python's `str.partition`: the text before the first `separator`, and the text after it.
+  private static func partition(_ s: Substring, _ separator: Character) -> (Substring, Substring) {
+    guard let i = s.firstIndex(of: separator) else { return (s, "") }
+    return (s[..<i], s[s.index(after: i)...])
+  }
+
+  /// The row a jump to `#name` scrolls to, as `Browser._jump_to_anchor` picks it (Browser.py:503-531).
+  ///
+  /// A named anchor is looked up; `nil` means unknown. An empty name is the first heading
+  /// after `top`, the row at the top of the screen; `nil` means there is none.
+  static func anchorRow(_ name: String, in page: NomadNet.MicronPage, top: Int) -> Int? {
+    if !name.isEmpty { return page.anchors[name] }
+    return page.nodes.indices.first {
+      guard $0 > top, case .heading = page.nodes[$0] else { return false }
+      return true
+    }
+  }
+
+  /// The URL a partial loads from, with its `name=value` items as variables (Browser.py:1204-1229,
+  /// :1339-1350). `nil` when the URL is malformed.
+  static func partialURL(_ partial: MicronPartial, current: NomadNetURL?) -> NomadNetURL? {
+    var target = partial.url
+    if target.hasPrefix(":") {
+      guard let current else { return nil }
+      target = current.destinationHash.hexString + target
+    }
+    let variables = partial.fields.filter { $0.contains("=") }
+    return NomadNetURL.parse(
+      target + (variables.isEmpty ? "" : "`" + variables.joined(separator: "|")))
   }
 
   /// A node target as a full URL.
@@ -157,5 +240,73 @@ enum MicronTable {
     let lines = MarkdownToMicron(maxWidth: maxWidth ?? 100)
       .formatTableRaw(rows.compactMap(\.first), align: align)
     return MicronParser.parsePage(lines.joined(separator: "\n")).nodes
+  }
+}
+
+extension MicronPartial {
+  /// The `pid=` field that names this partial for `p:` links (MicronParser.py:203-206).
+  var pid: String? {
+    fields.last { $0.hasPrefix("pid=") }.map {
+      String($0.split(separator: "=", omittingEmptySubsequences: false)[1])
+    }
+  }
+}
+
+/// A `/file/` response, saved as `Browser.file_received` saves it (Browser.py:2211-2257).
+enum NomadNetFile {
+  /// The file in a response: a resource's `name` metadata, or the legacy `[name, data]` list.
+  ///
+  /// `nil` means the node sent plain bytes, which NomadNet renders as a page.
+  static func file(in data: Data, metadata: MsgPack.Value?) -> (name: String, data: Data)? {
+    if case .map(let pairs)? = metadata,
+      let name = pairs.first(where: { $0.0 == .string("name") || $0.0 == .bytes(Data("name".utf8)) }
+      )
+    {
+      return (safeName(name.1), data)
+    }
+    if case .array(let list)? = try? MsgPack.decode(data), list.count == 2,
+      case .bytes(let body) = list[1]
+    {
+      return (safeName(list[0]), body)
+    }
+    return nil
+  }
+
+  /// `ConversationMessage.safe_attachment_name`: a remote name reduced to one path component
+  /// (Conversation.py:868-889).
+  static func safeName(_ value: MsgPack.Value) -> String {
+    var name: String
+    switch value {
+    case .string(let s): name = s
+    case .bytes(let b): name = String(decoding: b, as: UTF8.self)
+    default: name = ""
+    }
+    name.unicodeScalars.removeAll { $0.value < 0x20 || (0x7F...0x9F).contains($0.value) }
+    name = String(
+      name.split(omittingEmptySubsequences: false) { $0 == "/" || $0 == "\\" }.last ?? "")
+    if let colon = name.lastIndex(of: ":") { name = String(name[name.index(after: colon)...]) }
+    name = String(name.drop { $0 == "." })
+    if name.isEmpty { return "attachment" }
+    let scalars = Array(name.unicodeScalars)
+    guard scalars.count > 200 else { return name }
+    // os.path.splitext: the extension starts at the last dot that isn't leading.
+    let dot = scalars.lastIndex(of: ".").flatMap { $0 > 0 ? $0 : nil } ?? scalars.count
+    let ext = scalars[dot...].prefix(16)
+    var out = String.UnicodeScalarView(scalars[..<dot].prefix(200 - ext.count))
+    out.append(contentsOf: ext)
+    return String(out)
+  }
+
+  /// Writes `data` into `directory` as `name`, or `name.1`, `name.2`, … when it's taken.
+  static func save(_ data: Data, name: String, in directory: URL) throws -> URL {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var url = directory.appending(path: name)
+    var counter = 0
+    while FileManager.default.fileExists(atPath: url.path) {
+      counter += 1
+      url = directory.appending(path: "\(name).\(counter)")
+    }
+    try data.write(to: url, options: .withoutOverwriting)
+    return url
   }
 }

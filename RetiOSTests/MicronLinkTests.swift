@@ -9,6 +9,7 @@
 //===----------------------------------------------------------------------===//
 
 import NomadNet
+import ReticulumSwift
 import XCTest
 
 @testable import RetiOS
@@ -87,10 +88,10 @@ final class MicronLinkTests: XCTestCase {
     XCTAssertEqual(resolve("nnn@\(node):/page/a.mu"), .page("\(node):/page/a.mu"))
   }
 
-  func testLXMFLinkIsNotLoadedAsAPage() {
+  func testLXMFLinkOpensAConversation() {
+    XCTAssertEqual(resolve("lxmf@\(node.uppercased())"), .lxmf(node))
     XCTAssertEqual(
-      resolve("lxmf@\(node)", current: "\(node):/page/index.mu"),
-      .unsupported("Can't open LXMF links here yet"))
+      resolve("lxmf@abc"), .unsupported("Could not open LXMF link: Invalid length for LXMF link"))
   }
 
   func testUnknownDestinationTypeIsReported() {
@@ -99,15 +100,26 @@ final class MicronLinkTests: XCTestCase {
       .unsupported("No known handler for destination type foo"))
   }
 
-  func testPartialRefreshLinkIsNotLoadedAsAPage() {
-    XCTAssertEqual(
-      resolve("p:clock", current: "\(node):/page/index.mu"),
-      .unsupported("Can't refresh partials here yet"))
+  func testPartialRefreshLinkNamesItsPartials() {
+    XCTAssertEqual(resolve("p:clock:news"), .refreshPartials(["clock", "news"]))
   }
 
-  func testAnchorAndRRCLinksAreReported() {
-    XCTAssertEqual(resolve("#top"), .unsupported("Can't jump to anchors here yet"))
-    XCTAssertEqual(resolve("rrc://\(node)/lobby"), .unsupported("Can't open RRC links here yet"))
+  func testAnchorLinks() {
+    XCTAssertEqual(resolve("#top"), .anchor("top"))
+    XCTAssertEqual(resolve("#"), .anchor(""))
+  }
+
+  func testRRCLinksParseAsHandleRRCLinkDoes() throws {
+    let hub = try XCTUnwrap(NomadNetURL.parse(node)?.destinationHash)
+    XCTAssertEqual(
+      resolve("rrc://\(node)/lobby"), .rrc(.init(hub: hub, destName: nil, room: "lobby")))
+    XCTAssertEqual(
+      resolve("rrc@/\(node):custom.hub / #Lobby "),
+      .rrc(.init(hub: hub, destName: "custom.hub", room: "lobby")))
+    XCTAssertEqual(resolve("rrc@\(node)"), .rrc(.init(hub: hub, destName: nil, room: nil)))
+    XCTAssertEqual(resolve("rrc@zz/x"), .unsupported("Could not open RRC link: invalid hub hash"))
+    XCTAssertEqual(
+      resolve("rrc@abcd/x"), .unsupported("Could not open RRC link: hub hash must be 16 bytes"))
   }
 
   func testNodeTargetsResolveAsBefore() {
@@ -124,6 +136,75 @@ final class MicronLinkTests: XCTestCase {
         ":/page/a.mu", fields: ["user", "k=v", "bad=x=y"], current: "\(node):/page/index.mu"),
       .page("\(node):/page/a.mu`k=v|bad=x=y"))
     XCTAssertEqual(NomadNetURL.parse("\(node):/page/a.mu`k=v|bad=x=y")?.variables, ["k": "v"])
+  }
+
+  // MARK: - Anchors (Browser.py:503-531)
+
+  func testAnchorRowFindsNamedAnchorsAndTheNextHeading() {
+    let page = MicronParser.parsePage(">One\ntext\n`:here\nmarked\n>Two\nmore")
+    XCTAssertEqual(MicronLinkAction.anchorRow("nope", in: page, top: 0), nil)
+    guard let here = MicronLinkAction.anchorRow("here", in: page, top: 0),
+      case .line = page.nodes[here]
+    else { return XCTFail("\(page.nodes)") }
+    let headings = page.nodes.indices.filter {
+      if case .heading = page.nodes[$0] { return true }
+      return false
+    }
+    XCTAssertEqual(headings.count, 2)
+    XCTAssertEqual(MicronLinkAction.anchorRow("", in: page, top: 0), headings[1])
+    XCTAssertEqual(MicronLinkAction.anchorRow("", in: page, top: headings[1]), nil)
+  }
+
+  // MARK: - Partials (Browser.py:1204-1229, :1339-1350)
+
+  func testPartialURLResolvesAgainstTheLoadedNodeAndCarriesVariables() {
+    let current = NomadNetURL.parse("\(node):/page/index.mu")
+    let partial = MicronPartial(url: ":/page/clock.mu", fields: ["pid=clock", "user", "k=v"])
+    let url = MicronLinkAction.partialURL(partial, current: current)
+    XCTAssertEqual(url?.destinationHash, current?.destinationHash)
+    XCTAssertEqual(url?.path, "/page/clock.mu")
+    XCTAssertEqual(url?.variables, ["pid": "clock", "k": "v"])
+    XCTAssertEqual(partial.pid, "clock")
+    XCTAssertNil(MicronLinkAction.partialURL(MicronPartial(url: "/page/a.mu"), current: current))
+    XCTAssertNil(MicronLinkAction.partialURL(MicronPartial(url: ":/page/a.mu"), current: nil))
+  }
+
+  // MARK: - File downloads (Browser.py:2211-2257)
+
+  func testFileNameComesFromMetadataOrTheLegacyList() {
+    let body = Data([0, 1, 2])
+    let named = NomadNetFile.file(
+      in: body, metadata: .map([(.string("name"), .bytes(Data("a.bin".utf8)))]))
+    XCTAssertEqual(named?.name, "a.bin")
+    XCTAssertEqual(named?.data, body)
+    let legacy = MsgPack.encode(.array([.string("../b.txt"), .bytes(body)]))
+    XCTAssertEqual(NomadNetFile.file(in: legacy, metadata: nil)?.name, "b.txt")
+    XCTAssertEqual(NomadNetFile.file(in: legacy, metadata: nil)?.data, body)
+    XCTAssertNil(NomadNetFile.file(in: Data(">Page".utf8), metadata: nil))
+  }
+
+  // Expectations are safe_attachment_name's output in the reticulum-interop venv.
+  func testSafeNameMatchesSafeAttachmentName() {
+    let cases: [(String, String)] = [
+      ("../../etc/passwd", "passwd"), ("a\\b.txt", "b.txt"), ("C:evil.txt", "evil.txt"),
+      ("...hidden", "hidden"), ("", "attachment"), ("..", "attachment"), ("ok\u{07}.txt", "ok.txt"),
+    ]
+    for (name, expected) in cases {
+      XCTAssertEqual(NomadNetFile.safeName(.string(name)), expected, name)
+    }
+    let long = NomadNetFile.safeName(.string(String(repeating: "x", count: 250) + ".tar.gz"))
+    XCTAssertEqual(long.count, 200)
+    XCTAssertTrue(long.hasSuffix("xxx.gz"), long)
+  }
+
+  func testSaveAddsACounterInsteadOfOverwriting() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let first = try NomadNetFile.save(Data("1".utf8), name: "f.txt", in: dir)
+    let second = try NomadNetFile.save(Data("2".utf8), name: "f.txt", in: dir)
+    XCTAssertEqual(first.lastPathComponent, "f.txt")
+    XCTAssertEqual(second.lastPathComponent, "f.txt.1")
+    XCTAssertEqual(try Data(contentsOf: first), Data("1".utf8))
   }
 
   // MARK: - Tables (MicronParser.py:291-311)

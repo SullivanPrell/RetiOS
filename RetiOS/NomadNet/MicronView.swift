@@ -14,7 +14,9 @@ import SwiftUI
 /// Renders a parsed Micron AST ([MicronNode]) into SwiftUI views.
 ///
 /// Form fields are rendered as interactive controls. When a link is tapped,
-/// `onLinkTapped` is called with the link and the fields it submits.
+/// `onLinkTapped` is called with the link and the fields it submits; a `p:` link
+/// is handled here. Rows are scroll targets identified by their index into `nodes`.
+/// Text is monospaced, as NomadNet draws in terminal cells.
 struct MicronView: View {
   let nodes: [MicronNode]
   /// Called when a link is tapped.
@@ -22,23 +24,70 @@ struct MicronView: View {
   /// The second argument holds the `field_` values the link submits, keyed by
   /// field name, as `MicronForm.submission(for:in:)` gathers them.
   var onLinkTapped: ((MicronLink, [String: String]) -> Void)?
+  /// Fetches a partial with the fields it submits. `nil` leaves partials on their placeholder.
+  var loadPartial: ((MicronPartial, [String: String]) async -> [MicronNode])?
 
   @State private var form = MicronForm()
+  /// Each loaded partial's rows, by the partial's index into `nodes`.
+  @State private var partialNodes: [Int: [MicronNode]] = [:]
+  /// `pid`s a `p:` link asked to reload.
+  @State private var partialRefresh: Set<String> = []
 
   var body: some View {
     LazyVStack(alignment: .leading, spacing: 1) {
-      ForEach(Array(nodes.enumerated()), id: \.offset) { _, node in
+      ForEach(Array(nodes.enumerated()), id: \.offset) { index, node in
         MicronNodeView(
           node: node,
           form: $form,
+          partialNodes: partialNodes[index],
           onLinkTapped: { link in
-            onLinkTapped?(link, form.submission(for: link.fields, in: nodes))
+            if case .refreshPartials(let ids)? = MicronLinkAction.resolve(link, current: nil) {
+              partialRefresh.formUnion(ids)
+            } else {
+              onLinkTapped?(link, form.submission(for: link.fields, in: nodes))
+            }
           }
         )
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
+    .scrollTargetLayout()
+    .font(.body.monospaced())
     .onAppear { form = MicronForm(defaultsFrom: nodes) }
     .onChange(of: nodes) { _, newNodes in form = MicronForm(defaultsFrom: newNodes) }
+    // shortcut: a reload that parses to the same nodes keeps the old partials; key the task on a
+    // load counter if NomadNet's reload-refetches-partials behaviour matters.
+    .task(id: nodes) { await updatePartials() }
+  }
+
+  /// Loads each partial, then reloads it every `refreshInterval` seconds or when a `p:` link
+  /// names it, checking once a second as `Browser.update_partials` does (Browser.py:1396-1428).
+  private func updatePartials() async {
+    partialNodes = [:]
+    partialRefresh = []
+    guard let loadPartial else { return }
+    let partials = nodes.indices.compactMap { i -> (Int, MicronPartial)? in
+      if case .partial(let p) = nodes[i] { return (i, p) }
+      return nil
+    }
+    guard !partials.isEmpty else { return }
+    var due: [Int: Date] = [:]
+    while !Task.isCancelled {
+      for (index, partial) in partials {
+        let asked = partial.pid.map(partialRefresh.contains) ?? false
+        guard asked || due[index].map({ $0 <= .now }) ?? true else { continue }
+        if let pid = partial.pid { partialRefresh.remove(pid) }
+        let started = Date.now
+        // shortcut: fields inside a partial are drawn but not submitted; walk partialNodes in
+        // MicronForm when a page needs them.
+        let loaded = await loadPartial(partial, form.submission(for: partial.fields, in: nodes))
+        guard !Task.isCancelled else { return }
+        partialNodes[index] = loaded
+        due[index] =
+          partial.refreshInterval.map { started.addingTimeInterval($0) } ?? .distantFuture
+      }
+      try? await Task.sleep(for: .seconds(1))
+    }
   }
 
   /// A row of text spans as one paragraph, so it wraps as NomadNet's `urwid.Text` does.
@@ -90,6 +139,8 @@ struct MicronView: View {
 private struct MicronNodeView: View {
   let node: MicronNode
   @Binding var form: MicronForm
+  /// A partial's loaded rows; `nil` until it loads.
+  var partialNodes: [MicronNode]? = nil
   var onLinkTapped: ((MicronLink) -> Void)?
 
   var body: some View {
@@ -117,17 +168,22 @@ private struct MicronNodeView: View {
         .padding(.vertical, 4)
 
     case .table(let rows, let alignment, let maxWidth):
-      // Box-drawn columns line up only in a fixed-width font.
       VStack(alignment: .leading, spacing: 0) {
         let lines = MicronTable.nodes(rows: rows, alignment: alignment, maxWidth: maxWidth)
         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
           MicronNodeView(node: line, form: $form, onLinkTapped: onLinkTapped)
         }
       }
-      .font(.body.monospaced())
 
-    case .partial(let partial):
-      MicronPartialView(partial: partial, onLinkTapped: onLinkTapped)
+    case .partial:
+      // NomadNet shows an hourglass until the partial loads (MicronParser.py:209).
+      let rows =
+        partialNodes ?? [.line([.text("\u{29D6}", style: .default)], depth: 0, alignment: .left)]
+      VStack(alignment: .leading, spacing: 1) {
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+          MicronNodeView(node: row, form: $form, onLinkTapped: onLinkTapped)
+        }
+      }
 
     case .anchor:
       EmptyView()
@@ -143,10 +199,10 @@ private struct MicronNodeView: View {
 
   private func headingFont(level: Int) -> Font {
     switch level {
-    case 1: return .title.bold()
-    case 2: return .title2.bold()
-    case 3: return .title3.bold()
-    default: return .headline
+    case 1: return .title.bold().monospaced()
+    case 2: return .title2.bold().monospaced()
+    case 3: return .title3.bold().monospaced()
+    default: return .headline.monospaced()
     }
   }
 }
@@ -326,22 +382,5 @@ private struct MicronFieldView: View {
 
   private var isRadioSelected: Bool {
     form.values[field.name] == field.value
-  }
-}
-
-// MARK: - Partial
-
-private struct MicronPartialView: View {
-  let partial: MicronPartial
-  var onLinkTapped: ((MicronLink) -> Void)?
-
-  var body: some View {
-    let link = MicronLink(label: partial.url, url: partial.url)
-    Button(action: { onLinkTapped?(link) }) {
-      Label(partial.url, systemImage: "arrow.right.square")
-        .font(.caption.monospaced())
-        .foregroundStyle(Color.rnsAccent)
-    }
-    .buttonStyle(.plain)
   }
 }

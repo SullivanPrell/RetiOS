@@ -5,6 +5,23 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Added
+
+- **Every NomadNet link type acts as NomadNet does.** `#name` scrolls to that anchor, and a bare
+  `#` jumps to the next heading. A page loaded with an `anchor` field opens at that anchor.
+  `lxmf@` opens the conversation in Messages. `rrc@` and `rrc://` join the room, asking first
+  when the hub is new, and open Channels. `p:` refreshes the named partials.
+- **Partials load in place** on their own link and refresh on their interval, as NomadNet does.
+- **`/file/` links download** to the app's caches and offer a share sheet. The name is cleaned as
+  NomadNet cleans attachment names.
+- **Page colors.** `#!fg=` and `#!bg=` set the page's text and background.
+
+### Changed
+
+- Micron pages draw in a monospaced font, so ASCII art and space-aligned columns line up.
+- A page and the next one from the same node share one link, so a node script's `link_id` stays
+  the same. Turning identify on or off opens a new link.
+
 ## [0.9.1]—NomadNet pages load, and Micron forms send what NomadNet sends
 
 ### Fixed

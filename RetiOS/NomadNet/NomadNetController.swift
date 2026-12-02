@@ -45,6 +45,12 @@ final class NomadNetController {
   // MARK: Browser state
 
   private(set) var currentNodes: [MicronNode] = []
+  /// The loaded page, with its anchors and `#!fg=`/`#!bg=` colors.
+  private(set) var currentPage: NomadNet.MicronPage?
+  /// The last file a `/file/` link saved.
+  private(set) var downloadedFile: URL?
+  /// The NomadNet section a link asks to show, such as Channels after an RRC link.
+  var requestedSection: NomadSection?
   private(set) var currentURL: NomadNetURL?
   private(set) var isLoading = false
   private(set) var errorMessage: String?
@@ -75,7 +81,7 @@ final class NomadNetController {
 
   // MARK: Private
 
-  @ObservationIgnored private var browser: NomadNetBrowser?
+  @ObservationIgnored private var browser: ReticulumNomadNetBrowser?
   @ObservationIgnored private var modelContext: ModelContext?
   // keeps adapter alive (RRCManager holds weak ref)
   @ObservationIgnored private var appAdapter: NomadNetAppAdapter?
@@ -142,9 +148,10 @@ final class NomadNetController {
     b.shouldIdentify = { hash in
       UserDefaults.standard.bool(forKey: NomadNetController.identifyKey(for: hash))
     }
-    b.onPageLoaded = { [weak self] nodes, url in
+    b.onPageParsed = { [weak self] page, url in
       Task { @MainActor [weak self] in
-        self?.currentNodes = nodes
+        self?.currentPage = page
+        self?.currentNodes = page.nodes
         self?.currentURL = url
         self?.isLoading = false
         self?.errorMessage = nil
@@ -187,6 +194,8 @@ final class NomadNetController {
   /// them here (rather than flattening them into the URL string) is what keeps
   /// a submitted form field from being mis-sent as a URL variable.
   func navigate(to url: NomadNetURL, fields: [String: String] = [:]) {
+    if url.path.hasPrefix("/file/") { return download(url, fields: fields) }
+    downloadedFile = nil
     isLoading = true
     errorMessage = nil
     currentURL = url  // populate URL bar immediately, not just on success
@@ -205,7 +214,95 @@ final class NomadNetController {
     guard let url = currentURL else { return }
     UserDefaults.standard.set(on, forKey: Self.identifyKey(for: url.destinationHash))
     identifyToNode = on
+    // The page link identifies once, when it establishes (Browser.py:2030-2035).
+    browser?.closePageLink()
     reload()
+  }
+
+  /// Downloads a `/file/` path from the node the page came from, as `Browser.retrieve_url`
+  /// allows (Browser.py:1505-1515), into Caches/Downloads.
+  private func download(_ url: NomadNetURL, fields: [String: String]) {
+    guard url.destinationHash == currentURL?.destinationHash else {
+      errorMessage = "Can't download a file from a node other than the one loaded"
+      return
+    }
+    isLoading = true
+    errorMessage = nil
+    browser?.download(url, fields: fields) { [weak self] result in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        self.isLoading = false
+        switch result {
+        case .failure(let error):
+          self.errorMessage = error.reason
+        case .success(let response):
+          guard let file = NomadNetFile.file(in: response.data, metadata: response.metadata) else {
+            // Plain bytes are a page (Browser.py:2213-2215).
+            self.browser?.handleResponse(response.data, url: url)
+            return
+          }
+          do {
+            self.downloadedFile = try NomadNetFile.save(
+              file.data, name: file.name,
+              in: URL.cachesDirectory.appending(path: "Downloads", directoryHint: .isDirectory))
+          } catch {
+            self.errorMessage = "Could not save \(file.name): \(error.localizedDescription)"
+          }
+        }
+      }
+    }
+  }
+
+  /// Loads a partial and parses it, or a line saying why it failed (Browser.py:1245-1290).
+  func loadPartial(_ partial: MicronPartial, fields: [String: String]) async -> [MicronNode] {
+    let failed = { (reason: String) -> [MicronNode] in
+      [
+        .line(
+          [.text("Could not load partial \(partial.url): \(reason)", style: .default)], depth: 0,
+          alignment: .left)
+      ]
+    }
+    guard let url = MicronLinkAction.partialURL(partial, current: currentURL) else {
+      return failed("Malformed URL")
+    }
+    guard let browser else { return failed("Transport unavailable") }
+    let result = await withCheckedContinuation { continuation in
+      browser.loadPartial(url, fields: fields) { continuation.resume(returning: $0) }
+    }
+    switch result {
+    case .failure(let error):
+      return failed(error.reason)
+    case .success(let response):
+      guard let markup = String(data: response.data, encoding: .utf8) else {
+        return failed("Response is not text")
+      }
+      let trimmed = String(markup.reversed().drop(while: \.isWhitespace).reversed())
+      return MicronParser.parsePage(NomadNetUtil.stripModifiers(trimmed) ?? "").nodes
+    }
+  }
+
+  /// Whether an RRC link's hub is already joined.
+  func hasHub(_ link: MicronLinkAction.RRCLink) -> Bool {
+    rrcManager?.findHub(hash: link.hub, destName: link.destName) != nil
+  }
+
+  /// Opens an RRC link's hub, and its room, then shows Channels (Browser.py:613-632,
+  /// Channels.py:1722-1734).
+  ///
+  /// A room joins now when the hub is connected, or on the hub's welcome otherwise.
+  // shortcut: shows the Channels list, not the room itself; push the room view when Channels
+  // gets a navigation path.
+  func openRRC(_ link: MicronLinkAction.RRCLink) {
+    let destName = link.destName ?? RRC.defaultDestName
+    guard
+      let hub = rrcManager?.findHub(hash: link.hub, destName: destName)
+        ?? joinChannel(hubHash: link.hub, destName: destName)
+    else { return }
+    if hub.status == .disconnected || hub.status == .failed { hub.connect() }
+    if let room = link.room, !hub.rooms.contains(room) {
+      if hub.status == .connected { try? hub.joinRoom(room) } else { hub.addRoom(room) }
+    }
+    requestedSection = .channels
   }
 
   /// UserDefaults key for a node's persisted "identify on connect" toggle.

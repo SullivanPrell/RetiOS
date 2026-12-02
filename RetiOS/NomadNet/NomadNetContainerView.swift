@@ -48,6 +48,11 @@ struct NomadNetContainerView: View {
         }
       }
       .rnsSectionPicker(Self.sections, selection: $section)
+      .onChange(of: nomadNet.requestedSection) { _, requested in
+        guard let requested else { return }
+        section = requested
+        nomadNet.requestedSection = nil
+      }
       // Flush pinned title (no large-title dead space)—matches the
       // Messages tab. Replaces `.navigationTitle`.
       .rnsPinnedTitle("NomadNet")
