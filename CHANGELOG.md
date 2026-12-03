@@ -34,6 +34,19 @@ and `MARKETING_VERSION` in `project.yml`.
   line, and treats a link with more than three parts, or with no URL, as dropped whole, as the
   parser does (MicronParser.py:1055, :221-227).
 
+### Fixed
+
+- **A first call to a peer whose announce hadn't arrived failed, and only the retry connected.**
+  The call now asks for the announce and waits for it. LXSTSwift 1.7.0's `Telephone.call` then
+  waits for the call destination's path, as Python's does (`Telephony.py:835-840`), so the call
+  runs off the main thread. Ending a call while it waits cancels it.
+- **NomadNet waits as long as NomadNet for a path.** The wait is now
+  `max(timeout + first hop, medium path timeout)`, Python's `path_timeout` (Browser.py:1539-1540).
+- **NomadNet requests no longer give up after 10 s.** They take the link's RTT-based default,
+  at least 11.25 s, as NomadNet's do (Browser.py:2012).
+- **A link that closes before its page loads says why.** A link stamp that took too long to
+  compute, an establishment timeout, and a node closing the link each get their own message.
+
 ## [0.9.1]—NomadNet pages load, and Micron forms send what NomadNet sends
 
 ### Fixed

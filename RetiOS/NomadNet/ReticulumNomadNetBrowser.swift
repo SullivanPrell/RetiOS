@@ -164,10 +164,10 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     if transport.hasPath(to: destHash) { return request() }
 
     // No cached path yet: ask for one and wait for it to arrive, instead of
-    // erroring out immediately. Deadline mirrors Python's Browser.py:
-    //   pr_time = now + first_hop_timeout(dest); fail when now > pr_time + timeout
+    // erroring out immediately. The deadline is Python's `path_timeout` (Browser.py:1539-1540).
     try? transport.requestPath(for: destHash)
-    let deadline = Date().addingTimeInterval(transport.firstHopTimeout(for: destHash) + timeout)
+    let deadline = Date().addingTimeInterval(
+      max(transport.firstHopTimeout(for: destHash) + timeout, transport.mediumPathTimeout()))
     pollForPath(destHash, deadline: deadline, generation: generation, then: request) {
       completion(.failure(.init(reason: $0)))
     }
@@ -241,8 +241,8 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
           },
           failedCallback: { reason, _ in
             DispatchQueue.main.async { pending.finish(.failure(.init(reason: reason))) }
-          },
-          timeout: self.timeout
+          }
+          // No timeout: Python's takes the RTT-based default (Browser.py:2012), at least 11.25 s.
         )
       } catch {
         pending.finish(.failure(.init(reason: "Request failed: \(error.localizedDescription)")))
@@ -305,9 +305,23 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     // Surface an unexpected link close (before a response concluded) as an
     // error rather than an endless spinner.
     link.onClosed = { [weak self] l in
-      DispatchQueue.main.async { self?.closed(l, reason: "Link closed before the page loaded") }
+      let reason = Self.closedReason(l.teardownReason)
+      DispatchQueue.main.async { self?.closed(l, reason: reason) }
     }
     return link
+  }
+
+  /// What to tell the reader when a link closes before its page loads.
+  ///
+  /// A watchdog timeout can close the link before its `onTimeout` message lands.
+  static func closedReason(_ reason: Link.TeardownReason?) -> String {
+    switch reason {
+    case .stampFailure:
+      return "This node requires a link stamp that took too long to compute. Try again."
+    case .timeout: return "Link establishment timed out"
+    case .destinationClosed: return "The node closed the link"
+    default: return "Link closed before the page loaded"
+    }
   }
 
   /// Forgets a closed link and fails every request still waiting on it.
