@@ -34,6 +34,11 @@ and `MARKETING_VERSION` in `project.yml`.
   line, and treats a link with more than three parts, or with no URL, as dropped whole, as the
   parser does (MicronParser.py:1055, :221-227).
 
+- RetiOS builds on ReticulumSwift 1.32.1. A resource's first wait for parts is as long as
+  Python's, a retry asks only for parts the receiver will keep, and a second announce made
+  before the stamp was ready no longer goes out 2.5 s late.
+- RetiOS builds on LXSTSwift 1.7.0, whose calls wait for a path before dialling.
+
 ### Fixed
 
 - **A first call to a peer whose announce hadn't arrived failed, and only the retry connected.**
