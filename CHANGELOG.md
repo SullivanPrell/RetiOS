@@ -26,6 +26,10 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Changed
 
+- **The Mac app runs in the App Sandbox**, as the Mac App Store requires. On its first sandboxed
+  launch macOS moves the Reticulum storage and identity, the message store, NomadNet pages and
+  RRC hubs, and settings into the app's container, so the address and history carry over. A pages
+  folder picked outside the container may have to be picked again.
 - Micron pages draw in a monospaced font, so ASCII art and space-aligned columns line up.
 - A page and the next one from the same node share one link, so a node script's `link_id` stays
   the same. Turning identify on or off opens a new link.
@@ -33,7 +37,6 @@ and `MARKETING_VERSION` in `project.yml`.
 - The page editor's lint knows `` `+> ``, `` `-> `` and `` `( `` lines, flags a malformed image
   line, and treats a link with more than three parts, or with no URL, as dropped whole, as the
   parser does (MicronParser.py:1055, :221-227).
-
 - RetiOS builds on ReticulumSwift 1.32.1. A resource's first wait for parts is as long as
   Python's, a retry asks only for parts the receiver will keep, and a second announce made
   before the stamp was ready no longer goes out 2.5 s late.
