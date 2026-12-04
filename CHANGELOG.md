@@ -3,7 +3,7 @@
 All notable changes to RetiOS are documented here. Versions match the git tags
 and `MARKETING_VERSION` in `project.yml`.
 
-## [Unreleased]
+## [0.10.0]—Every NomadNet link works, calls wait for an announce, and the Mac app is sandboxed
 
 ### Added
 
