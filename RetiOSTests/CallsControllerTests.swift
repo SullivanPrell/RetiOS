@@ -75,6 +75,24 @@ final class CallsControllerTests: XCTestCase {
     XCTAssertEqual(controller.callState, .idle)
   }
 
+  /// A first call to a peer this app hasn't heard announce asks for the announce and waits,
+  /// as Python's callers wait on `request_path`; failing at once made only the retry connect.
+  @MainActor
+  func testCallingAnUnannouncedPeerWaitsForItsAnnounce() throws {
+    let container = try ModelContainer(
+      for: MessageEntity.self, PeerEntity.self, NomadNodeEntity.self,
+      ChannelEntity.self, ChannelMessageEntity.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let controller = CallsController()
+    controller.setup(
+      transport: Transport(), identity: Identity(), modelContext: container.mainContext)
+    let unannounced = Identity().hash
+
+    controller.startCall(to: unannounced)
+
+    XCTAssertEqual(controller.callState, .calling(unannounced))
+  }
+
   /// Calls ▸ Peers fetches a call peer's delivery row before that destination announces, so
   /// the peer's name lands when the announce does.
   func testCallPeersFetchTheDeliveryHashBeforeItAnnounces() {
