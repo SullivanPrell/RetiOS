@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<!-- macOS reads this once, when the sandboxed Mac app first launches and its
-	     container is created, and copies each path from the home folder into the
+	     container is created, and moves each path from the home folder into the
 	     container. Everything the app wrote before it was sandboxed must be here:
 	     the sandbox cannot reach anything left behind, so a missing stack entry
 	     means a new identity and a new address. iOS ignores this file.
