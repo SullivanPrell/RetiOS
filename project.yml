@@ -22,16 +22,16 @@ options:
 packages:
   ReticulumSwift:
     url: https://github.com/SullivanPrell/ReticulumSwift.git
-    from: 1.29.0
+    from: 1.32.1
   LXMFSwift:
     url: https://github.com/SullivanPrell/LXMFSwift.git
-    from: 1.14.0
+    from: 1.16.0
   LXSTSwift:
     url: https://github.com/SullivanPrell/LXSTSwift.git
-    from: 1.5.3
+    from: 1.7.0
   NomadNetSwift:
     url: https://github.com/SullivanPrell/NomadNetSwift.git
-    from: 1.5.2
+    from: 2.1.0
   # The Micron (.mu) Tree-sitter grammar, for real syntax highlighting in the
   # Pages editor. Plain portable C, no UIKit dependency — unlike Runestone
   # below, it is NOT destinationFilters-restricted and should compile for the
@@ -114,9 +114,15 @@ targets:
         NSBonjourServices:
           - "_rnsd._tcp"
           - "_rnsd._udp"
+        # iOS runs no App Store app as a daemon. `bluetooth-*` keep the stack awake while
+        # an RNode or the BLE mesh is connected; `fetch` lets `.backgroundTask(.appRefresh)`
+        # wake it to collect messages from the propagation node.
         UIBackgroundModes:
           - bluetooth-central
           - bluetooth-peripheral
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - dev.sprell.retios.refresh
         UILaunchScreen: {}
     settings:
       base:
@@ -129,8 +135,8 @@ targets:
         # on the app — so bumping "the version" in this file silently bumped the
         # extension while the app's version came solely from literals in
         # `info.properties`. That is how v0.3.3 shipped reporting "0.3.1 (7)".
-        MARKETING_VERSION: "0.8.0"
-        CURRENT_PROJECT_VERSION: "23"
+        MARKETING_VERSION: "0.9.1"
+        CURRENT_PROJECT_VERSION: "25"
         # Apple Developer Team ID, substituted from the DEVELOPMENT_TEAM
         # environment variable by scripts/generate.sh, which reads it from the
         # gitignored .xcode-team file. Do NOT hardcode a team here: this file is
@@ -229,8 +235,8 @@ targets:
         SWIFT_VERSION: "5.9"
         # Must match the app target's version — the App Store rejects a bundle
         # whose embedded extension disagrees with its container.
-        MARKETING_VERSION: "0.8.0"
-        CURRENT_PROJECT_VERSION: "23"
+        MARKETING_VERSION: "0.9.1"
+        CURRENT_PROJECT_VERSION: "25"
         # The extension is an app extension bundled in the app; keep its own copy
         # of the engine framework so it always loads (see comment on embed below).
         LD_RUNPATH_SEARCH_PATHS:

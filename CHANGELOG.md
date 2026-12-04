@@ -5,15 +5,121 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Added
+
+- **Every NomadNet link type acts as NomadNet does.** `#name` scrolls to that anchor, and a bare
+  `#` jumps to the next heading. A page loaded with an `anchor` field opens at that anchor.
+  `lxmf@` opens the conversation in Messages. `rrc@` and `rrc://` join the room, asking first
+  when the hub is new, and open Channels. `p:` refreshes the named partials.
+- **Partials load in place** on their own link and refresh on their interval, as NomadNet does.
+- **`/file/` links download** to the app's caches and offer a share sheet. The name is cleaned as
+  NomadNet cleans attachment names.
+- **Page colors.** `#!fg=` and `#!bg=` set the page's text and background.
+- **Collapsible sections.** A `` `-> `` or `` `+> `` heading shows its fold glyph and hides or
+  shows its section when tapped, starting collapsed or open as the page says (Browser.py:1127-1178).
+  A field in a collapsed section still submits its value.
+- **Page images load.** An `` `( `` image is fetched from its node's `/media` handler, as
+  NomadNet's browser fetches it (Browser.py:953-996), and drawn within its `w=` and `h=` cells
+  with its alignment and section indent. Its alt text shows until it loads, or if it can't.
+  A jump to an anchor in a collapsed section opens the section (Browser.py:1193-1202).
+- **Multi-row fields.** A `WxR` text field shows R rows.
+
 ### Changed
 
 - **The Mac app runs in the App Sandbox**, as the Mac App Store requires. On its first sandboxed
   launch macOS moves the Reticulum storage and identity, the message store, NomadNet pages and
   RRC hubs, and settings into the app's container, so the address and history carry over. A pages
   folder picked outside the container may have to be picked again.
+- Micron pages draw in a monospaced font, so ASCII art and space-aligned columns line up.
+- A page and the next one from the same node share one link, so a node script's `link_id` stays
+  the same. Turning identify on or off opens a new link.
+- RetiOS builds on NomadNetSwift 2.1.0, for each row's section depth.
+- The page editor's lint knows `` `+> ``, `` `-> `` and `` `( `` lines, flags a malformed image
+  line, and treats a link with more than three parts, or with no URL, as dropped whole, as the
+  parser does (MicronParser.py:1055, :221-227).
+- RetiOS builds on ReticulumSwift 1.32.1. A resource's first wait for parts is as long as
+  Python's, a retry asks only for parts the receiver will keep, and a second announce made
+  before the stamp was ready no longer goes out 2.5 s late.
+- RetiOS builds on LXSTSwift 1.7.0, whose calls wait for a path before dialling.
 
 ### Fixed
 
+- **A first call to a peer whose announce hadn't arrived failed, and only the retry connected.**
+  The call now asks for the announce and waits for it. LXSTSwift 1.7.0's `Telephone.call` then
+  waits for the call destination's path, as Python's does (`Telephony.py:835-840`), so the call
+  runs off the main thread. Ending a call while it waits cancels it.
+- **NomadNet waits as long as NomadNet for a path.** The wait is now
+  `max(timeout + first hop, medium path timeout)`, Python's `path_timeout` (Browser.py:1539-1540).
+- **NomadNet requests no longer give up after 10 s.** They take the link's RTT-based default,
+  at least 11.25 s, as NomadNet's do (Browser.py:2012).
+- **A link that closes before its page loads says why.** A link stamp that took too long to
+  compute, an establishment timeout, and a node closing the link each get their own message.
+
+## [0.9.1]—NomadNet pages load, and Micron forms send what NomadNet sends
+
+### Fixed
+
+- **NomadNet pages load again.** RetiOS builds on ReticulumSwift 1.31.1, which grinds a link
+  request's stamped key on every core. A NomadNet node announces a link cost of 17.8 by default,
+  and on one core the phone often ran out the 15 s limit before the page request went out.
+- **NomadNet forms send what NomadNet sends.** A `*` link submits every field. A checkbox sends
+  its own value, only when checked, and checked boxes that share a name send their values joined
+  with commas. An empty text field is still sent. Before, a `*` link sent nothing and a checkbox
+  sent `true` or `false`.
+- **`nnn@`, `lxmf@`, `rrc@` and `p:` links no longer request a page that doesn't exist.** An
+  `nnn@` link opens the node. The others, and `#anchor` and `rrc://` links, show that RetiOS
+  can't open them yet.
+- **Micron pages render closer to NomadNet.** A table draws as a box, with its Micron markup
+  parsed. A line with styled words wraps as one paragraph. Background colors and section
+  indentation show, and `gNN` greys match urwid's percentage.
+
+### Changed
+
+- RetiOS builds on ReticulumSwift 1.32.0. A resource transfer times each stage as Python RNS
+  does, so a lost part on a TCP link costs well under a second, not 30 s. A second announce in
+  the same second waits 2.5 s instead of being dropped by peers. Channel messages retry as late as
+  Python's do.
+
+## [0.9.0]—background mail, and a Mac app that keeps running
+
+### Added
+
+- **Messages arrive while the app is in the background.** iOS runs no App Store app
+  continuously, so RetiOS asks iOS for background refreshes. Each one starts Reticulum if needed
+  and collects mail from the propagation node, within the roughly 30 s iOS allows. iOS decides how
+  often the app wakes. Without a propagation node, messages still arrive only while the app is
+  open or an RNode or the BLE mesh keeps it awake.
+- **The Mac app keeps Reticulum running with no window open.** Closing the window no longer
+  stops the stack, and App Nap no longer slows its timers. Quit the app to stop it.
+
+### Changed
+
+- RetiOS builds on LXMFSwift 1.15.0. As with Python LXMF, an incoming message over 1000 KB is
+  refused.
+- RetiOS builds on LXSTSwift 1.6.0. A caller hears ringback and the busy tone. An unanswered call
+  ends after the ring or wait time instead of ringing on.
+- RetiOS builds on ReticulumSwift 1.31.0. Receiving a large file or page takes about a quarter
+  of the CPU it did, and its memory stays bounded however large it is. A link's traffic stays on
+  the interface that opened it.
+- RetiOS builds on LXMFSwift 1.16.0. A message sent through a propagation node shows as sent,
+  not delivered, once the node holds it, as in Python LXMF.
+- RetiOS builds on NomadNetSwift 2.0.0. A NomadNet page reads numbers, tables, fields and
+  headings as NomadNet 1.5.1 does.
+
+### Fixed
+
+- **RetiOS says so when it can't open its message store.** It fell back to a store in memory and
+  printed one line, so the app's history vanished from view and nothing that session was kept,
+  with nothing on screen. It now shows an alert at launch and logs the error. The store on
+  disk is left alone. The store also opens through a versioned schema, `RetiOSSchemaV1`, and a
+  migration plan, so the next model change can migrate instead of failing.
+- A stored hash with a stray character no longer decodes as a different hash. `Data(hexString:)`
+  skipped every non-hex character, so `ab-cd` read as `abcd`. It now uses ReticulumSwift's
+  strict `RNIDEncoding.hexDecode`. The input fields still filter keystrokes as before.
+- **End and Decline leave a call that never started.** The screen stayed on Calling or Incoming
+  when you pressed either before RetiOS placed the call or after the call failed to open a link.
+- Reopening the Mac window, or iOS rebuilding the scene, no longer sets up calls, NomadNet,
+  BLE mesh and RNode a second time.
 - **Mac forms group their rows and label each field once.** The New Call, New Message, Add Contact,
   Join Channel, Add Interface, I2P and Yggdrasil sheets and the Identity screen laid their rows
   out in columns, and number fields showed their label twice. The BLE Mesh and RNode screens now

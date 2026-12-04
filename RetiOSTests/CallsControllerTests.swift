@@ -61,6 +61,38 @@ final class CallsControllerTests: XCTestCase {
     XCTAssertNil(CallsController.peerName(for: Identity(), in: container.mainContext))
   }
 
+  /// LXSTSwift 1.6.0's `hangup()` reports nothing when no call exists, as Python's does, so
+  /// ending a call `Telephone` never placed must reset the screen itself.
+  @MainActor
+  func testEndingACallThatWasNeverPlacedReturnsToIdle() {
+    let controller = CallsController()
+    controller.setCallStateForTesting(.calling(Data([0xAB])))
+    controller.endCall()
+    XCTAssertEqual(controller.callState, .idle)
+
+    controller.setCallStateForTesting(.incoming(Data([0xAB])))
+    controller.rejectIncomingCall()
+    XCTAssertEqual(controller.callState, .idle)
+  }
+
+  /// A first call to a peer this app hasn't heard announce asks for the announce and waits,
+  /// as Python's callers wait on `request_path`; failing at once made only the retry connect.
+  @MainActor
+  func testCallingAnUnannouncedPeerWaitsForItsAnnounce() throws {
+    let container = try ModelContainer(
+      for: MessageEntity.self, PeerEntity.self, NomadNodeEntity.self,
+      ChannelEntity.self, ChannelMessageEntity.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let controller = CallsController()
+    controller.setup(
+      transport: Transport(), identity: Identity(), modelContext: container.mainContext)
+    let unannounced = Identity().hash
+
+    controller.startCall(to: unannounced)
+
+    XCTAssertEqual(controller.callState, .calling(unannounced))
+  }
+
   /// Calls ▸ Peers fetches a call peer's delivery row before that destination announces, so
   /// the peer's name lands when the announce does.
   func testCallPeersFetchTheDeliveryHashBeforeItAnnounces() {

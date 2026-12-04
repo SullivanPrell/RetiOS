@@ -265,39 +265,34 @@ final class CallsController {
   // MARK: - Outbound call
 
   func startCall(to destinationHash: Data) {
-    guard let transport, let telephone else { return }
+    guard let transport, telephone != nil else { return }
     guard case .idle = callState else { return }
 
-    let hex = destinationHash.hexString
-
     // Recall the remote identity (stored when their announce arrived).
-    guard let remoteIdentity = Identity.recall(destinationHash: destinationHash) else {
-      try? transport.requestPath(for: destinationHash)
-      failCall(
-        "Destination not known — their announce has not been received yet.",
-        hex: hex, direction: .outbound)
-      return
+    if let remoteIdentity = Identity.recall(destinationHash: destinationHash) {
+      return dial(destinationHash, remoteIdentity)
     }
+    // A path request brings the announce, and the identity with it. Failing at once here made
+    // only the second tap connect.
+    activePeerHash = destinationHash
+    callState = .calling(destinationHash)
+    DispatchQueue.global().async {
+      _ = transport.awaitPath(to: destinationHash)
+      Task { @MainActor [weak self] in
+        guard let self, self.callState == .calling(destinationHash) else { return }
+        guard let remoteIdentity = Identity.recall(destinationHash: destinationHash) else {
+          return self.failCall(
+            "No announce arrived from this peer. Check that they're online, then try again.",
+            hex: destinationHash.hexString, direction: .outbound)
+        }
+        self.dial(destinationHash, remoteIdentity)
+      }
+    }
+  }
 
-    // Verify a path to the lxst.telephony destination exists.
-    guard
-      let dest = try? Destination(
-        identity: remoteIdentity, direction: .out,
-        kind: .single, appName: APP_NAME,
-        aspects: [LXST_TELEPHONY_PRIMITIVE])
-    else {
-      failCall("Could not build call destination.", hex: hex, direction: .outbound)
-      return
-    }
-    guard transport.hasPath(to: dest.hash) else {
-      try? transport.requestPath(for: dest.hash)
-      failCall(
-        "This peer has not announced their LXST call destination. "
-          + "Ask them to enable LXST on their node so it can announce its call address.",
-        hex: hex, direction: .outbound)
-      return
-    }
-
+  private func dial(_ destinationHash: Data, _ remoteIdentity: Identity) {
+    guard let telephone else { return }
+    let hex = destinationHash.hexString
     activePeerHash = destinationHash
     activePeerName = peerName(for: remoteIdentity)
     callState = .calling(destinationHash)
@@ -316,7 +311,20 @@ final class CallsController {
           hex: hex, direction: .outbound)
         return
       }
-      telephone.call(identity: remoteIdentity)
+      // `call` waits for the path to the call destination, so it runs off the main thread.
+      DispatchQueue.global().async {
+        telephone.call(identity: remoteIdentity)
+        Task { @MainActor [weak self] in
+          // LXST gives up without a callback when no path arrives (`Telephony.py:842`).
+          guard let self, self.callState == .calling(destinationHash),
+            !self.hasLXSTCallPath(for: destinationHash)
+          else { return }
+          self.failCall(
+            "This peer has not announced their LXST call destination. "
+              + "Ask them to enable LXST on their node so it can announce its call address.",
+            hex: hex, direction: .outbound)
+        }
+      }
     }
   }
 
@@ -360,11 +368,14 @@ final class CallsController {
     NotificationManager.shared.cancelCallNotification(callerHash: callerHash.hexString)
     pendingRecord?.outcome = .rejected
     // Telephone sends STATUS_REJECTED to the caller for a ringing incoming call.
-    telephone?.hangup()
+    hangUp()
     // handleTerminated/handleEnded finalizes, but reflect immediately too.
   }
 
   // MARK: - Shared call controls
+
+  /// Test-only: put the screen in `state` without a call on the line.
+  func setCallStateForTesting(_ state: CallState) { callState = state }
 
   func endCall() {
     // Covers cancelling an outbound call, hanging up an active call, and
@@ -374,7 +385,20 @@ final class CallsController {
       callState = .idle
       return
     }
-    telephone?.hangup()
+    hangUp()
+  }
+
+  /// Hangs up the call, or resets the screen when `Telephone` holds none.
+  ///
+  /// `Telephone.hangup()` reports nothing without a call (Python `Telephony.py:502`), for example
+  /// before `call` has run or after it failed to open a link.
+  private func hangUp() {
+    guard let telephone, telephone.activeCall != nil else {
+      telephone?.hangup()  // cancels a call still waiting for its path
+      handleEnded()
+      return
+    }
+    telephone.hangup()
   }
 
   func toggleMute() {

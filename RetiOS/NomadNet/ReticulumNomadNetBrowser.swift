@@ -21,16 +21,21 @@ import ReticulumSwift
 ///      `firstHopTimeout + timeout`) before proceeding—auto-retrying rather
 ///      than dead-ending on an error the user has to dismiss and retry by hand.
 ///   3. Recall the remote identity, build an outbound Destination.
-///   4. Initiate a Link; on established, call link.request(path:nativeValue:)
-///      with the field/var map INLINE (so a Python node reads it as a dict—see
-///      swift_devel/bugs/008; the old encode()+data: path double-packed it).
-///   5. Hand response bytes to handleResponse(_:url:) for Micron parsing.
+///   4. Reuse the page link while it is active and the request goes to the same
+///      node, as `Browser.__load` does (Browser.py:1952-1956); otherwise tear it
+///      down and initiate a new one. Partials get their own links, one per node,
+///      never identified (Browser.py:1304-1324).
+///   5. Once established, call link.request(path:nativeValue:) with the field/var
+///      map INLINE (so a Python node reads it as a dict—see swift_devel/bugs/008;
+///      the old encode()+data: path double-packed it).
+///   6. Hand response bytes to handleResponse(_:url:) for Micron parsing.
 ///
-/// Threading: `performRequest` is only ever invoked from `NomadNetController`
-/// (a `@MainActor` type), so it runs on the main thread. The path-wait poll is
-/// scheduled back onto the main queue, keeping every `Transport` access on the
-/// same thread as the initial call (Transport is not internally serialized) and
-/// letting `currentGeneration` be read/written without a lock.
+/// Threading: every entry point is only ever invoked from `NomadNetController`
+/// (a `@MainActor` type), so it runs on the main thread. The path-wait poll and
+/// every link callback are scheduled back onto the main queue, keeping every
+/// `Transport` access on the same thread as the initial call (Transport is not
+/// internally serialized) and letting the link and request state be read and
+/// written without a lock.
 final class ReticulumNomadNetBrowser: NomadNetBrowser {
 
   private weak var transport: Transport?
@@ -56,12 +61,28 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
   /// How often to re-check `hasPath` while waiting for a path to resolve.
   private static let pathPollInterval: TimeInterval = 0.25
 
-  /// Bumped on every `performRequest`.
+  /// Bumped on every page request.
   ///
-  /// A pending path-wait poll compares
-  /// against this and abandons itself if the user has since navigated
-  /// elsewhere—so a late-resolving path can't clobber a newer page.
+  /// A page request still waiting on its path or its response compares against
+  /// this and drops its result if the user has since navigated elsewhere—so a
+  /// late answer can't clobber a newer page.
   private var currentGeneration = 0
+
+  /// The link pages and downloads go over.
+  private var pageLink: Link?
+  /// Links partials load over, by node.
+  private var partialLinks: [Data: Link] = [:]
+  /// Requests waiting for their link to establish, by link.
+  private var waiting: [ObjectIdentifier: [(pending: Pending, start: (Link) -> Void)]] = [:]
+  /// Requests sent and not yet answered, by link.
+  private var running: [ObjectIdentifier: [Pending]] = [:]
+
+  /// The response bytes and, for a file, the resource's metadata.
+  typealias Response = Result<(data: Data, metadata: MsgPack.Value?), RequestError>
+
+  struct RequestError: Error {
+    let reason: String
+  }
 
   init(
     transport: Transport,
@@ -76,70 +97,177 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
   override func performRequest(_ url: NomadNetURL, fields: [String: String]) {
     currentGeneration += 1
     let generation = currentGeneration
-
-    guard let transport else {
-      onError?("Transport unavailable", url)
-      return
+    send(url, fields: fields, partial: false, generation: generation) { [weak self] result in
+      guard let self, generation == self.currentGeneration else { return }
+      switch result {
+      case .success(let response): self.handleResponse(response.data, url: url)
+      case .failure(let error): self.onError?(error.reason, url)
+      }
     }
-
-    let destHash = url.destinationHash
-
-    if transport.hasPath(to: destHash) {
-      establishAndRequest(url, fields: fields, destHash: destHash, transport: transport)
-      return
-    }
-
-    // No cached path yet: ask for one and wait for it to arrive, instead of
-    // erroring out immediately. Deadline mirrors Python's Browser.py:
-    //   pr_time = now + first_hop_timeout(dest); fail when now > pr_time + timeout
-    try? transport.requestPath(for: destHash)
-    let deadline = Date().addingTimeInterval(transport.firstHopTimeout(for: destHash) + timeout)
-    pollForPath(url, fields: fields, destHash: destHash, deadline: deadline, generation: generation)
   }
 
-  /// Re-check for a resolved path on the main queue until it arrives (→ proceed)
-  /// or the deadline passes (→ error).
+  /// Requests a `/file/` path over the page link (Browser.py:1577-1640).
+  func download(
+    _ url: NomadNetURL, fields: [String: String], completion: @escaping (Response) -> Void
+  ) {
+    send(url, fields: fields, partial: false, generation: nil, completion: completion)
+  }
+
+  /// Requests a partial over its node's partial link (Browser.py:1282-1335).
+  func loadPartial(
+    _ url: NomadNetURL, fields: [String: String], completion: @escaping (Response) -> Void
+  ) {
+    send(url, fields: fields, partial: true, generation: nil, completion: completion)
+  }
+
+  /// Fetches a page image from its node's `/media` handler, as `Browser.__load_image` does
+  /// (Browser.py:930-996): it waits for a path, then asks over the node's unidentified link.
+  ///
+  /// - Returns: The response bytes, or `nil` when the request fails.
+  @MainActor
+  func fetchMedia(hash: Data, path: String) async -> Data? {
+    guard let url = NomadNetURL.parse(hash.hexString + ":/media") else { return nil }
+    return await withCheckedContinuation { continuation in
+      send(
+        url, fields: [:], value: MicronMedia.request(path: path), partial: true, generation: nil
+      ) { continuation.resume(returning: try? $0.get().data) }
+    }
+  }
+
+  /// Closes the page link, so the next page identifies (or not) afresh.
+  ///
+  /// A page still loading over it is dropped, not reported.
+  func closePageLink() {
+    guard let link = pageLink else { return }
+    currentGeneration += 1
+    try? link.teardown()
+    closed(link, reason: "Link closed before the page loaded")
+  }
+
+  /// Waits for a path when there is none, then sends the request.
+  ///
+  /// A `generation` that is no longer current abandons the wait. `value` replaces the
+  /// field and variable map, for a request that isn't a page.
+  private func send(
+    _ url: NomadNetURL,
+    fields: [String: String],
+    value: MsgPack.Value? = nil,
+    partial: Bool,
+    generation: Int?,
+    completion: @escaping (Response) -> Void
+  ) {
+    guard let transport else { return completion(.failure(.init(reason: "Transport unavailable"))) }
+    let destHash = url.destinationHash
+    let request: () -> Void = { [weak self] in
+      self?.request(url, fields: fields, value: value, partial: partial, completion: completion)
+    }
+    if transport.hasPath(to: destHash) { return request() }
+
+    // No cached path yet: ask for one and wait for it to arrive, instead of
+    // erroring out immediately. The deadline is Python's `path_timeout` (Browser.py:1539-1540).
+    try? transport.requestPath(for: destHash)
+    let deadline = Date().addingTimeInterval(
+      max(transport.firstHopTimeout(for: destHash) + timeout, transport.mediumPathTimeout()))
+    pollForPath(destHash, deadline: deadline, generation: generation, then: request) {
+      completion(.failure(.init(reason: $0)))
+    }
+  }
+
+  /// Re-check for a resolved path on the main queue until it arrives (→ `then`)
+  /// or the deadline passes (→ `failed`).
   ///
   /// Self-cancels if superseded.
   private func pollForPath(
-    _ url: NomadNetURL,
-    fields: [String: String],
-    destHash: Data,
+    _ destHash: Data,
     deadline: Date,
-    generation: Int
+    generation: Int?,
+    then: @escaping () -> Void,
+    failed: @escaping (String) -> Void
   ) {
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.pathPollInterval) { [weak self] in
-      guard let self, generation == self.currentGeneration else { return }
-      guard let transport = self.transport else {
-        self.onError?("Transport unavailable", url)
-        return
-      }
+      guard let self, generation == nil || generation == self.currentGeneration else { return }
+      guard let transport = self.transport else { return failed("Transport unavailable") }
       if transport.hasPath(to: destHash) {
-        self.establishAndRequest(url, fields: fields, destHash: destHash, transport: transport)
+        then()
       } else if Date() >= deadline {
-        self.onError?("No path to destination", url)
+        failed("No path to destination")
       } else {
         self.pollForPath(
-          url, fields: fields, destHash: destHash,
-          deadline: deadline, generation: generation)
+          destHash, deadline: deadline, generation: generation, then: then, failed: failed)
       }
     }
   }
 
-  /// Recall the identity, build the destination, and run the link + page request.
+  /// Sends the request over the reused link, or over a new one once it establishes.
   ///
   /// Only called once a path is known.
-  private func establishAndRequest(
+  private func request(
     _ url: NomadNetURL,
     fields: [String: String],
-    destHash: Data,
-    transport: Transport
+    value: MsgPack.Value?,
+    partial: Bool,
+    completion: @escaping (Response) -> Void
   ) {
-    guard let remoteIdentity = Identity.recall(destinationHash: destHash) else {
-      onError?("Destination not yet known — wait for announce", url)
-      return
+    let pending = Pending(completion)
+    let link: Link
+    do {
+      link = try self.link(to: url.destinationHash, partial: partial)
+    } catch {
+      return pending.finish(
+        .failure(.init(reason: (error as? RequestError)?.reason ?? error.localizedDescription)))
     }
 
+    // Build the request data as an INLINE msgpack map and submit it via the
+    // nativeValue overload—NOT encode()+data:, which re-wraps the already-packed
+    // Data as a msgpack .bytes value (double-packing), so a Python NomadNet node
+    // reads bytes instead of a dict and drops every field/var. See bugs/008.
+    let requestValue =
+      value ?? NomadNetBrowser.encodeValue(fields: fields, variables: url.variables) ?? .nil
+    let start: (Link) -> Void = { [weak self] l in
+      guard let self else { return }
+      let id = ObjectIdentifier(l)
+      self.running[id, default: []].append(pending)
+      pending.onFinish = { [weak self] in self?.running[id]?.removeAll { $0 === pending } }
+      // Route a thrown request (for example, the link went stale between
+      // establishment and this call) to the completion instead of swallowing it
+      // with `try?`—otherwise no callback ever fires and the UI spins forever.
+      do {
+        try l.request(
+          path: url.path,
+          nativeValue: requestValue,
+          responseCallback: { data, receipt in
+            let metadata = receipt.metadata
+            DispatchQueue.main.async { pending.finish(.success((data, metadata))) }
+          },
+          failedCallback: { reason, _ in
+            DispatchQueue.main.async { pending.finish(.failure(.init(reason: reason))) }
+          }
+          // No timeout: Python's takes the RTT-based default (Browser.py:2012), at least 11.25 s.
+        )
+      } catch {
+        pending.finish(.failure(.init(reason: "Request failed: \(error.localizedDescription)")))
+      }
+    }
+    if link.status == .active {
+      start(link)
+    } else {
+      waiting[ObjectIdentifier(link), default: []].append((pending, start))
+    }
+  }
+
+  /// The link to reuse for `destHash`, or a new one.
+  private func link(to destHash: Data, partial: Bool) throws -> Link {
+    if partial, let l = partialLinks[destHash], [.pending, .handshake, .active].contains(l.status) {
+      return l
+    }
+    if !partial {
+      if let l = pageLink, l.destination.hash == destHash, l.status == .active { return l }
+      closePageLink()
+    }
+    guard let transport else { throw RequestError(reason: "Transport unavailable") }
+    guard let remoteIdentity = Identity.recall(destinationHash: destHash) else {
+      throw RequestError(reason: "Destination not yet known — wait for announce")
+    }
     let dest: Destination
     do {
       dest = try Destination(
@@ -150,92 +278,81 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
         aspects: ["node"]
       )
     } catch {
-      onError?("Failed to build destination: \(error.localizedDescription)", url)
-      return
+      throw RequestError(reason: "Failed to build destination: \(error.localizedDescription)")
     }
 
-    // Build the request data as an INLINE msgpack map and submit it via the
-    // nativeValue overload—NOT encode()+data:, which re-wraps the already-packed
-    // Data as a msgpack .bytes value (double-packing), so a Python NomadNet node
-    // reads bytes instead of a dict and drops every field/var. See bugs/008.
-    let requestValue = NomadNetBrowser.encodeValue(fields: fields, variables: url.variables) ?? .nil
-
-    // One-shot latch shared by every terminal path (response / failure /
-    // establishment timeout / link close). Ensures exactly one of them
-    // surfaces a result, and—crucially—that tearing the link down after a
-    // successful load does NOT make `onClosed` fire a spurious error over the
-    // page the user just loaded.
-    let concluded = ConclusionLatch()
-
-    do {
-      let link = try Link.initiate(destination: dest, transport: transport)
-      link.onEstablished = { [weak self] l in
+    let link = try Link.initiate(destination: dest, transport: transport)
+    if partial { partialLinks[destHash] = link } else { pageLink = link }
+    link.onEstablished = { [weak self] l in
+      DispatchQueue.main.async {
         guard let self else { return }
-        // Identify to the node ONLY when the per-node toggle is set,
-        // exactly like Python's Browser (which identifies solely when
+        // Identify the page link to the node ONLY when the per-node toggle is
+        // set, exactly like Python's Browser (which identifies solely when
         // `should_identify_on_connect(destination_hash)` is true)—never
         // unconditionally, which would leak the user's identity to every node
-        // they browse. Best-effort: a node that doesn't require identity
-        // still serves, and a genuine failure surfaces via the request path.
-        if self.shouldIdentify?(destHash) == true, let identity = self.appIdentity {
+        // they browse. Partial links never identify. Best-effort: a node that
+        // doesn't require identity still serves, and a genuine failure surfaces
+        // via the request path.
+        if !partial, self.shouldIdentify?(destHash) == true, let identity = self.appIdentity {
           try? l.identify(as: identity)
         }
-        // Route a thrown request (for example, the link went stale between
-        // establishment and this call) to onError instead of swallowing it
-        // with `try?`—otherwise no callback ever fires and the UI spins
-        // forever with no feedback.
-        do {
-          try l.request(
-            path: url.path,
-            nativeValue: requestValue,
-            responseCallback: { [weak self] data, _ in
-              guard concluded.claim() else { return }
-              self?.handleResponse(data, url: url)
-              try? l.teardown()
-            },
-            failedCallback: { [weak self] reason, _ in
-              guard concluded.claim() else { return }
-              self?.onError?(reason, url)
-              try? l.teardown()
-            },
-            timeout: timeout
-          )
-        } catch {
-          guard concluded.claim() else { return }
-          self.onError?("Request failed: \(error.localizedDescription)", url)
-          try? l.teardown()
-        }
+        for w in self.waiting.removeValue(forKey: ObjectIdentifier(l)) ?? [] { w.start(l) }
       }
-      link.onTimeout = { [weak self] _ in
-        guard concluded.claim() else { return }
-        self?.onError?("Link establishment timed out", url)
-      }
-      // Surface an unexpected link close (before a response concluded) as an
-      // error rather than an endless spinner. The success/failure paths above
-      // claim the latch before their own teardown, so a normal close is a no-op.
-      link.onClosed = { [weak self] _ in
-        guard concluded.claim() else { return }
-        self?.onError?("Link closed before the page loaded", url)
-      }
-    } catch {
-      onError?(error.localizedDescription, url)
     }
+    link.onTimeout = { [weak self] l in
+      DispatchQueue.main.async { self?.closed(l, reason: "Link establishment timed out") }
+    }
+    // Surface an unexpected link close (before a response concluded) as an
+    // error rather than an endless spinner.
+    link.onClosed = { [weak self] l in
+      let reason = Self.closedReason(l.teardownReason)
+      DispatchQueue.main.async { self?.closed(l, reason: reason) }
+    }
+    return link
+  }
+
+  /// What to tell the reader when a link closes before its page loads.
+  ///
+  /// A watchdog timeout can close the link before its `onTimeout` message lands.
+  static func closedReason(_ reason: Link.TeardownReason?) -> String {
+    switch reason {
+    case .stampFailure:
+      return "This node requires a link stamp that took too long to compute. Try again."
+    case .timeout: return "Link establishment timed out"
+    case .destinationClosed: return "The node closed the link"
+    default: return "Link closed before the page loaded"
+    }
+  }
+
+  /// Forgets a closed link and fails every request still waiting on it.
+  private func closed(_ link: Link, reason: String) {
+    if pageLink === link { pageLink = nil }
+    if partialLinks[link.destination.hash] === link { partialLinks[link.destination.hash] = nil }
+    let id = ObjectIdentifier(link)
+    let pendings =
+      (waiting.removeValue(forKey: id) ?? []).map(\.pending)
+      + (running.removeValue(forKey: id) ?? [])
+    for p in pendings { p.finish(.failure(.init(reason: reason))) }
   }
 }
 
-/// Thread-safe one-shot latch: `claim()` returns `true` for exactly one caller,
-/// `false` for every subsequent call.
+/// One request's completion, called once: the first of response, failure, timeout or link
+/// close wins.
 ///
-/// Lets several escaping link callbacks race
-/// to conclude a page request while guaranteeing only the first one acts.
-private final class ConclusionLatch {
-  private var claimed = false
-  private let lock = NSLock()
-  func claim() -> Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    if claimed { return false }
-    claimed = true
-    return true
+/// Main-thread only.
+private final class Pending {
+  private var completion: ((ReticulumNomadNetBrowser.Response) -> Void)?
+  var onFinish: (() -> Void)?
+
+  init(_ completion: @escaping (ReticulumNomadNetBrowser.Response) -> Void) {
+    self.completion = completion
+  }
+
+  func finish(_ result: ReticulumNomadNetBrowser.Response) {
+    guard let completion else { return }
+    self.completion = nil
+    onFinish?()
+    onFinish = nil
+    completion(result)
   }
 }
