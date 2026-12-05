@@ -87,8 +87,6 @@ final class NetworkStampSettingsTests: XCTestCase {
 
   func testStampSettingsReachTheTransportClampedAsPythonClampsThem() {
     var settings = StackController.NetworkSettings()
-    settings.enforceStamps = true
-    settings.alwaysStampLRs = true
     settings.destinationCost = 30
     settings.destinationValue = 250
     settings.prCost = -1
@@ -100,9 +98,6 @@ final class NetworkStampSettingsTests: XCTestCase {
     settings.apply(to: stack)
 
     let stamps = stack.transport.stamps
-    XCTAssertTrue(stamps.enforced)
-    XCTAssertTrue(stamps.lrEnforced)
-    XCTAssertTrue(stamps.alwaysStampLRs)
     XCTAssertEqual(stamps.destinationCost, 30)
     XCTAssertEqual(stamps.destinationValue, 100)
     XCTAssertEqual(stamps.prCost, 0)
@@ -110,6 +105,24 @@ final class NetworkStampSettingsTests: XCTestCase {
     XCTAssertEqual(stamps.lrCost, 40)
     XCTAssertEqual(stamps.linkStampTimeout, 0.020)
     XCTAssertEqual(stamps.prStampTimeout, 20)
+  }
+
+  /// RNS 1.6.2 enforces stamps and stamps every link request, and its config can't turn either
+  /// off (`Transport.py:192-197`, `Reticulum.py:535-539`), so the app has no switch for them.
+  func testTheStackEnforcesStampsAndStampsEveryLinkRequest() {
+    let stack = makeStack()
+    StackController.NetworkSettings().apply(to: stack)
+    let stamps = stack.transport.stamps
+    XCTAssertTrue(stamps.enforced)
+    XCTAssertTrue(stamps.lrEnforced)
+    XCTAssertTrue(stamps.alwaysStampLRs)
+  }
+
+  /// Settings saved by v0.10.0 carry the two removed switches; the rest must still load.
+  func testSettingsSavedWithTheRemovedSwitchesStillLoad() {
+    let saved = #"{"enforceStamps":false,"alwaysStampLRs":true,"prValue":14}"#
+    defaults.set(Data(saved.utf8), forKey: "networkSettings")
+    XCTAssertEqual(StackController.loadNetworkSettings(from: defaults).prValue, 14)
   }
 
   func testUnsetSettingsLeaveTheLibraryDefaults() {
@@ -125,7 +138,6 @@ final class NetworkStampSettingsTests: XCTestCase {
 
     var settings = StackController.NetworkSettings()
     settings.defaultGravity = 2
-    settings.enforceStamps = true
     settings.prValue = 14
     settings.deliveryStampValue = 30
     StackController.persistNetworkSettings(settings, to: defaults)

@@ -207,8 +207,6 @@ final class StackController {
   /// `nil` and `false` leave the library default. Applied when the stack starts.
   struct NetworkSettings: Codable, Equatable {
     var defaultGravity: Int?
-    var enforceStamps = false
-    var alwaysStampLRs = false
     var destinationCost: Double?
     var destinationValue: Double?
     var prCost: Double?
@@ -220,18 +218,14 @@ final class StackController {
 
     /// Applies the settings to `stack` before any interface or destination exists.
     ///
-    /// As `Reticulum.py:535-578` reads `[stamps]`: the switches only turn on, costs clamp to
-    /// `STAMP_COST_CAP` and `lr_cost` to `LINK_COST_CAP`, and timeouts are at least 20 ms.
+    /// As `Reticulum.py:535-578` reads `[stamps]`: costs clamp to `STAMP_COST_CAP` and `lr_cost`
+    /// to `LINK_COST_CAP`, and timeouts are at least 20 ms. `enforce_stamps` and
+    /// `always_stamp_lrs` have no setting: RNS 1.6.2 turns both on and they only turn on.
     func apply(to stack: Reticulum) {
       if let defaultGravity { Reticulum.storedDefaultGravity = defaultGravity }
       let cap = Double(Transport.stampCostCap)
       func clamp(_ v: Double?, _ upper: Double) -> Double? { v.map { max(0, min($0, upper)) } }
       var stamps = stack.transport.stamps
-      if enforceStamps {
-        stamps.enforced = true
-        stamps.lrEnforced = true
-      }
-      if alwaysStampLRs { stamps.alwaysStampLRs = true }
       if let v = clamp(destinationCost, cap) { stamps.destinationCost = v }
       if let v = clamp(destinationValue, cap) { stamps.destinationValue = v }
       if let v = clamp(prCost, cap) { stamps.prCost = v }

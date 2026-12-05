@@ -20,23 +20,15 @@ struct StampSettingsView: View {
     @Bindable var stack = stack
     rnsSettingsContainer {
       Section {
-        Toggle("Enforce stamps", isOn: $stack.networkSettings.enforceStamps)
-        Toggle("Stamp every link request", isOn: $stack.networkSettings.alwaysStampLRs)
-      } footer: {
-        Text(
-          "Enforcing drops announces and path requests whose stamps fall short of the costs "
-            + "below, and ignores link requests with insufficient stamps. The second switch "
-            + "stamps link requests even to destinations that announce no cost.")
-      }
-
-      Section {
         field("Announces", $stack.networkSettings.destinationCost, default: "23.5")
         field("Path requests", $stack.networkSettings.prCost, default: "15.8")
         field("Link requests", $stack.networkSettings.lrCost, default: "12.5")
       } header: {
         Text("Cost Required of Others")
       } footer: {
-        Text("Costs are capped at 100, and link requests at 40.")
+        Text(
+          "Announces and path requests whose stamps fall short are dropped, and such link "
+            + "requests are refused. Costs are capped at 100, and link requests at 40.")
       }
 
       Section("Value of This Device's Stamps") {
