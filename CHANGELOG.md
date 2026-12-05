@@ -3,6 +3,20 @@
 All notable changes to RetiOS are documented here. Versions match the git tags
 and `MARKETING_VERSION` in `project.yml`.
 
+## [Unreleased]
+
+### Added
+
+- **An RNode over BLE survives iOS ending the app.** When the system ends RetiOS while an RNode
+  is connected or connecting, a Bluetooth event from it relaunches the app in the background. The
+  app starts the stack and brings the RNode interface back up with the radio settings it last
+  connected with. A force-quit still ends the link: iOS doesn't relaunch an app the user quit.
+
+### Fixed
+
+- A second `StackController.bringUp` during a bring-up waits for it. Before, it returned with no
+  transport, and the launch task that made it skipped wiring calls, NomadNet, and the radios.
+
 ## [0.10.0]—Every NomadNet link works, calls wait for an announce, and the Mac app is sandboxed
 
 ### Added

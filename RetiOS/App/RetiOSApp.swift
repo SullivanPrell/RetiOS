@@ -33,7 +33,7 @@ struct RetiOSApp: App {
   // @Observable model → owned with @State and shared via .environment (NOT
   // @StateObject/.environmentObject, which are the ObservableObject spelling).
   @State private var logStore = RNSLogStore()
-  @State private var stack = StackController()
+  @State private var stack: StackController
   @State private var calls = CallsController()
   @State private var nomadNet = NomadNetController()
   // Owned here (not as a per-view @StateObject in BLEMeshView) so the mesh
@@ -53,9 +53,9 @@ struct RetiOSApp: App {
   // registered forever. Transport kept selecting it for outbound traffic that
   // silently went nowhere. App-scoped, the controller outlives navigation, so
   // teardown always runs and the interface is always deregistered.
-  // Constructing it is inert: no `CBCentralManager` exists until the user
-  // taps Scan, so this triggers no Bluetooth permission prompt at launch.
-  @State private var rnode = RNodeScannerController()
+  // Launch creates its `CBCentralManager` only when Bluetooth is already
+  // authorized (`restoreCentral()`), so launch raises no permission prompt.
+  @State private var rnode: RNodeScannerController
   // The Micron page library. App-scoped rather than owned by PagesContent: it
   // holds a security-scoped resource open when the user has pointed it at a
   // folder outside the container (a live NomadNet node's storage/pages, say),
@@ -87,6 +87,27 @@ struct RetiOSApp: App {
   private var container: ModelContainer { store.container }
   /// Set at launch when the on-disk store failed and the app runs on memory.
   @State private var storeFellBack = false
+
+  init() {
+    let stack = StackController()
+    let rnode = RNodeScannerController()
+    _stack = State(initialValue: stack)
+    _rnode = State(initialValue: rnode)
+    #if os(iOS)
+    // CoreBluetooth delivers restored state only to a central created with the same
+    // identifier, and a background relaunch may connect no scene to run the `.task` below.
+    guard !StackController.isOfflineUITestRun else { return }
+    let container = store.container
+    rnode.onRestore = { [weak stack, weak rnode] in
+      guard let stack, let rnode else { return }
+      await stack.bringUp(modelContext: container.mainContext, notificationManager: .shared)
+      guard let transport = stack.transport else { return }
+      rnode.onInterfacesChanged = { [weak stack] in stack?.noteInterfacesChanged() }
+      rnode.setup(transport: transport)
+    }
+    rnode.restoreCentral()
+    #endif
+  }
 
   /// Injects every app-owned model plus the shared container and theme.
   ///
