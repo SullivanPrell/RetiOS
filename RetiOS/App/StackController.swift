@@ -266,6 +266,8 @@ final class StackController {
   /// Guards `bringUp` against re-entry (a second scene/window, or an
   /// interleaving at an `await`) starting a duplicate stack over this one.
   @ObservationIgnored private var isBringingUp = false
+  /// Callers of `bringUp` that arrived while another bring-up was in progress.
+  @ObservationIgnored private var bringUpWaiters: [CheckedContinuation<Void, Never>] = []
   private(set) var identity: Identity?
   private(set) var lxmfRouter: LXMRouter?
   /// True when an external rnsd was joined rather than an embedded stack started.
@@ -352,9 +354,17 @@ final class StackController {
   func bringUp(modelContext: ModelContext, notificationManager: NotificationManager? = nil) async {
     // Idempotent: never start a second stack over a running (or still
     // starting) one. @MainActor makes this check-and-set race-free.
-    guard !isRunning, !isBringingUp else { return }
+    guard !isRunning else { return }
+    // A second caller returns once the first finishes, so it sees `transport` set.
+    guard !isBringingUp else {
+      return await withCheckedContinuation { bringUpWaiters.append($0) }
+    }
     isBringingUp = true
-    defer { isBringingUp = false }
+    defer {
+      isBringingUp = false
+      for waiter in bringUpWaiters { waiter.resume() }
+      bringUpWaiters.removeAll()
+    }
 
     self.notificationManager = notificationManager
     let documentsStorage = URL.documentsDirectory.appending(

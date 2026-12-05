@@ -71,6 +71,55 @@ final class RNodeScannerController: NSObject {
   /// `Transport`—see `BLEMeshController.onInterfacesChanged`.
   @ObservationIgnored var onInterfacesChanged: (() -> Void)?
 
+  /// Called when CoreBluetooth restores an RNode link before `setup(transport:)` has run.
+  ///
+  /// The app starts the stack here and then calls `setup(transport:)`.
+  @ObservationIgnored var onRestore: (() async -> Void)?
+
+  // MARK: - State restoration
+
+  /// The `CBCentralManagerOptionRestoreIdentifierKey` value.
+  ///
+  /// It must stay the same across launches for the system to restore the central
+  /// (`CBCentralManagerConstants.h`).
+  static let restoreIdentifier = "dev.sprell.retios.rnode"
+
+  /// Options for the RNode central.
+  ///
+  /// State restoration is iOS-only; `bluetooth-central` in `UIBackgroundModes` is its precondition.
+  static var centralOptions: [String: Any] {
+    #if os(iOS)
+    [CBCentralManagerOptionRestoreIdentifierKey: restoreIdentifier]
+    #else
+    [:]
+    #endif
+  }
+
+  /// What a relaunch does with a peripheral from `CBCentralManagerRestoredStatePeripheralsKey`.
+  enum RestoreStep: Equatable {
+    /// The central isn't powered on or the stack isn't up yet.
+    case wait
+    /// No saved radio settings: cancel the link.
+    case drop
+    /// The link was pending: dial it again.
+    case connect
+    /// The link is up: find the UART characteristics and start the interface.
+    case discoverServices
+  }
+
+  /// Decides the next step for a restored peripheral.
+  ///
+  /// The restored peripherals are those "connected or pending connection" when the system
+  /// ended the app (`CBCentralManagerConstants.h`), and commands need a powered-on central
+  /// (`CBCentralManager.h`, `centralManagerDidUpdateState:`).
+  static func restoreStep(
+    peripheral: CBPeripheralState, poweredOn: Bool, stackReady: Bool, radio: RNodeRadioSettings?
+  ) -> RestoreStep {
+    guard radio != nil else { return .drop }
+    guard poweredOn, stackReady else { return .wait }
+    return peripheral == .connected ? .discoverServices : .connect
+  }
+
   // MARK: - Discovered device
 
   struct DiscoveredDevice: Identifiable, Equatable {
@@ -89,6 +138,8 @@ final class RNodeScannerController: NSObject {
   @ObservationIgnored private var bleTransport: BLERNodeTransport?
   @ObservationIgnored private var reticulumTransport: Transport?
   @ObservationIgnored private var radio: RNodeRadioSettings?
+  /// A peripheral from `centralManager(_:willRestoreState:)` that `resumeRestored()` hasn't taken.
+  @ObservationIgnored private var restored: CBPeripheral?
 
   @ObservationIgnored private let bleQueue = DispatchQueue(label: "RNodeScanner.ble")
 
@@ -96,6 +147,15 @@ final class RNodeScannerController: NSObject {
 
   func setup(transport: Transport) {
     reticulumTransport = transport
+    resumeRestored()
+  }
+
+  /// Creates the central at launch, so CoreBluetooth can deliver restored state to it.
+  ///
+  /// Does nothing until the user has granted Bluetooth, so launch raises no permission prompt.
+  func restoreCentral() {
+    guard central == nil, CBCentralManager.authorization == .allowedAlways else { return }
+    makeCentral()
   }
 
   func startScanning() {
@@ -109,7 +169,7 @@ final class RNodeScannerController: NSObject {
       // screen looks broken until a second tap. The delegate resets this
       // to .idle / .bluetoothUnavailable if the radio isn't actually on.
       state = .scanning
-      central = CBCentralManager(delegate: self, queue: bleQueue)
+      makeCentral()
     } else if central?.state == .poweredOn {
       beginScan()
     }
@@ -124,6 +184,7 @@ final class RNodeScannerController: NSObject {
     guard let central, central.state == .poweredOn else { return }
     central.stopScan()
     self.radio = radio
+    radio.save(to: .standard)
     connectingPeripheral = device.peripheral
     state = .connecting(device.name)
     central.connect(device.peripheral, options: nil)
@@ -143,6 +204,43 @@ final class RNodeScannerController: NSObject {
   }
 
   // MARK: - Private helpers
+
+  private func makeCentral() {
+    central = CBCentralManager(delegate: self, queue: bleQueue, options: Self.centralOptions)
+  }
+
+  /// Takes over a link CoreBluetooth restored at relaunch.
+  private func adoptRestored(_ peripheral: CBPeripheral) {
+    restored = peripheral
+    radio = RNodeRadioSettings.saved(in: .standard)
+    connectingPeripheral = peripheral
+    state = .connecting(peripheral.name ?? "RNode")
+    guard reticulumTransport == nil, let onRestore else { return resumeRestored() }
+    Task { await onRestore() }
+  }
+
+  /// Resumes the restored link once the central is powered on and the stack is up.
+  private func resumeRestored() {
+    guard let peripheral = restored, let central else { return }
+    let step = Self.restoreStep(
+      peripheral: peripheral.state, poweredOn: central.state == .poweredOn,
+      stackReady: reticulumTransport != nil, radio: radio)
+    switch step {
+    case .wait:
+      return
+    case .drop:
+      restored = nil
+      fail("No saved radio settings")
+    case .connect:
+      restored = nil
+      central.connect(peripheral, options: nil)
+    case .discoverServices:
+      restored = nil
+      state = .discoveringServices(peripheral.name ?? "RNode")
+      peripheral.delegate = self
+      peripheral.discoverServices([BLERNodeTransport.nusSvcUUID])
+    }
+  }
 
   private func beginScan() {
     state = .scanning
@@ -221,6 +319,7 @@ extension RNodeScannerController: CBCentralManagerDelegate {
       case .poweredOn:
         // wait for user tap
         if case .scanning = self.state { self.beginScan() } else if case .idle = self.state {}
+        self.resumeRestored()
       case .poweredOff, .resetting:
         self.state = .idle
       case .unauthorized, .unsupported:
@@ -229,6 +328,14 @@ extension RNodeScannerController: CBCentralManagerDelegate {
         break
       }
     }
+  }
+
+  /// Called before `centralManagerDidUpdateState(_:)` when iOS relaunches the app for this central.
+  nonisolated func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any])
+  {
+    let peripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+    guard let peripheral = peripherals.first else { return }
+    DispatchQueue.main.async { [weak self] in self?.adoptRestored(peripheral) }
   }
 
   nonisolated func centralManager(
@@ -338,7 +445,7 @@ extension RNodeScannerController: CBPeripheralDelegate {
 ///
 /// There is no default frequency. The legal band depends on the user's region,
 /// so the radio stays down until one is entered.
-struct RNodeRadioSettings {
+struct RNodeRadioSettings: Codable {
   var frequency: UInt32
   var bandwidth: UInt32
   var spreadingFactor: Int
@@ -351,6 +458,18 @@ struct RNodeRadioSettings {
     7_800, 10_400, 15_600, 20_800, 31_250, 41_700, 62_500, 125_000, 203_125, 250_000,
     406_250, 500_000, 812_500, 1_625_000,
   ]
+
+  private static let savedKey = "rnodeRestoreRadio"
+
+  /// Stores the settings a link opened with, for `saved(in:)` after a relaunch.
+  func save(to defaults: UserDefaults) {
+    defaults.set(try? JSONEncoder().encode(self), forKey: Self.savedKey)
+  }
+
+  /// The settings `save(to:)` stored, or nil.
+  static func saved(in defaults: UserDefaults) -> RNodeRadioSettings? {
+    defaults.data(forKey: savedKey).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+  }
 
   /// Parses a frequency typed in MHz, with either decimal separator.
   ///
