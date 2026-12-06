@@ -5,6 +5,11 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Changed
+
+- **RetiOS needs iOS 18 or macOS 15.** It ran on iOS 17 and macOS 14 before. ReticulumSwift
+  1.34.1, LXMFSwift 1.18.0, NomadNetSwift 2.2.0, and LXSTSwift 1.8.0 moved to that floor.
+
 ### Added
 
 - **An RNode over BLE survives iOS ending the app.** When the system ends RetiOS while an RNode

@@ -113,12 +113,8 @@ struct ChannelRoomView: View {
       .frame(maxWidth: RNSLayout.threadWidth)
       .frame(maxWidth: .infinity)
     }
-    // Not a row in the LazyVStack any more. `rnsBottomScrollAnchor` also
-    // governs how a scroll view aligns content *smaller* than its container,
-    // and on the iOS 17 fallback path that is unconditionally `.bottom`—which
-    // would render this placeholder jammed against the compose bar
-    // with its top padding meaningless. As an overlay it is not scroll
-    // content at all, so the anchor cannot touch it. `RNSEmptyState` also
+    // Not a row in the LazyVStack any more. As an overlay it is not scroll
+    // content, so `rnsBottomScrollAnchor` cannot align it. `RNSEmptyState` also
     // handles the macOS/iOS split, which this file's hand-rolled VStack—a
     // pre-existing duplicate of it—did not.
     .overlay {

@@ -82,7 +82,7 @@ Mac app does not ship the Pages section at all.
 ## Requirements
 
 - **Xcode 26+** (the project builds against the iOS 26 SDK) on macOS to build.
-- **iOS 17+ / iPadOS 17+ / macOS 14+** to run.
+- **iOS 18+ / iPadOS 18+ / macOS 15+** to run.
 - **[XcodeGen](https://github.com/yonaskolb/XcodeGen)**—the Xcode project is
   generated from `project.yml` (`brew install xcodegen`).
 - An Apple Developer account to run on a physical device.

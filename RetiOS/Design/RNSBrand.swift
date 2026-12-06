@@ -247,7 +247,7 @@ extension View {
   /// display corner silently renders square again—that is, this exact bug
   /// returns with no compile error to catch it.
   ///
-  /// Deployment targets are still iOS 17 / macOS 14, so the API must be
+  /// Deployment targets are iOS 18 / macOS 15, so the API must be
   /// runtime-gated; `#available` does not relax the compile-time SDK
   /// requirement, which the CI workflow already selects Xcode for.
   func rnsBarMaterial(_ placement: RNSBarPlacement = .interior) -> some View {
@@ -294,21 +294,11 @@ extension View {
   ///
   /// The two-argument `defaultScrollAnchor(_:for:)` is the whole reason this is
   /// a helper: the single-argument form ALSO sets the *alignment* role, so
-  /// content shorter than the viewport gets pinned to the bottom. But
-  /// `ScrollAnchorRole` is iOS 18 / macOS 15 and the app floor is iOS 17 /
-  /// macOS 14, so it cannot appear in a signature the floor has to compile.
-  /// Below 18 the single-argument form applies, and callers must keep
-  /// short-content states out of the scroll view (see `ChannelRoomView`'s
-  /// empty state, which is an `.overlay` for exactly this reason).
-  @ViewBuilder
+  /// content shorter than the viewport gets pinned to the bottom.
   func rnsBottomScrollAnchor() -> some View {
-    if #available(iOS 18, macOS 15, *) {
-      self.defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        .defaultScrollAnchor(.top, for: .alignment)
-    } else {
-      self.defaultScrollAnchor(.bottom)
-    }
+    self.defaultScrollAnchor(.bottom, for: .initialOffset)
+      .defaultScrollAnchor(.bottom, for: .sizeChanges)
+      .defaultScrollAnchor(.top, for: .alignment)
   }
 
   /// Hairline + material behind an app-drawn bottom bar, for OSes predating
