@@ -46,7 +46,7 @@ import Runestone
 // what a Mac version would actually take, should anyone want to build one:
 //   1. Raise the macOS floor to 26 and use the attributed `TextEditor`
 //      (`Binding<AttributedString>`), which gives coloring—but still no
-//      gutter. Cheapest real improvement; blocked today by the macOS 14 floor.
+//      gutter. Cheapest real improvement; blocked today by the macOS 15 floor.
 //   2. An `NSViewRepresentable` over `NSTextView` with a `NSTextStorage`
 //      delegate applying the same Tree-sitter-driven colors. Gets coloring
 //      on any macOS.
