@@ -5,6 +5,13 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Changed
+
+- **NomadNet pages draw in UbuntuSansMono Nerd Font Mono** instead of the system monospaced font,
+  on iOS and macOS. It's still monospaced, so ASCII art and space-aligned columns line up, and
+  pages that use Nerd Font icons now show them. Text still scales with Dynamic Type. The app
+  bundles the regular, bold, italic, and bold italic faces, about 10 MB.
+
 ## [0.11.0]—An RNode over BLE survives iOS ending the app, and the app builds in Swift 6
 
 ### Changed

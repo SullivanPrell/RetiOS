@@ -17,8 +17,26 @@ import SwiftUI
 /// `onLinkTapped` is called with the link and the fields it submits; a `p:` link
 /// is handled here. A collapsible heading toggles its section when tapped
 /// (Browser.py:1155-1178). Rows are scroll targets identified by their index into
-/// `page.nodes`. Text is monospaced, as NomadNet draws in terminal cells.
+/// `page.nodes`. Text is monospaced, as NomadNet draws in terminal cells, in the bundled
+/// Ubuntu Sans Mono Nerd Font so pages that use Nerd Font icons show them.
 struct MicronView: View {
+  /// The PostScript name of the regular face. `UIAppFonts` and `ATSApplicationFontsPath`
+  /// register it with its bold and italic faces, which bold and italic spans pick up.
+  static let fontName = "UbuntuSansMonoNFM"
+
+  /// The page font at the text style's default size, scaled with Dynamic Type like that style.
+  static func font(_ style: Font.TextStyle) -> Font {
+    // Each platform's default point size for the text style, as the system font uses it.
+    #if os(macOS)
+    let sizes: [Font.TextStyle: CGFloat] = [.title: 22, .title2: 17, .title3: 15]
+    let size = sizes[style] ?? 13
+    #else
+    let sizes: [Font.TextStyle: CGFloat] = [.title: 28, .title2: 22, .title3: 20]
+    let size = sizes[style] ?? 17
+    #endif
+    return .custom(fontName, size: size, relativeTo: style)
+  }
+
   let page: NomadNet.MicronPage
   /// Fetches a page image's bytes. `nil` keeps every image as its alt-text placeholder.
   var loadImage: ((MicronImage) async -> Data?)?
@@ -49,7 +67,7 @@ struct MicronView: View {
       }
     }
     .scrollTargetLayout()
-    .font(.body.monospaced())
+    .font(Self.font(.body))
     .onAppear { reset(page) }
     .onChange(of: page) { _, newPage in reset(newPage) }
     // shortcut: a reload that parses to the same nodes keeps the old partials; key the task on a
@@ -249,10 +267,10 @@ private struct MicronNodeView: View {
 
   private func headingFont(level: Int) -> Font {
     switch level {
-    case 1: return .title.bold().monospaced()
-    case 2: return .title2.bold().monospaced()
-    case 3: return .title3.bold().monospaced()
-    default: return .headline.monospaced()
+    case 1: return MicronView.font(.title).bold()
+    case 2: return MicronView.font(.title2).bold()
+    case 3: return MicronView.font(.title3).bold()
+    default: return MicronView.font(.headline).bold()
     }
   }
 }

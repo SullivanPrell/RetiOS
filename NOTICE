@@ -49,6 +49,26 @@ Third-party components linked into the app (source code incorporated):
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
 
+Fonts bundled with the app (RetiOS/Resources/Fonts/):
+
+  UbuntuSansMono Nerd Font Mono — Regular, Bold, Italic, Bold Italic
+    Ubuntu Sans Mono 1.100 — https://github.com/canonical/Ubuntu-Sans-Mono-fonts
+    Copyright 2011, 2022, 2023 Canonical Ltd. Licensed under the Ubuntu Font
+    Licence 1.0, reproduced in full in RetiOS/Resources/Fonts/UbuntuFontLicence.txt,
+    which ships inside the app beside the fonts. Ubuntu and Canonical are
+    registered trademarks of Canonical Ltd.
+    Nerd Fonts 3.5.1 (https://github.com/ryanoasis/nerd-fonts) patched it; RetiOS
+    ships the patched files unmodified. The patch adds these icon sets:
+      Codicons 0.0.45 (Microsoft)          — CC BY 4.0
+      Font Awesome 6.5.1 (Fonticons, Inc.) — CC BY 4.0
+      Devicons 2.17.0, Font Awesome Extension 0.0.3, Octicons 18.3.0 (GitHub),
+      Seti UI 0.8.1, Powerline Symbols, Powerline Extra Symbols, Power Symbols
+      IEC, extra glyphs from Hack                             — MIT
+      Material Design Icons (Templarian)                      — Apache 2.0
+      Pomicons 1.001, Weather Icons 2.0.10                    — OFL 1.1
+      Font Logos 1.3.0                                        — no license stated
+    The Micron page renderer (RetiOS/NomadNet/MicronView.swift) draws pages in it.
+
 Acknowledgements (inspiration only):
 
   Meshtastic-Apple   — https://github.com/meshtastic/Meshtastic-Apple

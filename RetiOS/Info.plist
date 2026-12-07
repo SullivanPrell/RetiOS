@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>ATSApplicationFontsPath</key>
+	<string>.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>dev.sprell.retios.refresh</string>
@@ -33,6 +35,13 @@
 	<string>RetiOS uses the local network — including IPv6 multicast — to discover and communicate with nearby Reticulum and Yggdrasil mesh nodes.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>RetiOS uses the microphone for voice calls over the mesh.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>UbuntuSansMonoNerdFontMono-Regular.ttf</string>
+		<string>UbuntuSansMonoNerdFontMono-Bold.ttf</string>
+		<string>UbuntuSansMonoNerdFontMono-Italic.ttf</string>
+		<string>UbuntuSansMonoNerdFontMono-BoldItalic.ttf</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>

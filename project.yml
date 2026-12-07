@@ -124,6 +124,14 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - dev.sprell.retios.refresh
         UILaunchScreen: {}
+        # The Micron page font. The build copies these flat into the bundle's resources, so iOS
+        # lists the files and the Mac reads the whole resources folder (`.`).
+        UIAppFonts:
+          - UbuntuSansMonoNerdFontMono-Regular.ttf
+          - UbuntuSansMonoNerdFontMono-Bold.ttf
+          - UbuntuSansMonoNerdFontMono-Italic.ttf
+          - UbuntuSansMonoNerdFontMono-BoldItalic.ttf
+        ATSApplicationFontsPath: "."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.sprell.retios
