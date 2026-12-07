@@ -111,16 +111,16 @@ sheet's **LAN peer discovery** toggle remain wired up.
 
 ## macOS notes
 
-macOS App Groups differ from iOS:
-- The group id must be prefixed with the team id:
-  `$(TeamIdentifierPrefix)group.dev.sprell.retios` (iOS uses the bare
-  `group.dev.sprell.retios`).
+- The app and the extension use the bare group id, `group.dev.sprell.retios`, on macOS too.
+  One App ID serves both platforms, and the developer portal refuses a team-prefixed id
+  (`Application Group identifiers should start with 'group.'`). macOS 15 and later accept a
+  `group.` id that the provisioning profile authorizes.
 - The Mac app + extension must be sandboxed (`com.apple.security.app-sandbox`).
 
 The Mac app signs with `RetiOS/RetiOS-macOS.entitlements`, through
-`CODE_SIGN_ENTITLEMENTS[sdk=macosx*]` in `project.yml`, which is sandboxed and carries the
-prefixed group. `YggdrasilTunnel/YggdrasilTunnel.entitlements` is sandboxed but still carries
-the bare group id on both platforms. The Packet Tunnel Provider itself works on macOS as an app
+`CODE_SIGN_ENTITLEMENTS[sdk=macosx*]` in `project.yml`, which is sandboxed.
+`YggdrasilTunnel/YggdrasilTunnel.entitlements` is sandboxed too. The Packet Tunnel Provider
+itself works on macOS as an app
 extension, as in the reference app.
 
 ## Using it

@@ -31,6 +31,9 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Fixed
 
+- Xcode can provision the app again. The Mac entitlements named a team-prefixed App Group,
+  which the developer portal refuses; the Mac app now uses `group.dev.sprell.retios`, as iOS
+  and the Yggdrasil extension do.
 - A second `StackController.bringUp` during a bring-up waits for it. Before, it returned with no
   transport, and the launch task that made it skipped wiring calls, NomadNet, and the radios.
 
