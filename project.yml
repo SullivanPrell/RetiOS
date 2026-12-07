@@ -22,16 +22,16 @@ options:
 packages:
   ReticulumSwift:
     url: https://github.com/SullivanPrell/ReticulumSwift.git
-    from: 1.34.1
+    from: 1.35.0
   LXMFSwift:
     url: https://github.com/SullivanPrell/LXMFSwift.git
-    from: 1.18.0
+    from: 1.19.0
   LXSTSwift:
     url: https://github.com/SullivanPrell/LXSTSwift.git
-    from: 1.8.0
+    from: 1.9.0
   NomadNetSwift:
     url: https://github.com/SullivanPrell/NomadNetSwift.git
-    from: 2.2.0
+    from: 2.3.0
   # The Micron (.mu) Tree-sitter grammar, for real syntax highlighting in the
   # Pages editor. Plain portable C, no UIKit dependency — unlike Runestone
   # below, it is NOT destinationFilters-restricted and should compile for the
@@ -155,7 +155,7 @@ targets:
         # The Mac build is sandboxed, as the Mac App Store requires; its twin adds
         # the sandbox and the device and file entitlements the Mac needs.
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": RetiOS/RetiOS-macOS.entitlements
-        SWIFT_VERSION: "5.9"
+        SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         # Now that `macOS` is a first-class destination with its own native
         # build, turn off the "run the iOS binary as-is on Apple Silicon"
@@ -232,7 +232,7 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: YggdrasilTunnel/YggdrasilTunnel-Bridging-Header.h
         DEVELOPMENT_TEAM: "${DEVELOPMENT_TEAM}"
         CODE_SIGN_STYLE: Automatic
-        SWIFT_VERSION: "5.9"
+        SWIFT_VERSION: "6.0"
         # Must match the app target's version — the App Store rejects a bundle
         # whose embedded extension disagrees with its container.
         MARKETING_VERSION: "0.10.0"

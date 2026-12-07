@@ -249,27 +249,26 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
   /// and nothing switches to it, so the banner is the only cue elsewhere.
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter,
-    willPresent notification: UNNotification,
-    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-  ) {
+    willPresent notification: UNNotification
+  ) async -> UNNotificationPresentationOptions {
     let peerHash =
       notification.request.content.userInfo[NotificationManager.UserInfoKey.peerHash] as? String
-    Task { @MainActor in completionHandler(self.presentationOptions(peerHash: peerHash)) }
+    return await presentationOptions(peerHash: peerHash)
   }
 
   /// Called when the user taps a notification or an action button.
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter,
-    didReceive response: UNNotificationResponse,
-    withCompletionHandler completionHandler: @escaping () -> Void
-  ) {
+    didReceive response: UNNotificationResponse
+  ) async {
     let content = response.notification.request.content
+    let category = content.categoryIdentifier
     let actionId = response.actionIdentifier
     let peerHash = content.userInfo[NotificationManager.UserInfoKey.peerHash] as? String
     let callerHash = content.userInfo[NotificationManager.UserInfoKey.callerHash] as? String
 
-    Task { @MainActor in
-      switch (content.categoryIdentifier, actionId) {
+    await MainActor.run {
+      switch (category, actionId) {
 
       case (NotifCategory.call, NotifAction.acceptCall):
         // Action has .foreground—app comes to foreground automatically.
@@ -294,8 +293,6 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
         // Plain tap on call notification (no action button).
         self.navigateTo = .calls
       }
-
-      completionHandler()
     }
   }
 }

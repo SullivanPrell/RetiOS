@@ -319,7 +319,7 @@ struct MicronSourceEditor: UIViewRepresentable {
 /// outside the package; re-deriving it here would hardcode a value that the
 /// package is free to change and would need its own screen-scale lookup.
 private final class MicronEditorTheme: Theme {
-  static let shared = MicronEditorTheme()
+  @MainActor static let shared = MicronEditorTheme()
 
   /// Dynamic Type-aware, but capped.
   ///

@@ -26,12 +26,13 @@ import ReticulumSwift
 /// are forwarded directly to byteHandler.
 final class BLERNodeTransport: NSObject {
 
-  static let nusSvcUUID = CBUUID(string: "6E400001-B5A3-F393-E0A9-E50E24DCCA9E")
-  static let nusRxUUID = CBUUID(string: "6E400002-B5A3-F393-E0A9-E50E24DCCA9E")
-  static let nusTxUUID = CBUUID(string: "6E400003-B5A3-F393-E0A9-E50E24DCCA9E")
+  // CBUUID isn't `Sendable`, but nothing mutates one after it's made.
+  nonisolated(unsafe) static let nusSvcUUID = CBUUID(string: "6E400001-B5A3-F393-E0A9-E50E24DCCA9E")
+  nonisolated(unsafe) static let nusRxUUID = CBUUID(string: "6E400002-B5A3-F393-E0A9-E50E24DCCA9E")
+  nonisolated(unsafe) static let nusTxUUID = CBUUID(string: "6E400003-B5A3-F393-E0A9-E50E24DCCA9E")
 
   // RNodeTransport requirement
-  var byteHandler: ((Data) -> Void)?
+  var byteHandler: (@Sendable (Data) -> Void)?
 
   /// RNodeTransport requirement: the interface's device-loss surface.
   ///
@@ -41,7 +42,7 @@ final class BLERNodeTransport: NSObject {
   /// notify that fails—so this is a matter of forwarding what the framework says instead of
   /// dropping it. `RNodeInterface` reacts by going offline and redialling, which is what the
   /// scanner previously did by hand for disconnects it happened to observe.
-  var onTransportError: ((Error) -> Void)?
+  var onTransportError: (@Sendable (Error) -> Void)?
 
   private let peripheral: CBPeripheral
   private let txChar: CBCharacteristic  // notify: RNode → phone

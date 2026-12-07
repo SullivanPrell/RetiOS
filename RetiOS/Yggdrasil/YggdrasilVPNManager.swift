@@ -81,17 +81,22 @@ final class YggdrasilVPNManager {
   private(set) var didLoadManagers: Bool = false
 
   @ObservationIgnored private var manager: NETunnelProviderManager?
-  @ObservationIgnored private var statusObserver: NSObjectProtocol?
+  // Set once in `init`, read once in `deinit`.
+  @ObservationIgnored nonisolated(unsafe) private var statusObserver: NSObjectProtocol?
 
   init() {
     statusObserver = NotificationCenter.default.addObserver(
       forName: .NEVPNStatusDidChange, object: nil, queue: .main
     ) { [weak self] note in
-      guard let conn = note.object as? NEVPNConnection else { return }
+      // `Notification` isn't `Sendable`, so only the sender's identity crosses.
+      guard let sender = (note.object as? NEVPNConnection).map(ObjectIdentifier.init) else {
+        return
+      }
       // Delivered on the main queue (queue: .main), so this is already on
       // the main actor—assert it to touch main-actor state synchronously.
       MainActor.assumeIsolated {
-        guard let self, conn === self.manager?.connection else { return }
+        guard let self, let conn = self.manager?.connection, ObjectIdentifier(conn) == sender
+        else { return }
         self.handleStatusChange(conn.status)
       }
     }

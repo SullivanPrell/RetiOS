@@ -103,7 +103,7 @@ final class RNSLogStore {
   static let maxEntries = 500
   private static let logLevelKey = "rnsLogLevel"
   /// Coalescing window—short enough to feel live in the Logs screen.
-  private static let flushInterval: TimeInterval = 0.25
+  nonisolated private static let flushInterval: TimeInterval = 0.25
 
   private(set) var entries: [RNSLogEntry] = []
   private(set) var logLevel: Reticulum.LogLevel

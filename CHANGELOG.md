@@ -9,6 +9,10 @@ and `MARKETING_VERSION` in `project.yml`.
 
 - **RetiOS needs iOS 18 or macOS 15.** It ran on iOS 17 and macOS 14 before. ReticulumSwift
   1.34.1, LXMFSwift 1.18.0, NomadNetSwift 2.2.0, and LXSTSwift 1.8.0 moved to that floor.
+- **The app and the Yggdrasil extension build in the Swift 6 language mode**, so the compiler
+  checks their data races. Building needs Xcode 26 (Swift 6.2). The packages move to
+  ReticulumSwift 1.35.0, LXMFSwift 1.19.0, NomadNetSwift 2.3.0, and LXSTSwift 1.9.0.
+- The notification delegate uses the `async` forms of `willPresent` and `didReceive`.
 
 ### Added
 

@@ -142,7 +142,7 @@ final class MicronPageStore {
   static let bookmarkDefaultsKey = "micronPagesRootBookmark"
 
   /// Python NomadNet's home page filename (`Node.register_pages`).
-  static let indexPageName = "index.mu"
+  nonisolated static let indexPageName = "index.mu"
 
   /// Suffix of a per-page access list.
   ///

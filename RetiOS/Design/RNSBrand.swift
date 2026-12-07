@@ -1167,7 +1167,8 @@ enum RNSDate {
     agoFormatter.localizedString(for: date, relativeTo: now)
   }
 
-  private static let agoFormatter: RelativeDateTimeFormatter = {
+  // Configured once and only read after; Foundation formatters are thread-safe.
+  nonisolated(unsafe) private static let agoFormatter: RelativeDateTimeFormatter = {
     let f = RelativeDateTimeFormatter()
     f.unitsStyle = .full  // "21 hours ago", not "21 hr"
     f.dateTimeStyle = .named  // "yesterday" rather than "1 day ago"

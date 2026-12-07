@@ -37,7 +37,8 @@ import SwiftData
 ///      hundreds collapses into a single write, and none of that fetch/insert/
 ///      save work runs on the main thread. Only the resulting notifications hop
 ///      to the main actor.
-final class LXMFMessageIngest {
+final class LXMFMessageIngest: @unchecked Sendable {
+  // `ingestContext` lives on `queue` and `pending` under `lock`; the rest is set once in `init`.
 
   /// A received message reduced to value types, captured off the main actor.
   ///
