@@ -858,7 +858,7 @@ struct RNSSectionPicker<T: Hashable>: View {
 ///—the Interfaces overlay-network footer ended mid-sentence at "Reticulum
 /// then…"—because the row was nearly wide enough to fit them. `Form` footers
 /// wrap.
-@ViewBuilder
+@MainActor @ViewBuilder
 func rnsSettingsContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
   #if os(macOS)
   Form { content() }
@@ -1167,7 +1167,8 @@ enum RNSDate {
     agoFormatter.localizedString(for: date, relativeTo: now)
   }
 
-  private static let agoFormatter: RelativeDateTimeFormatter = {
+  // Configured once and only read after; Foundation formatters are thread-safe.
+  nonisolated(unsafe) private static let agoFormatter: RelativeDateTimeFormatter = {
     let f = RelativeDateTimeFormatter()
     f.unitsStyle = .full  // "21 hours ago", not "21 hr"
     f.dateTimeStyle = .named  // "yesterday" rather than "1 day ago"

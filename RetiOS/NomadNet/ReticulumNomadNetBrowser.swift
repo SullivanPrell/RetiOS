@@ -184,6 +184,9 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     then: @escaping () -> Void,
     failed: @escaping (String) -> Void
   ) {
+    // Called and run on the main queue only, so neither closure crosses threads.
+    nonisolated(unsafe) let then = then
+    nonisolated(unsafe) let failed = failed
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.pathPollInterval) { [weak self] in
       guard let self, generation == nil || generation == self.currentGeneration else { return }
       guard let transport = self.transport else { return failed("Transport unavailable") }
@@ -339,8 +342,8 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
 /// One request's completion, called once: the first of response, failure, timeout or link
 /// close wins.
 ///
-/// Main-thread only.
-private final class Pending {
+/// Main-thread only: link callbacks hop to the main queue before calling it.
+private final class Pending: @unchecked Sendable {
   private var completion: ((ReticulumNomadNetBrowser.Response) -> Void)?
   var onFinish: (() -> Void)?
 

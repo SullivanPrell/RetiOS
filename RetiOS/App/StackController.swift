@@ -193,7 +193,7 @@ final class StackController {
   /// Where the saved interface and I2P lists persist; tests substitute a suite.
   var defaults: UserDefaults = .standard
 
-  private static let savedInterfacesKey = "savedTCPInterfaces"
+  nonisolated private static let savedInterfacesKey = "savedTCPInterfaces"
   private static let savedI2PConfigKey = "savedI2PConfig"
   private static let savedYggdrasilConfigKey = "savedYggdrasilConfig"
   private static let propagationNodeKey = "propagationNodeHash"
@@ -1239,6 +1239,8 @@ final class StackController {
     // Previously `onDelivery` fired synchronously from `send()`, so the checkmark appeared
     // instantly and always, whether or not anyone received the message. That is the
     // behaviour change users notice, and it is the point (R3).
+    // `ModelContext` isn't `Sendable`; the caller's is the container's main context.
+    let container = context.container
     msg.onStateChange = { [weak self] message in
       guard let hash = message.hash else { return }
       let messageHash = hash.map { String(format: "%02x", $0) }.joined()
@@ -1246,7 +1248,7 @@ final class StackController {
         self?.updateDeliveryState(
           messageHash: messageHash,
           state: message.state,
-          context: context)
+          context: container.mainContext)
       }
     }
 
@@ -1301,7 +1303,8 @@ final class StackController {
       )
       let conn = NWConnection(to: endpoint, using: .tcp)
       let q = DispatchQueue(label: "RetiOS.daemonProbe")
-      var resolved = false
+      // Read and written only on `q`, which runs both handlers.
+      nonisolated(unsafe) var resolved = false
 
       conn.stateUpdateHandler = { state in
         guard !resolved else { return }

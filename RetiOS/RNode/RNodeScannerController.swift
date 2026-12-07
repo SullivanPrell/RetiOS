@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-Reticulum
 //===----------------------------------------------------------------------===//
 
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 import Foundation
 import Observation
 import ReticulumSwift

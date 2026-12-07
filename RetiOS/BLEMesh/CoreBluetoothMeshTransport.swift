@@ -72,11 +72,13 @@ final class CoreBluetoothMeshTransport: NSObject {
 
   // MARK: - GATT UUIDs
 
-  static let meshSvcUUID = CBUUID(string: "98196A76-3A68-4651-AAA0-160700BB0E6C")
+  // CBUUID isn't `Sendable`, but nothing mutates one after it's made.
+  nonisolated(unsafe) static let meshSvcUUID = CBUUID(
+    string: "98196A76-3A68-4651-AAA0-160700BB0E6C")
   /// Write / write-without-response: peer → local, in the GATT peripheral role.
-  static let meshRxUUID = CBUUID(string: "98196A77-3A68-4651-AAA0-160700BB0E6C")
+  nonisolated(unsafe) static let meshRxUUID = CBUUID(string: "98196A77-3A68-4651-AAA0-160700BB0E6C")
   /// Notify: local → peer, in the GATT peripheral role.
-  static let meshTxUUID = CBUUID(string: "98196A78-3A68-4651-AAA0-160700BB0E6C")
+  nonisolated(unsafe) static let meshTxUUID = CBUUID(string: "98196A78-3A68-4651-AAA0-160700BB0E6C")
 
   /// Human-readable `CBManagerState` for diagnostic logging—neither
   /// `CBManagerState` nor `CBPeripheralManagerState`/`CBCentralManagerState`
@@ -236,9 +238,9 @@ final class CoreBluetoothMeshTransport: NSObject {
 
   // MARK: - BLEMeshTransport requirements
 
-  var peerConnected: ((BLEMeshPeerID) -> Void)?
-  var peerDisconnected: ((BLEMeshPeerID) -> Void)?
-  var peerDataHandler: ((BLEMeshPeerID, Data) -> Void)?
+  var peerConnected: (@Sendable (BLEMeshPeerID) -> Void)?
+  var peerDisconnected: (@Sendable (BLEMeshPeerID) -> Void)?
+  var peerDataHandler: (@Sendable (BLEMeshPeerID, Data) -> Void)?
 
   var connectedPeers: [BLEMeshPeerID] {
     lock.lock()
