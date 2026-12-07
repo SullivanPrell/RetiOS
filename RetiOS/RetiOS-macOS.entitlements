@@ -35,10 +35,12 @@
 	<array>
 		<string>allow-vpn</string>
 	</array>
-	<!-- macOS group ids carry the team prefix; see YGGDRASIL.md. -->
+	<!-- The bare group id, as on iOS: one App ID serves both platforms, and the developer portal
+	     refuses a group id that doesn't start with "group.". macOS 15 accepts it through the
+	     provisioning profile. See YGGDRASIL.md. -->
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>$(TeamIdentifierPrefix)group.dev.sprell.retios</string>
+		<string>group.dev.sprell.retios</string>
 	</array>
 </dict>
 </plist>
