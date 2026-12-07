@@ -5,6 +5,8 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+## [0.11.0]—An RNode over BLE survives iOS ending the app, and the app builds in Swift 6
+
 ### Changed
 
 - **RetiOS needs iOS 18 or macOS 15.** It ran on iOS 17 and macOS 14 before. ReticulumSwift
@@ -13,6 +15,12 @@ and `MARKETING_VERSION` in `project.yml`.
   checks their data races. Building needs Xcode 26 (Swift 6.2). The packages move to
   ReticulumSwift 1.35.0, LXMFSwift 1.19.0, NomadNetSwift 2.3.0, and LXSTSwift 1.9.0.
 - The notification delegate uses the `async` forms of `willPresent` and `didReceive`.
+
+### Removed
+
+- **The Enforce stamps and Stamp every link request switches.** ReticulumSwift 1.33.0 follows RNS
+  1.6.2, which turns both on, and its config can only turn them on, so the switches did nothing.
+  Settings saved with them still load.
 
 ### Added
 
