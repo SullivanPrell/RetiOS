@@ -858,7 +858,7 @@ struct RNSSectionPicker<T: Hashable>: View {
 ///—the Interfaces overlay-network footer ended mid-sentence at "Reticulum
 /// then…"—because the row was nearly wide enough to fit them. `Form` footers
 /// wrap.
-@ViewBuilder
+@MainActor @ViewBuilder
 func rnsSettingsContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
   #if os(macOS)
   Form { content() }
