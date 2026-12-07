@@ -44,5 +44,7 @@ final class LXMFMessageIngestTests: XCTestCase {
       polls += 1
     }
     XCTAssertEqual(try context.fetchCount(all), 1)
+    // The flush holds `ingest` weakly, and Swift may free a local after its last use.
+    withExtendedLifetime(ingest) {}
   }
 }
