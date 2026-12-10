@@ -5,6 +5,12 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Added
+
+- **You can select and copy text on NomadNet pages**, on iOS and macOS. A selection runs across
+  lines, links, and tables. It stops at a form field, an image, or a collapsible heading. With
+  VoiceOver on, pages keep a separate element per line, and their text isn't selectable.
+
 ## [0.12.0]—NomadNet pages show Nerd Font icons, and calls clean up after themselves
 
 ### Changed
