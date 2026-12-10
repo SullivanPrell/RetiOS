@@ -5,6 +5,8 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+## [0.12.0]—NomadNet pages show Nerd Font icons, and calls clean up after themselves
+
 ### Changed
 
 - **NomadNet pages draw in UbuntuSansMono Nerd Font Mono** instead of the system monospaced font,
@@ -17,6 +19,9 @@ and `MARKETING_VERSION` in `project.yml`.
 - **The NomadNet identify button shows your saved choice as soon as you open a node.** After a
   relaunch it read "anonymous" until a page loaded, so a node that was slow or unreachable looked
   as if the choice had been lost. The app did keep the choice, and identified with it.
+- **A call could leave an audio thread running until you quit the app.** It happened when you hung
+  up during a codec switch, or when the other side repeated its connecting signal. The app uses
+  LXSTSwift 1.10.1, which fixes both.
 
 ## [0.11.0]—An RNode over BLE survives iOS ending the app, and the app builds in Swift 6
 
