@@ -51,13 +51,21 @@ final class NomadNetController {
   private(set) var downloadedFile: URL?
   /// The NomadNet section a link asks to show, such as Channels after an RRC link.
   var requestedSection: NomadSection?
-  private(set) var currentURL: NomadNetURL?
+  private(set) var currentURL: NomadNetURL? {
+    // Set here, so the button is right while the page loads and when it fails to.
+    didSet {
+      identifyToNode =
+        currentURL.map {
+          UserDefaults.standard.bool(forKey: Self.identifyKey(for: $0.destinationHash))
+        } ?? false
+    }
+  }
   private(set) var isLoading = false
   private(set) var errorMessage: String?
   private(set) var canGoBack = false
   private(set) var canGoForward = false
 
-  /// Whether the app identifies ("log in") to the *currently loaded* node.
+  /// Whether the app identifies ("log in") to the node in the URL bar.
   ///
   /// Reflects
   /// the persisted per-node toggle and drives the URL-bar identify control.
@@ -161,9 +169,6 @@ final class NomadNetController {
         self?.currentURL = url
         self?.isLoading = false
         self?.errorMessage = nil
-        // Reflect the loaded node's persisted identify state in the URL bar.
-        self?.identifyToNode = UserDefaults.standard.bool(
-          forKey: NomadNetController.identifyKey(for: url.destinationHash))
         self?.updateHistory()
       }
     }
