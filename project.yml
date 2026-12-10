@@ -28,7 +28,7 @@ packages:
     from: 1.19.0
   LXSTSwift:
     url: https://github.com/SullivanPrell/LXSTSwift.git
-    from: 1.9.0
+    from: 1.10.0
   NomadNetSwift:
     url: https://github.com/SullivanPrell/NomadNetSwift.git
     from: 2.3.0

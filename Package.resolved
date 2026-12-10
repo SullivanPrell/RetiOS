@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SullivanPrell/LXSTSwift.git",
       "state" : {
-        "revision" : "356c19897be01ee3aac94daaf788d1184cb44e23",
-        "version" : "1.9.0"
+        "revision" : "804b2b825ddfccbfd788379c0aad4bb4af3111cc",
+        "version" : "1.10.0"
       }
     },
     {
