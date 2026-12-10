@@ -12,6 +12,12 @@ and `MARKETING_VERSION` in `project.yml`.
   pages that use Nerd Font icons now show them. Text still scales with Dynamic Type. The app
   bundles the regular, bold, italic, and bold italic faces, about 10 MB.
 
+### Fixed
+
+- **The NomadNet identify button shows your saved choice as soon as you open a node.** After a
+  relaunch it read "anonymous" until a page loaded, so a node that was slow or unreachable looked
+  as if the choice had been lost. The app did keep the choice, and identified with it.
+
 ## [0.11.0]—An RNode over BLE survives iOS ending the app, and the app builds in Swift 6
 
 ### Changed
