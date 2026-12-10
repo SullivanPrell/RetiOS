@@ -26,15 +26,18 @@ struct MicronView: View {
 
   /// The page font at the text style's default size, scaled with Dynamic Type like that style.
   static func font(_ style: Font.TextStyle) -> Font {
-    // Each platform's default point size for the text style, as the system font uses it.
+    .custom(fontName, size: fontSize(style), relativeTo: style)
+  }
+
+  /// Each platform's default point size for the text style, as the system font uses it.
+  static func fontSize(_ style: Font.TextStyle) -> CGFloat {
     #if os(macOS)
     let sizes: [Font.TextStyle: CGFloat] = [.title: 22, .title2: 17, .title3: 15]
-    let size = sizes[style] ?? 13
+    return sizes[style] ?? 13
     #else
     let sizes: [Font.TextStyle: CGFloat] = [.title: 28, .title2: 22, .title3: 20]
-    let size = sizes[style] ?? 17
+    return sizes[style] ?? 17
     #endif
-    return .custom(fontName, size: size, relativeTo: style)
   }
 
   let page: NomadNet.MicronPage
@@ -57,16 +60,30 @@ struct MicronView: View {
   ///
   /// The view resets them from the markup when the page changes.
   @Binding var collapsed: Set<Int>
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
   var body: some View {
     let hidden = MicronFold.hidden(page, collapsed: collapsed)
-    LazyVStack(alignment: .leading, spacing: 1) {
-      ForEach(nodes.indices.filter { !hidden.contains($0) }, id: \.self) { index in
-        row(index)
-          .frame(maxWidth: .infinity, alignment: .leading)
+    let runs = MicronTextBlock.runs(
+      nodes.indices.filter { !hidden.contains($0) }, where: drawsAsText)
+    // Not lazy: a jump needs every row's scroll target, and a block holds many.
+    // Each child sets its own scroll targets: one set around them all would hide a block's rows.
+    VStack(alignment: .leading, spacing: 1) {
+      ForEach(runs, id: \.self) { run in
+        if drawsAsText(run[0]) {
+          MicronTextBlock(
+            nodes: run.map { nodes[$0] }, rows: run, foreground: page.foregroundColor,
+            onLinkTapped: follow)
+        } else {
+          VStack(alignment: .leading, spacing: 0) {
+            row(run[0])
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .id(run[0])
+          }
+          .scrollTargetLayout()
+        }
       }
     }
-    .scrollTargetLayout()
     .font(Self.font(.body))
     .onAppear { reset(page) }
     .onChange(of: page) { _, newPage in reset(newPage) }
@@ -76,6 +93,21 @@ struct MicronView: View {
   }
 
   private var nodes: [MicronNode] { page.nodes }
+
+  /// Whether a row joins a selectable block.
+  ///
+  /// VoiceOver reads a block as one element, so it keeps a view per row.
+  private func drawsAsText(_ index: Int) -> Bool {
+    !voiceOver && page.collapsibles[index] == nil && MicronTextBlock.draws(nodes[index])
+  }
+
+  private func follow(_ link: MicronLink) {
+    if case .refreshPartials(let ids)? = MicronLinkAction.resolve(link, current: nil) {
+      partialRefresh.formUnion(ids)
+    } else {
+      onLinkTapped?(link, form.submission(for: link.fields, in: nodes))
+    }
+  }
 
   /// Field defaults come from every node, so a field in a collapsed section still submits.
   private func reset(_ page: NomadNet.MicronPage) {
@@ -108,13 +140,8 @@ struct MicronView: View {
       form: $form,
       partialNodes: partialNodes[index],
       loadImage: loadImage,
-      onLinkTapped: { link in
-        if case .refreshPartials(let ids)? = MicronLinkAction.resolve(link, current: nil) {
-          partialRefresh.formUnion(ids)
-        } else {
-          onLinkTapped?(link, form.submission(for: link.fields, in: nodes))
-        }
-      }
+      foreground: page.foregroundColor,
+      onLinkTapped: follow
     )
   }
 
@@ -213,7 +240,9 @@ private struct MicronNodeView: View {
   /// A partial's loaded rows; `nil` until it loads.
   var partialNodes: [MicronNode]? = nil
   var loadImage: ((MicronImage) async -> Data?)?
+  var foreground: MicronColor? = nil
   var onLinkTapped: ((MicronLink) -> Void)?
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
   var body: some View {
     switch node {
@@ -252,8 +281,16 @@ private struct MicronNodeView: View {
       let rows =
         partialNodes ?? [.line([.text("\u{29D6}", style: .default)], depth: 0, alignment: .left)]
       VStack(alignment: .leading, spacing: 1) {
-        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-          MicronNodeView(node: row, form: $form, loadImage: loadImage, onLinkTapped: onLinkTapped)
+        let drawsAsText = { !voiceOver && MicronTextBlock.draws(rows[$0]) }
+        let runs = MicronTextBlock.runs(Array(rows.indices), where: drawsAsText)
+        ForEach(runs, id: \.self) { run in
+          if drawsAsText(run[0]) {
+            MicronTextBlock(
+              nodes: run.map { rows[$0] }, foreground: foreground, onLinkTapped: onLinkTapped)
+          } else {
+            MicronNodeView(
+              node: rows[run[0]], form: $form, loadImage: loadImage, onLinkTapped: onLinkTapped)
+          }
         }
       }
 
