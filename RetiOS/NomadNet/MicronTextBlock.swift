@@ -86,8 +86,8 @@ final class MicronText {
   let container = NSTextContainer(size: .zero)
   let storage = NSTextStorage()
   private let layout = MicronLayoutManager()
-  /// The text last shown. `storage` can't stand in for it: TextKit edits its fonts.
-  private var shown = NSAttributedString()
+  /// What the text last showed.
+  private var shown: (nodes: [MicronNode], foreground: MicronColor?, typeSize: DynamicTypeSize)?
   /// Where each row starts in the text.
   private var starts: [Int] = []
   private var links: [MicronLink] = []
@@ -101,7 +101,11 @@ final class MicronText {
   /// Draws `nodes`, and returns whether that changed the text.
   ///
   /// An unchanged text keeps its selection.
-  func show(_ nodes: [MicronNode], foreground: MicronColor?) -> Bool {
+  func show(_ nodes: [MicronNode], foreground: MicronColor?, typeSize: DynamicTypeSize = .large)
+    -> Bool
+  {
+    if let shown, shown == (nodes, foreground, typeSize) { return false }
+    shown = (nodes, foreground, typeSize)
     starts = []
     links = []
     let out = NSMutableAttributedString()
@@ -109,8 +113,6 @@ final class MicronText {
       starts.append(out.length)
       append(node, to: out, foreground: foreground)
     }
-    guard !out.isEqual(to: shown) else { return false }
-    shown = out
     storage.setAttributedString(out)
     return true
   }
@@ -293,7 +295,6 @@ private struct MicronTextView {
   let text: MicronText
   let nodes: [MicronNode]
   let foreground: MicronColor?
-  /// Unused; a change makes SwiftUI update the view.
   let typeSize: DynamicTypeSize
   let onLinkTapped: ((MicronLink) -> Void)?
 
@@ -332,7 +333,9 @@ extension MicronTextView: NSViewRepresentable {
 
   func updateNSView(_ view: NSTextView, context: Context) {
     context.coordinator.onLinkTapped = onLinkTapped
-    if text.show(nodes, foreground: foreground) { view.invalidateIntrinsicContentSize() }
+    if text.show(nodes, foreground: foreground, typeSize: typeSize) {
+      view.invalidateIntrinsicContentSize()
+    }
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
@@ -361,7 +364,9 @@ extension MicronTextView: UIViewRepresentable {
 
   func updateUIView(_ view: UITextView, context: Context) {
     context.coordinator.onLinkTapped = onLinkTapped
-    if text.show(nodes, foreground: foreground) { view.invalidateIntrinsicContentSize() }
+    if text.show(nodes, foreground: foreground, typeSize: typeSize) {
+      view.invalidateIntrinsicContentSize()
+    }
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {

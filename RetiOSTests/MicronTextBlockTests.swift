@@ -59,7 +59,7 @@ final class MicronTextBlockTests: XCTestCase {
 
     var body: some View {
       ScrollView { MicronView(page: page, collapsed: .constant([])) }
-        .scrollPosition(id: $position.top, anchor: .top)
+        .modifier(MicronScrollPosition(row: $position.top))
     }
   }
 
