@@ -5,6 +5,12 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **NomadNet pages wrap at the window's width again.** In 0.13.0, a page's text could wrap in a
+  narrow column and scramble ASCII art. It happened on macOS, and could happen on iOS.
+- **Block characters in ASCII art meet without bright seams**, which 0.13.0 added.
+
 ## [0.13.0]—You can select and copy text on NomadNet pages
 
 ### Added
