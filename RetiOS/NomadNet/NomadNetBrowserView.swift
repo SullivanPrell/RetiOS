@@ -195,7 +195,7 @@ struct NomadNetBrowserContent: View {
       // Margins, not padding: rows then span the scroll view, so keeping a row at the top
       // after a layout change can't shift the page sideways.
       .contentMargins(16, for: .scrollContent)
-      .scrollPosition(id: $topRow, anchor: .top)
+      .modifier(MicronScrollPosition(row: $topRow))
       .background(nomadNet.currentPage?.backgroundColor.map(MicronView.color) ?? .clear)
       // A new page opens at the top, then jumps to its `anchor` variable once laid out
       // (Browser.py:1947-1949).
@@ -273,6 +273,17 @@ struct NomadNetBrowserContent: View {
     } else if !anchor.isEmpty {
       nomadNet.showLinkError("Unknown anchor: #\(anchor)")
     }
+  }
+}
+
+/// Tracks the page's top row.
+///
+/// A modifier of its own, so scrolling past a row doesn't redraw the page.
+struct MicronScrollPosition: ViewModifier {
+  @Binding var row: Int?
+
+  func body(content: Content) -> some View {
+    content.scrollPosition(id: $row, anchor: .top)
   }
 }
 

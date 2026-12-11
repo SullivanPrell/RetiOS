@@ -5,6 +5,8 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+## [0.13.0]—You can select and copy text on NomadNet pages
+
 ### Added
 
 - **You can select and copy text on NomadNet pages**, on iOS and macOS. A selection runs across
