@@ -5,6 +5,8 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+## [0.13.1]—NomadNet pages wrap correctly again
+
 ### Fixed
 
 - **NomadNet pages wrap at the window's width again.** In 0.13.0, a page's text could wrap in a
