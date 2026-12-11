@@ -1,10 +1,8 @@
-# RetiOS—Apple Developer setup guide
+# RetiOS Apple Developer setup guide
 
-Complete walkthrough for configuring code signing, provisioning, and App Store / TestFlight
-distribution. Assumes you already have an Apple Developer Program membership active at
+How to configure code signing, provisioning, and App Store / TestFlight
+distribution. You need an active Apple Developer Program membership at
 [developer.apple.com](https://developer.apple.com).
-
----
 
 ## 1. Locate your Team ID
 
@@ -24,13 +22,11 @@ make generate
 
 `project.yml` carries `DEVELOPMENT_TEAM: "${DEVELOPMENT_TEAM}"`; XcodeGen
 substitutes it from the environment, and `scripts/generate.sh` exports it from
-`.xcode-team` (or from an already-set `DEVELOPMENT_TEAM`, which wins). Do **not**
-hardcode a team ID in `project.yml`—this repo is public. Details and the trap
-this avoids: [docs/BUILDING.md § Signing](BUILDING.md#4-signing).
+`.xcode-team` (or from an already-set `DEVELOPMENT_TEAM`, which wins). Don't
+hardcode a team ID in `project.yml`, because this repo is public. See
+[docs/BUILDING.md § Signing](BUILDING.md#4-signing).
 
 After any `project.yml` edit, run `make generate` again.
-
----
 
 ## 2. Create the App ID (bundle identifier)
 
@@ -42,17 +38,15 @@ Skip if you have already registered `dev.sprell.retios`.
    - **Description**: RetiOS
    - **Bundle ID**: choose **Explicit**, then `dev.sprell.retios`
 4. Enable capabilities (scroll down):
-   - **Background Modes**—needed for mesh connectivity in the background
-   - **Network Extensions** and **App Groups**—required by the Yggdrasil packet-tunnel
-     extension (see [YGGDRASIL.md](../YGGDRASIL.md)); both need a **paid** membership
-   - **Push Notifications** (optional—for future remote-push delivery)
+   - **Background Modes**: needed for mesh connectivity in the background
+   - **Network Extensions** and **App Groups**: required by the Yggdrasil packet-tunnel
+     extension (see [YGGDRASIL.md](../YGGDRASIL.md)); both need a paid membership
+   - **Push Notifications** (optional, for future remote-push delivery)
 5. **Register**
 
 The tunnel extension needs its own App ID too, `dev.sprell.retios.YggdrasilTunnel`,
 and that App ID needs the Network Extensions and App Groups capabilities as well. Both App IDs must
 join the app group `group.dev.sprell.retios`.
-
----
 
 ## 3. Certificates
 
@@ -78,9 +72,7 @@ Required for archiving.
    - Enter your Apple ID email address; check **Saved to disk**
 4. Download the resulting `.cer` and double-click to install in Keychain
 
----
-
-## 4. Provisioning Profiles
+## 4. Provisioning profiles
 
 ### 4.1 Development profile
 
@@ -102,8 +94,6 @@ Used when archiving for TestFlight or the App Store.
 3. Certificate: select your distribution certificate
 4. Name: `RetiOS App Store` → **Generate** → **Download** → double-click to install
 
----
-
 ## 5. Register test devices
 
 Each physical iPhone or iPad you test on must be registered.
@@ -114,8 +104,6 @@ Each physical iPhone or iPad you test on must be registered.
 4. Developer portal → **Devices → +** → paste the UDID → name it → **Continue**
 5. Regenerate your development provisioning profile (step 4a) to include the new device
 
----
-
 ## 6. Configure signing in Xcode
 
 Open `RetiOS.xcodeproj`. Two options:
@@ -123,7 +111,7 @@ Open `RetiOS.xcodeproj`. Two options:
 ### Automatic signing (recommended for development)
 
 `project.yml` already sets `CODE_SIGN_STYLE: Automatic` on every target, so with
-`.xcode-team` written (step 1) the generated project is signed and ready—Xcode
+`.xcode-team` written (step 1) the generated project is signed and ready. Xcode
 creates and refreshes profiles automatically.
 
 If you instead pick the team in **Signing & Capabilities**, be aware that it lands
@@ -139,12 +127,9 @@ overwrites. Put it in `.xcode-team` so it survives.
 Use manual signing when building for CI or when automatic provisioning conflicts with
 entitlements you need to control precisely.
 
----
-
 ## 7. Entitlements and privacy keys
 
-These are **already configured**—this section is for understanding and changing
-them, not for first-time setup.
+These are already configured. Read this section only if you need to change them.
 
 ### 7.1 Privacy usage strings and background modes
 
@@ -153,7 +138,7 @@ They live in `project.yml` under the app target's `info.properties` block
 `UIBackgroundModes`), and `xcodegen generate` writes `RetiOS/Info.plist` from
 them.
 
-> `xcodegen generate` **overwrites** that plist—it does not merge. A key added
+> `xcodegen generate` overwrites that plist without merging. A key added
 > through Xcode's UI is silently lost at the next `make generate`. Always edit
 > `project.yml`.
 
@@ -164,15 +149,13 @@ app-group entitlements the Yggdrasil node needs, with a twin file for the
 `YggdrasilTunnel` target.
 
 The multicast entitlement (`com.apple.developer.networking.multicast`) is
-**deliberately omitted** so signed TestFlight/App Store builds do not depend on
-Apple's separate multicast approval. The consequence—AutoInterface LAN
+left out so signed TestFlight/App Store builds don't depend on
+Apple's separate multicast approval. As a result, AutoInterface LAN
 discovery is unavailable on signed device builds, while TCP and Yggdrasil work
-normally—and how to restore it are documented in the entitlements file itself
-and in [YGGDRASIL.md](../YGGDRASIL.md).
+normally. The entitlements file and [YGGDRASIL.md](../YGGDRASIL.md) document how to
+restore it.
 
----
-
-## 8. Create the App in App Store Connect
+## 8. Create the app in App Store Connect
 
 Required for TestFlight and App Store distribution.
 
@@ -182,12 +165,10 @@ Required for TestFlight and App Store distribution.
    - **Platforms**: iOS
    - **Name**: RetiOS
    - **Primary language**: English
-   - **Bundle ID**: `dev.sprell.retios` (select from dropdown—must match what
+   - **Bundle ID**: `dev.sprell.retios` (select from dropdown; must match what
      you registered in step 2)
    - **SKU**: `retios-001` (internal only, arbitrary)
 4. Click **Create**
-
----
 
 ## 9. Archive and upload to TestFlight
 
@@ -205,7 +186,7 @@ Required for TestFlight and App Store distribution.
 4. Let Xcode manage signing, or select manual profiles → **Next**
 5. **Upload**
 
-The upload usually takes 1–5 minutes. Apple's servers process it (another 10–30 min) before
+The upload usually takes 1 to 5 minutes. Apple's servers process it (another 10 to 30 min) before
 it appears in App Store Connect.
 
 ### 9.3 Add testers
@@ -214,11 +195,9 @@ it appears in App Store Connect.
 2. Under **Internal Testing**: add testers from your team (up to 100 internal testers,
    no review required)
 3. Under **External Testing**: add external testers or create a public link
-   (requires a brief TestFlight review—usually < 24 hours for the first build)
+   (requires a brief TestFlight review, usually < 24 hours for the first build)
 
 Testers receive an email with an install link. They need the TestFlight app from the App Store.
-
----
 
 ## 10. App Store submission
 
@@ -226,34 +205,30 @@ When the app is ready for general release:
 
 ### Prepare metadata (in App Store Connect)
 
-- **App Information**: name, subtitle, category (Utilities or Social Networking)
-- **Pricing**: set to **Free**
-- **App Privacy**: fill in the privacy nutrition label (what data you collect and why)
-- **Screenshots**: required sizes—6.9-inch, 6.5-inch, and 5.5-inch iPhone; 13-inch and 12.9-inch iPad (if targeting iPad)
-- **Description** and **Keywords**
+- App Information: name, subtitle, category (Utilities or Social Networking)
+- Pricing: set to **Free**
+- App Privacy: fill in the privacy nutrition label (what data you collect and why)
+- Screenshots: required sizes are 6.9-inch, 6.5-inch, and 5.5-inch iPhone; 13-inch and 12.9-inch iPad (if targeting iPad)
+- Description and Keywords
 
 ### Submit for review
 
 1. Select the build you uploaded → **Add for Review**
-2. Answer the export compliance question (RetiOS uses AES via Apple CryptoKit—select
-   **Yes** for encryption, then **Yes** for standard encryption exemption—CryptoKit
+2. Answer the export compliance question. RetiOS uses AES via Apple CryptoKit, so select
+   **Yes** for encryption, then **Yes** for standard encryption exemption (CryptoKit
    qualifies as ATS/TLS exempt)
 3. **Submit to App Review**
 
-Review typically takes 24–48 hours for the first submission, faster for updates.
-
----
+Review typically takes 24 to 48 hours for the first submission, faster for updates.
 
 ## 11. Continuous integration (optional future step)
 
 For automated TestFlight uploads from CI (GitHub Actions, Xcode Cloud, etc.):
 
-- **Xcode Cloud**: built into Xcode → Product → Xcode Cloud → Create Workflow.
+- Xcode Cloud: built into Xcode → Product → Xcode Cloud → Create Workflow.
   Handles signing, notarisation, and upload automatically.
-- **Fastlane + GitHub Actions**: `fastlane match` for certificate sync, `fastlane pilot`
-  for TestFlight upload—requires an App Store Connect API key (JSON) stored as a CI secret.
-
----
+- Fastlane + GitHub Actions: `fastlane match` for certificate sync, `fastlane pilot`
+  for TestFlight upload. Requires an App Store Connect API key (JSON) stored as a CI secret.
 
 ## Quick reference
 
