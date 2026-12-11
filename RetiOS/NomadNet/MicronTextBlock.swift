@@ -83,9 +83,13 @@ struct MicronTextBlock: View {
 /// Micron rows laid out with TextKit.
 @MainActor
 final class MicronText {
-  let container = NSTextContainer(size: .zero)
+  /// Where the view draws the text, as wide as the view.
+  let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
   let storage = NSTextStorage()
   private let layout = MicronLayoutManager()
+  /// A second layout of the text, for sizes: SwiftUI asks about widths it doesn't go on to use.
+  private let measuredContainer = NSTextContainer(size: .zero)
+  private let measuredLayout = NSLayoutManager()
   /// What the text last showed.
   private var shown: (nodes: [MicronNode], foreground: MicronColor?, typeSize: DynamicTypeSize)?
   /// Where each row starts in the text.
@@ -93,9 +97,12 @@ final class MicronText {
   private var links: [MicronLink] = []
 
   init() {
-    container.lineFragmentPadding = 0
-    layout.addTextContainer(container)
-    storage.addLayoutManager(layout)
+    container.widthTracksTextView = true
+    for (layout, container) in [(layout, container), (measuredLayout, measuredContainer)] {
+      container.lineFragmentPadding = 0
+      layout.addTextContainer(container)
+      storage.addLayoutManager(layout)
+    }
   }
 
   /// Draws `nodes`, and returns whether that changed the text.
@@ -126,9 +133,9 @@ final class MicronText {
 
   func height(width: CGFloat) -> CGFloat {
     fit(width)
-    layout.ensureLayout(for: container)
+    measuredLayout.ensureLayout(for: measuredContainer)
     // Every row ends in a newline, so the fragment after the last one isn't a row.
-    return storage.length == 0 ? 0 : ceil(layout.extraLineFragmentRect.minY)
+    return storage.length == 0 ? 0 : ceil(measuredLayout.extraLineFragmentRect.minY)
   }
 
   /// How far down the row at `index` starts.
@@ -137,13 +144,13 @@ final class MicronText {
       return height(width: width)
     }
     fit(width)
-    let glyph = layout.glyphIndexForCharacter(at: starts[index])
-    return layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+    let glyph = measuredLayout.glyphIndexForCharacter(at: starts[index])
+    return measuredLayout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
   }
 
   private func fit(_ width: CGFloat) {
     let size = CGSize(width: width, height: .greatestFiniteMagnitude)
-    if container.size != size { container.size = size }
+    if measuredContainer.size != size { measuredContainer.size = size }
   }
 
   // MARK: Rows
@@ -152,6 +159,8 @@ final class MicronText {
     _ node: MicronNode, to out: NSMutableAttributedString, foreground: MicronColor?
   ) {
     let paragraph = NSMutableParagraphStyle()
+    // Rows any closer overlap their block characters.
+    paragraph.paragraphSpacing = 1
     let row = NSMutableAttributedString()
     switch node {
     case .anchor, .partial, .image:

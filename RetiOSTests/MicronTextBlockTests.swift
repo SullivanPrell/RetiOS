@@ -67,6 +67,23 @@ final class MicronTextBlockTests: XCTestCase {
     (view as? T).map { [$0] } ?? [] + view.subviews.flatMap { all(type, in: $0) }
   }
 
+  /// SwiftUI sizes a view at widths it doesn't go on to use, such as a window's minimum.
+  func testTryingANarrowWidthDoesNotRewrapTheText() async throws {
+    let nodes = MicronParser.parsePage(String(repeating: "word ", count: 100)).nodes
+    let host = UIHostingController(rootView: MicronTextBlock(nodes: nodes))
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = host
+    window.isHidden = false
+    defer { window.isHidden = true }
+    try await Task.sleep(for: .seconds(1))
+    let view = try XCTUnwrap(all(UITextView.self, in: host.view).first)
+    XCTAssertEqual(view.textContainer.size.width, view.bounds.width)
+
+    _ = host.sizeThatFits(in: CGSize(width: 120, height: CGFloat.greatestFiniteMagnitude))
+    XCTAssertEqual(view.textContainer.size.width, view.bounds.width)
+  }
+
   /// A jump still lands on its row.
   func testARowInsideABlockIsAScrollTarget() async throws {
     let page = MicronParser.parsePage(
