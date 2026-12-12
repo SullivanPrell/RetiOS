@@ -8,7 +8,6 @@
 // SPDX-License-Identifier: LicenseRef-Reticulum
 //===----------------------------------------------------------------------===//
 
-
 import NomadNet
 import SwiftUI
 
@@ -52,7 +51,9 @@ struct HubRoomsView: View {
               Button("Leave", role: .destructive) { hub.partRoom(room) }
             }
             .contextMenu {
-              Button("Leave Room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+              Button(
+                "Leave Room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive
+              ) {
                 hub.partRoom(room)
               }
             }

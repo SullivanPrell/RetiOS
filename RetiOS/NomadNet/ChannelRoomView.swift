@@ -14,8 +14,10 @@ import SwiftUI
 
 // MARK: - ChannelRoomView
 
-/// One room on an RRC hub. The title is a menu for jumping to the hub's other joined rooms, and
-/// the members button opens the room's member list.
+/// One room on an RRC hub.
+///
+/// The title is a menu for jumping to the hub's other joined rooms, and the members button opens
+/// the room's member list.
 struct ChannelRoomView: View {
   let channelHash: String
   let destName: String
@@ -209,7 +211,8 @@ private struct RoomMembersList: View {
 
   var body: some View {
     let own = nomadNet.rrcManager?.identity?.hash
-    let rows = members
+    let rows =
+      members
       .map { (peer: $0, name: hub?.displayNameFor($0) ?? $0.hexString) }
       .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     List {

@@ -221,9 +221,11 @@ struct JoinChannelSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                   Text(hub.name ?? "<\(hub.hash.hexString.prefix(8))>")
                     .foregroundStyle(Color.primary)
-                  Text("\(hub.hash.hexString.prefix(16))…  heard \(hub.lastHeard, style: .relative) ago")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                  Text(
+                    "\(hub.hash.hexString.prefix(16))…  heard \(hub.lastHeard, style: .relative) ago"
+                  )
+                  .font(.caption.monospaced())
+                  .foregroundStyle(.secondary)
                 }
               }
               .accessibilityHint("Joins this hub")
