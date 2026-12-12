@@ -22,10 +22,10 @@ options:
 packages:
   ReticulumSwift:
     url: https://github.com/SullivanPrell/ReticulumSwift.git
-    from: 1.36.0
+    from: 1.37.0
   LXMFSwift:
     url: https://github.com/SullivanPrell/LXMFSwift.git
-    from: 1.20.0
+    from: 1.20.1
   LXSTSwift:
     url: https://github.com/SullivanPrell/LXSTSwift.git
     from: 1.11.0
