@@ -1,0 +1,228 @@
+//===----------------------------------------------------------------------===//
+// Copyright (c) 2026 RetiOS contributors.
+//
+// Licensed under the Reticulum License. See LICENSE in the repository root for
+// the full license text, and NOTICE for attribution of the upstream project
+// this file is derived from.
+//
+// SPDX-License-Identifier: LicenseRef-Reticulum
+//===----------------------------------------------------------------------===//
+
+
+import NomadNet
+import SwiftUI
+
+// MARK: - HubRoomsView
+
+/// One RRC hub: the rooms joined on it, then the public rooms its `/list` reply names.
+struct HubRoomsView: View {
+  let channelHash: String
+  let channelName: String
+  let destName: String
+
+  @Environment(NomadNetController.self) private var nomadNet
+  @State private var showJoinPrompt = false
+  @State private var roomInput = ""
+  @State private var joinError: String?
+
+  var body: some View {
+    // `RRCHub` has no observation support; this counter is what refreshes hub state.
+    let _ = nomadNet.rrcRevision
+    let hub = nomadNet.hub(channelHash: channelHash, destName: destName)
+    let joined = hub?.rooms.sorted() ?? []
+    let available = (hub?.availableRooms ?? [:])
+      .filter { !joined.contains($0.key) }
+      .sorted { $0.key < $1.key }
+
+    List {
+      if !joined.isEmpty, let hub {
+        Section("Joined") {
+          ForEach(joined, id: \.self) { room in
+            NavigationLink {
+              ChannelRoomView(channelHash: channelHash, destName: destName, room: room)
+                .environment(nomadNet)
+            } label: {
+              JoinedRoomRow(
+                room: room,
+                memberCount: hub.getMembers(room: room).count,
+                unread: hub.unreadRooms.contains(room),
+                mentioned: hub.mentionRooms.contains(room))
+            }
+            .swipeActions(edge: .trailing) {
+              Button("Leave", role: .destructive) { hub.partRoom(room) }
+            }
+            .contextMenu {
+              Button("Leave Room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                hub.partRoom(room)
+              }
+            }
+          }
+        }
+      }
+      if !available.isEmpty, let hub {
+        Section {
+          ForEach(available, id: \.key) { name, topic in
+            HStack {
+              VStack(alignment: .leading, spacing: 2) {
+                Text("#\(name)")
+                if let topic {
+                  Text(topic)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                }
+              }
+              Spacer()
+              Button("Join") { join(name, on: hub) }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Join #\(name)")
+            }
+          }
+        } header: {
+          Text("Available on This Hub")
+        }
+      }
+    }
+    .rnsContentListStyle()
+    .rnsScreenBackground()
+    .refreshable { try? hub?.sendCommand(text: "/list") }
+    .overlay {
+      if joined.isEmpty && available.isEmpty {
+        RNSEmptyState(
+          title: "No Rooms",
+          systemImage: "number",
+          description: hub?.status == .connected
+            ? "This hub lists no public rooms. Join one by name."
+            : "Connecting to hub…",
+          actionTitle: "Join Room…",
+          action: { showJoinPrompt = true })
+      }
+    }
+    .navigationTitle(channelName)
+    .rnsInlineNavigationTitle()
+    .toolbar {
+      ToolbarItem(placement: .rnsTrailing) { RRCStatusBadge(hub: hub) }
+      #if os(macOS)
+      // iOS refreshes by pulling the list down (`.refreshable` below).
+      ToolbarItem(placement: .rnsTrailing) {
+        Button("Refresh Room List", systemImage: "arrow.clockwise") {
+          try? hub?.sendCommand(text: "/list")
+        }
+        .disabled(hub?.status != .connected)
+      }
+      #endif
+      ToolbarItem(placement: .rnsTrailing) {
+        Button("Join Room", systemImage: "plus") {
+          roomInput = ""
+          showJoinPrompt = true
+        }
+      }
+    }
+    .alert("Join Room", isPresented: $showJoinPrompt) {
+      TextField("Room name", text: $roomInput)
+        .autocorrectionDisabled()
+        .rnsNoAutocapitalization()
+      Button("Join") { if let hub { join(roomInput, on: hub) } }
+      Button("Cancel", role: .cancel) {}
+    }
+    .alert(
+      "Couldn't Join Room",
+      isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } })
+    ) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(joinError ?? "")
+    }
+    .onAppear {
+      nomadNet.clearUnread(channelHash: channelHash)
+      guard let hub else { return }
+      if hub.status == .disconnected || hub.status == .failed { hub.connect() }
+      // A hub welcomed before auto-list was on has no room list yet.
+      if hub.status == .connected && hub.availableRooms.isEmpty {
+        try? hub.sendCommand(text: "/list")
+      }
+    }
+  }
+
+  private func join(_ room: String, on hub: RRCHub) {
+    let name = room.trimmingCharacters(in: .whitespaces)
+    guard !name.isEmpty else { return }
+    do {
+      try hub.joinRoom(name)
+    } catch {
+      joinError = error.localizedDescription
+    }
+  }
+}
+
+// MARK: - JoinedRoomRow
+
+private struct JoinedRoomRow: View {
+  let room: String
+  let memberCount: Int
+  let unread: Bool
+  let mentioned: Bool
+
+  var body: some View {
+    HStack(spacing: 10) {
+      Circle()
+        .fill(unread ? Color.rnsAccent : .clear)
+        .frame(width: 8, height: 8)
+        .accessibilityHidden(true)
+      Text("#\(room)")
+        .fontWeight(unread ? .semibold : .regular)
+      Spacer()
+      if mentioned {
+        Image(systemName: "at")
+          .font(.caption.weight(.bold))
+          .foregroundStyle(Color.rnsAccent)
+      }
+      if memberCount > 0 {
+        Label("\(memberCount)", systemImage: "person.2")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .labelStyle(.titleAndIcon)
+      }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityValue(
+      [
+        unread ? "Unread" : nil, mentioned ? "Mentioned" : nil,
+        memberCount > 0 ? "\(memberCount) members" : nil,
+      ].compactMap { $0 }.joined(separator: ", "))
+  }
+}
+
+// MARK: - RRCStatusBadge
+
+/// The hub's connection state: a colored dot and its status text.
+struct RRCStatusBadge: View {
+  let hub: RRCHub?
+
+  var body: some View {
+    if let hub {
+      HStack(spacing: 4) {
+        Circle()
+          .fill(color(hub.status))
+          .frame(width: 7, height: 7)
+        #if os(macOS)
+        // On iPhone the text truncated beside a long hub title; the screens' empty states say it.
+        Text(hub.statusText)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+        #endif
+      }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(hub.statusText)
+    }
+  }
+
+  private func color(_ status: RRCHub.Status) -> Color {
+    switch status {
+    case .connected: return .rnsSuccess
+    case .connecting: return .rnsWarning
+    case .disconnected: return .secondary
+    case .failed: return .rnsError
+    }
+  }
+}
