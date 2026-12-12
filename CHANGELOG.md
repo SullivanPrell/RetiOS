@@ -5,7 +5,7 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
-## [0.13.1]—NomadNet pages wrap correctly again
+## [0.13.1] - NomadNet pages wrap correctly again
 
 ### Fixed
 
@@ -13,7 +13,7 @@ and `MARKETING_VERSION` in `project.yml`.
   narrow column and scramble ASCII art. It happened on macOS, and could happen on iOS.
 - **Block characters in ASCII art meet without bright seams**, which 0.13.0 added.
 
-## [0.13.0]—You can select and copy text on NomadNet pages
+## [0.13.0] - You can select and copy text on NomadNet pages
 
 ### Added
 
@@ -21,7 +21,7 @@ and `MARKETING_VERSION` in `project.yml`.
   lines, links, and tables. It stops at a form field, an image, or a collapsible heading. With
   VoiceOver on, pages keep a separate element per line, and their text isn't selectable.
 
-## [0.12.0]—NomadNet pages show Nerd Font icons, and calls clean up after themselves
+## [0.12.0] - NomadNet pages show Nerd Font icons, and calls stop their audio threads
 
 ### Changed
 
@@ -39,7 +39,7 @@ and `MARKETING_VERSION` in `project.yml`.
   up during a codec switch, or when the other side repeated its connecting signal. The app uses
   LXSTSwift 1.10.1, which fixes both.
 
-## [0.11.0]—An RNode over BLE survives iOS ending the app, and the app builds in Swift 6
+## [0.11.0] - An RNode over BLE survives iOS ending the app, and the app builds in Swift 6
 
 ### Changed
 
@@ -71,7 +71,7 @@ and `MARKETING_VERSION` in `project.yml`.
 - A second `StackController.bringUp` during a bring-up waits for it. Before, it returned with no
   transport, and the launch task that made it skipped wiring calls, NomadNet, and the radios.
 
-## [0.10.0]—Every NomadNet link works, calls wait for an announce, and the Mac app is sandboxed
+## [0.10.0] - Every NomadNet link works, calls wait for an announce, and the Mac app is sandboxed
 
 ### Added
 
@@ -123,7 +123,7 @@ and `MARKETING_VERSION` in `project.yml`.
 - **A link that closes before its page loads says why.** A link stamp that took too long to
   compute, an establishment timeout, and a node closing the link each get their own message.
 
-## [0.9.1]—NomadNet pages load, and Micron forms send what NomadNet sends
+## [0.9.1] - NomadNet pages load, and Micron forms send what NomadNet sends
 
 ### Fixed
 
@@ -148,7 +148,7 @@ and `MARKETING_VERSION` in `project.yml`.
   the same second waits 2.5 s instead of being dropped by peers. Channel messages retry as late as
   Python's do.
 
-## [0.9.0]—background mail, and a Mac app that keeps running
+## [0.9.0] - background mail, and a Mac app that keeps running
 
 ### Added
 
@@ -193,7 +193,7 @@ and `MARKETING_VERSION` in `project.yml`.
   out in columns, and number fields showed their label twice. The BLE Mesh and RNode screens now
   match the other settings screens, and the BLE Mesh control is a switch. iOS looks the same.
 
-## [0.8.0]—stamp and gravity settings, for RNS 1.6.1
+## [0.8.0] - stamp and gravity settings, for RNS 1.6.1
 
 ### Added
 
@@ -234,7 +234,7 @@ and `MARKETING_VERSION` in `project.yml`.
   added or removed, so a gateway that dropped kept its green dot. Each dot now rereads the
   interface's state every 2 s.
 
-## [0.7.3]—sent messages keep their ID, and a hostile packet can't stop the app
+## [0.7.3] - sent messages keep their ID, and a hostile packet can't stop the app
 
 ### Fixed
 
@@ -263,11 +263,11 @@ and `MARKETING_VERSION` in `project.yml`.
 - **A TCP connection recovers after a lost frame boundary.** It dropped every later packet until
   it reconnected.
 
-### Changed—under the hood
+### Changed: under the hood
 
 - **Packages:** ReticulumSwift 1.27.0, LXMFSwift 1.12.0, LXSTSwift 1.5.2, NomadNetSwift 1.5.1.
 
-## [0.7.2]—sending never waits for a stamp, and quiet links stay open
+## [0.7.2] - sending never waits for a stamp, and quiet links stay open
 
 ### Fixed
 
@@ -287,11 +287,11 @@ and `MARKETING_VERSION` in `project.yml`.
   stored peers and one save a second, the open list cost 712 ms of main-thread time per
   10 s, and 70 to 106 ms after.
 
-### Changed—under the hood
+### Changed: under the hood
 
 - **Packages:** ReticulumSwift 1.25.0, LXMFSwift 1.11.0.
 
-## [0.7.1]—messages reach MeshChatX, and typing keeps up
+## [0.7.1] - messages reach MeshChatX, and typing keeps up
 
 ### Fixed
 
@@ -312,7 +312,7 @@ and `MARKETING_VERSION` in `project.yml`.
   bottom, where the directory's field covered the rows and blocked pull to refresh, and the
   log's covered the newest lines.
 
-### Changed—under the hood
+### Changed: under the hood
 
 - **Packages:** LXMFSwift 1.10.1.
 
@@ -322,9 +322,9 @@ and `MARKETING_VERSION` in `project.yml`.
   app stops responding for about a tenth of a second on a Mac, longer on a phone. A later
   LXMFSwift moves this work off the main thread.
 
-## [0.7.0]—HIG audit fixes, and calls that keep their sound
+## [0.7.0] - HIG audit fixes, and calls that keep their sound
 
-### Changed—behaviour you notice
+### Changed: behaviour you notice
 
 - **Calls start on the earpiece.** A Speaker button switches to the loudspeaker, and the
   screen turns off while the phone is at your ear. Recents survive a relaunch and show the
@@ -370,7 +370,7 @@ and `MARKETING_VERSION` in `project.yml`.
 - White text on the accent color measured under the 4.5:1 contrast minimum. Sent bubbles and
   unread badges use a darker accent.
 
-### Changed—under the hood
+### Changed: under the hood
 
 - **Interface passphrases move into the Keychain**, once, on first launch. They stay out of
   backups, so after restoring to a new device you enter them again.
@@ -382,42 +382,40 @@ and `MARKETING_VERSION` in `project.yml`.
 - **Packages:** ReticulumSwift 1.24.0, LXMFSwift 1.10.0, LXSTSwift 1.5.1 and NomadNetSwift
   1.5.0. Building needs read access to the private LXSTSwift repository.
 
-## [0.5.0]—proof-gated delivery, and the packages that make it true
+## [0.5.0] - messages show delivered only once the recipient proves it
 
-### Changed—under the hood
+### Changed: under the hood
 
 - **ReticulumSwift 1.8.0 and LXMFSwift 1.3.0.** Between them they close thirteen
   defects found by the 2026-07-29 audit and while fixing it, including three that
   affected this app directly: paper messages (the QR share sheet) carried the
   message in cleartext; a link whose MTU had been negotiated upward could not send
-  any packet at all, so large NomadNet pages never loaded; and a crash during
-  ordinary link teardown could take the app down with it.
+  any packet at all, so large NomadNet pages never loaded; and
+  ordinary link teardown could crash the app.
 
-- **Interface identity.** The stack now routes by the interface object rather than
+- **Interface identity.** The stack now routes by the interface object instead of
   its name. Saved paths whose interface identity changed are dropped on first
-  launch after upgrading and relearned from announces—expect the first minute on
+  launch after upgrading and relearned from announces, so expect the first minute on
   a new build to rediscover peers.
 
-### Changed—behaviour you notice
+### Changed: behaviour you notice
 
 - **A message is marked delivered only when the recipient's device proves it
   received it.** Until now the checkmark appeared the instant the message was
-  handed to the network—before anything had left the device, and regardless of
-  whether it ever arrived. A message dropped by the very next hop showed as
-  delivered, and the recipient never saw it.
+  handed to the network, before anything had left the device. A message dropped by
+  the next hop showed as delivered, and the recipient never saw it.
 
-  What changes on screen: messages now sit in a "sending" state for as long as
-  the network actually takes, and the checkmark means the message genuinely
+  Messages now sit in a "sending" state for as long as
+  the network takes, and the checkmark means the message
   arrived. On a slow or lossy link that wait can be several seconds. If no proof
-  comes back the message is returned to the queue and retried, which is now shown
-  (a "queued for delivery" clock) rather than being invisible.
+  comes back, the message returns to the queue and is retried, which now shows as
+  a "queued for delivery" clock.
 
-  **This reads as a regression if you are not expecting it**—messages that
-  used to be confirmed instantly are not. The old confirmation was not telling
-  you anything: it reported success it had not achieved. ReticulumSwift
-  `bugs/014`.
+  This can look like a regression, because messages that
+  used to be confirmed instantly no longer are. The old confirmation didn't mean
+  the message had arrived. ReticulumSwift `bugs/014`.
 
-## [0.4.0]—2026-07-29
+## [0.4.0] - 2026-07-29
 
 ### Fixed
 
@@ -425,8 +423,8 @@ and `MARKETING_VERSION` in `project.yml`.
   against 0.3.9, and fixed in the library: ReticulumSwift set no TCP keepalive on
   the interfaces it dials, because `NWConnection`'s defaults have it off where
   Python RNS sets `SO_KEEPALIVE` plus the probe timers on every socket it opens.
-  A peer that vanished *without sending FIN*—the laptop-sleep case, and equally
-  a NAT dropping its mapping—therefore left the connection `.ready` forever: no
+  A peer that vanished without sending FIN, because its laptop slept or a NAT
+  dropped its mapping, therefore left the connection `.ready` forever: no
   event fired, the interface kept reporting `Up`, and everything sent through it
   was silently discarded. `TCPClientInterface` also had no reconnect at all, so
   even a clean disconnect took the interface permanently offline with nothing in
@@ -434,29 +432,29 @@ and `MARKETING_VERSION` in `project.yml`.
 
 - **Configured TCP interfaces were invisible in status output.** Every
   `TCPClientInterface` named itself with the form Python reserves for a
-  server-spawned sub-interface, which `rnstatus` deliberately hides—so
-  interfaces that were online and passing traffic did not appear in any status
+  server-spawned sub-interface, which `rnstatus` deliberately hides. Interfaces
+  that were online and passing traffic didn't appear in any status
   report, in either implementation. Fixing the name also aligns `Interface.hash`
   (which is `fullHash` of the display name) with a Python daemon on the same
   network.
 
-Both are ReticulumSwift `bugs/013`, along with four more found alongside them:
+Both are ReticulumSwift `bugs/013`, which also covers four more:
 the utilities ignoring `$HOME`, `UDPInterface` hardcoding `0.0.0.0` instead of
 its configured `listen_ip`, a spawned client publishing a non-RNS type name, and
 a half-decoded HDLC frame surviving into a reconnected session.
 
 ### Changed
 
-- Package versions: ReticulumSwift 1.5.0 → **1.7.0**. That also brings in 1.6.0,
+- Package versions: ReticulumSwift 1.5.0 → 1.7.0. That also brings in 1.6.0,
   which added the nine `rn*` command-line utilities to the library.
 
-## [0.3.9]—2026-07-26
+## [0.3.9] - 2026-07-26
 
 ### Changed
 
-- Package versions: ReticulumSwift 1.4.3 → **1.5.0**, LXMFSwift 1.1.4 → **1.2.0**,
-  LXSTSwift 1.1.4 → **1.2.0**. The I2P shutdown fix below depends on 1.5.0—it
-  is the release that makes `I2PInterface.start()` fail loudly and refuses to
+- Package versions: ReticulumSwift 1.4.3 → 1.5.0, LXMFSwift 1.1.4 → 1.2.0,
+  LXSTSwift 1.1.4 → 1.2.0. The I2P shutdown fix below depends on 1.5.0, which
+  makes `I2PInterface.start()` fail loudly and refuses to
   re-initialise i2pd's process-global router. Those releases also fix
   multi-segment (>1 MB) resource transfers, which were broken end to end: large
   NomadNet file fetches and large LXMF messages could not complete, and a split
@@ -470,21 +468,21 @@ a half-decoded HDLC frame surviving into a reconnected session.
   stopped the Reticulum stack: `StackController.tearDown()` had no callers, and
   SwiftUI offers no termination hook, so ⌘Q went straight from
   `-[NSApplication terminate:]` to `exit()`. That runs the C++ static
-  destructors of everything linked in—including the embedded i2pd's router
-  singletons—while a dozen i2pd threads were still using them, and one of them
+  destructors of everything linked in, including the embedded i2pd's router
+  singletons, while a dozen i2pd threads were still using them, and one of them
   reliably lost the race (`SIGSEGV` in `i2p::tunnel::Tunnels::ManagePendingTunnels`).
-  Beyond the crash report, i2pd never shut down cleanly, so its netDb went
+  i2pd also never shut down cleanly, so its netDb went
   unflushed and its leaseSets were left stale on the I2P network. There is now a
   macOS application delegate that stops the stack before the process exits, off
   the main thread so the quit doesn't beachball, with an 8-second deadline after
-  which the process leaves anyway. (iOS is unaffected—the system kills the app,
-  and a killed process runs no destructors.)
+  which the process leaves anyway. (iOS is unaffected, because the system kills the
+  app and a killed process runs no destructors.)
 - **I2P settings appeared to save but did nothing until the next launch.**
   `saveI2PConfig` was documented as restarting the interface and only ever wrote
-  to `UserDefaults`. Restarting it in place is not actually possible—i2pd's
-  router is process-global and cannot be re-initialised once shut down—so the
-  behaviour stays, and the UI now says so under Interfaces ▸ I2P Network, which shows
-  "Relaunch to apply" after an edit, and the sheet explains why.
+  to `UserDefaults`. Restarting it in place isn't possible, because i2pd's
+  router is process-global and can't be re-initialised once shut down. The
+  behaviour stays, and Interfaces ▸ I2P Network now shows
+  "Relaunch to apply" after an edit, with a sheet that explains why.
 - **A failed I2P start was silent.** It was invoked with `try?`, so the interface
   stayed registered and looked live while nothing was connected. Failures are now
   logged and the dead interface is deregistered.
@@ -492,11 +490,11 @@ a half-decoded HDLC frame surviving into a reconnected session.
   the main thread, and stopping that one shuts down the whole embedded router.
   The row now goes away immediately and i2pd shuts down in the background.
 
-## [0.3.8]—2026-07-24
+## [0.3.8] - 2026-07-24
 
 ### Added
 
-- **Real Tree-sitter syntax highlighting in the Pages (Micron) editor**,
+- **Tree-sitter syntax highlighting in the Pages (Micron) editor**,
   replacing the previous tint-based approximation, via a new
   `TreeSitterMicron` grammar package dependency. Also adds an announce entry
   to the sidebar navigation.
@@ -505,23 +503,22 @@ a half-decoded HDLC frame surviving into a reconnected session.
 
 - **BLE mesh connection arbitration now compares a random per-session nonce
   instead of the advertised device name** to decide which side of a pairing
-  dials out. The old scheme was fragile in two ways: a longer device name
-  could get silently dropped from the BLE advertisement entirely (CoreBluetooth
+  dials out. A longer device name could be silently dropped from the BLE
+  advertisement (CoreBluetooth
   has almost no headroom left for a local name once the mesh's 128-bit service
-  UUID is also advertised), silently breaking the election; and a persistent
-  identifier—the tempting alternative—would have made a durable BLE
-  tracking fingerprint. A short, random, per-session value fixes the
-  byte-budget fragility without introducing one.
+  UUID is also advertised), which broke the election. A short, random, per-session
+  value fits. A persistent identifier would fit too, but it would make a durable BLE
+  tracking fingerprint.
 
-## [0.3.7]—2026-07-23
+## [0.3.7] - 2026-07-23
 
 ### Added
 
-- **Search on every peer list**—Messages, Calls, and NomadNet peers all filter
+- **Search on every peer list.** Messages, Calls, and NomadNet peers all filter
   on display name and on a partial destination hash, case-insensitively.
-- **Add as contact in context**—a peer who is not yet a contact can be added
+- **Add as contact in context.** A peer who isn't yet a contact can be added
   from inside their conversation, and from a call, without going via the peer list.
-- **Star in the NomadNet URL bar**—favorites the node currently being viewed;
+- **Star in the NomadNet URL bar.** It favorites the node currently being viewed;
   starred nodes appear under NomadNet ▸ Favorites.
 
 ### Changed
@@ -532,11 +529,11 @@ a half-decoded HDLC frame surviving into a reconnected session.
   RetiOS ships a native (non-Catalyst) Mac app. `NomadSection.pages` does not
   exist as a case on macOS, so the section picker cannot offer it.
 
-## [0.3.6]—2026-07-23
+## [0.3.6] - 2026-07-23
 
 ### Added
 
-- **Micron page manager and editor**—a fifth NomadNet section, **Pages**, for
+- **Micron page manager and editor**: a fifth NomadNet section, Pages, for
   the `.mu` documents a NomadNet node serves: create, rename, duplicate, delete,
   import, and export, stored in Python NomadNet's own `storage/pages` layout in a
   folder that can be relocated anywhere (held across launches by a security-scoped
@@ -555,69 +552,69 @@ a half-decoded HDLC frame surviving into a reconnected session.
   the gitignored `.xcode-team` file via `scripts/generate.sh`, instead of living
   only in the gitignored `project.pbxproj` that XcodeGen rewrites wholesale.
 
-## [0.3.5]—2026-07-23
+## [0.3.5] - 2026-07-23
 
 - iOS compose bar, Ping on macOS, and an aggregated network visualizer.
 
-## [0.3.4]—2026-07-22
+## [0.3.4] - 2026-07-22
 
 - macOS UI pass: native window toolbar, HIG list styling, and a screenshot
   harness (`make mac-screens`) for reviewing Mac layout.
 
-## [0.3.3]—2026-07-22
+## [0.3.3] - 2026-07-22
 
 - Fixed an RNode zombie interface; pinned ReticulumSwift 1.4.3.
 
-## [0.3.2]—2026-07-22
+## [0.3.2] - 2026-07-22
 
 - UI responsiveness: migration to `@Observable`, off-main-thread SwiftData
   ingest, and async QR generation.
 
-## [0.3.1]—2026-07-21
+## [0.3.1] - 2026-07-21
 
 - Fixed handling of large pages and messages; NomadNet login toggle; UI polish.
 
-## [0.3.0]—2026-07-21
+## [0.3.0] - 2026-07-21
 
-- **Yggdrasil**—RetiOS can run a full Yggdrasil node through the
-  `YggdrasilTunnel` packet-tunnel extension, with Reticulum riding over it as
+- RetiOS can run a full Yggdrasil node through the
+  `YggdrasilTunnel` packet-tunnel extension, with Reticulum running over it as
   ordinary TCP/Backbone-over-IPv6. See [YGGDRASIL.md](YGGDRASIL.md).
 
-## [0.2.3]—2026-07-20
+## [0.2.3] - 2026-07-20
 
 - ReticulumSwift 1.4.0 (NomadNet page-loading fix).
 
-## [0.2.2]—2026-07-20
+## [0.2.2] - 2026-07-20
 
 - Picked up the tri-test parity fixes: ReticulumSwift 1.3.4, LXMFSwift 1.1.4,
   NomadNetSwift 1.1.2.
 
-## [0.2.1]—2026-07-19
+## [0.2.1] - 2026-07-19
 
 - LXSTSwift 1.1.4 (Codec2 mode-header fix).
 
-## [0.2.0]—2026-07-19
+## [0.2.0] - 2026-07-19
 
 - Pinned every dependency to a published release with a committed
   `Package.resolved`. CI and dev machines now build the same versions.
 
-## [0.1.0]—2026-07-19—first public release
+## [0.1.0] - 2026-07-19: first public release
 
 A native Reticulum client for iPhone, iPad, and Mac, built on the ReticulumSwift
 stack, after an Apple HIG sweep.
 
-- **Messages**—LXMF conversations with opportunistic / direct / propagated
+- Messages: LXMF conversations with opportunistic / direct / propagated
   delivery, contacts, unread tracking, and propagation-node sync.
-- **Calls**—LXST encrypted voice calls over Reticulum links.
-- **NomadNet**—Micron page browser, RRC chat rooms / channels with hub
+- Calls: LXST encrypted voice calls over Reticulum links.
+- NomadNet: Micron page browser, RRC chat rooms / channels with hub
   reconnect, and a node directory.
-- **Map**—early map tab.
-- **Interfaces / Tools**—interface management, path table, announces, path
+- Map: early map tab.
+- Interfaces / Tools: interface management, path table, announces, path
   ping, and a network visualizer.
-- **Settings**—identity management, propagation-node configuration, and live logs.
-- **BLE mesh**—phone-to-phone meshing with no RNode hardware required.
-- **RNode**—pairing and communication with RNode LoRa radios over Bluetooth.
-- **macOS**—native Mac app; auto-attaches to a local `rnsd` daemon when present.
+- Settings: identity management, propagation-node configuration, and live logs.
+- BLE mesh: phone-to-phone meshing with no RNode hardware required.
+- RNode: pairing and communication with RNode LoRa radios over Bluetooth.
+- macOS: native Mac app; auto-attaches to a local `rnsd` daemon when present.
 
 ## Known limitations
 
@@ -625,6 +622,6 @@ stack, after an Apple HIG sweep.
 - An interface's detail screen shows a different IFAC signature on each 2 s refresh,
   because ReticulumSwift signs it again each time. The IFAC key itself doesn't change.
 - Micron page authoring (NomadNet ▸ Pages) is iOS/iPadOS only.
-- On *signed* device builds, AutoInterface's link-local multicast discovery is
-  unavailable: the multicast entitlement is deliberately not requested so builds
-  do not depend on Apple's separate approval. TCP and Yggdrasil are unaffected.
+- On signed device builds, AutoInterface's link-local multicast discovery is
+  unavailable, because the app doesn't request the multicast entitlement: that keeps
+  builds from depending on Apple's separate approval. TCP and Yggdrasil are unaffected.

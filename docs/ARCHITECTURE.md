@@ -7,29 +7,29 @@ own the long-lived protocol objects; SwiftUI views observe them.
 
 | Controller | Responsibility |
 |------------|----------------|
-| `StackController` | Owns the `Reticulum` stack: brings it up, manages interfaces, persists identity, and (on macOS) probes for a local `rnsd` daemon. The root of everything. |
-| `CallsController` | LXST telephony—drives the `Telephone` session and the audio pipeline for voice calls. |
+| `StackController` | Owns the `Reticulum` stack: brings it up, manages interfaces, persists identity, and (on macOS) probes for a local `rnsd` daemon. |
+| `CallsController` | LXST telephony: drives the `Telephone` session and the audio pipeline for voice calls. |
 | `NomadNetController` | NomadNet browsing (`NomadNetBrowser`) plus the `RRCManager` for chat rooms / channels and hub reconnection. |
 | `BLEMeshController` | Phone-to-phone BLE mesh: connection arbitration and bridging BLE links into the stack. |
 | `NotificationManager` | Local notifications (message arrival, incoming call) and their actions. |
 | `RNodeScannerController` | BLE scanning and pairing for RNode radios. App-scoped, not view-scoped, so a discovered radio outlives the scanner screen. |
-| `MicronPageStore` | The `.mu` page library backing the NomadNet **Pages** section: a relocatable root directory (security-scoped bookmark), plus create/rename/duplicate/delete/import/export. |
+| `MicronPageStore` | The `.mu` page library backing the NomadNet Pages section: a relocatable root directory (security-scoped bookmark), plus create/rename/duplicate/delete/import/export. |
 | `RNSLogStore` | In-memory ring buffer of RNS log lines for the live log view. |
-| `YggdrasilVPNManager` | Drives the `YggdrasilTunnel` packet-tunnel extension (start/stop, config, status). Owned by `StackController` (`stack.yggdrasilVPN`), **not** injected separately. |
+| `YggdrasilVPNManager` | Drives the `YggdrasilTunnel` packet-tunnel extension (start/stop, config, status). Owned by `StackController` (`stack.yggdrasilVPN`), not injected separately. |
 
-The app entry point is `RetiOS/App/RetiOSApp.swift`. The controllers above—except
-`YggdrasilVPNManager`, which hangs off `StackController`—are
-`@Observable` types owned there as `@State` and shared via `.environment(_:)`,
-the `@Observable` spelling rather than `@StateObject` / `.environmentObject`.
-`MicronPageStore` backs an iOS/iPadOS-only section; see **Tabs** below.
+The app entry point is `RetiOS/App/RetiOSApp.swift`. It owns the controllers above as
+`@State` and shares them via `.environment(_:)`, because they're `@Observable` types.
+The exception is `YggdrasilVPNManager`, which hangs off `StackController`.
+`MicronPageStore` backs an iOS/iPadOS-only section; see
+[The NomadNet section](#the-nomadnet-section).
 
 ## Stack bring-up
 
 On launch `StackController.bringUp()`:
 
-- **iOS / iPadOS**—starts an embedded `Reticulum` instance with an
+- iOS / iPadOS: starts an embedded `Reticulum` instance with an
   `AutoInterface` (LAN multicast). Add TCP/I2P/RNode interfaces from the UI.
-- **macOS**—probes `127.0.0.1:37428` (the `rnsd` shared-instance port). If a
+- macOS: probes `127.0.0.1:37428` (the `rnsd` shared-instance port). If a
   daemon answers, RetiOS attaches as a client via `LocalInterface` and lets the
   daemon own the physical interfaces ("Daemon client" mode). Otherwise it starts
   an embedded stack like iOS ("Embedded" mode).
@@ -51,7 +51,6 @@ RetiOS/
 ├── Network/        Path table, announces, ping, network visualizer
 ├── Identity/       Identity detail + Keychain integration
 ├── Destinations/   Peers / address book
-├── Map/            Map tab (early)
 ├── Settings/       Settings, logs, propagation-node sync
 ├── Yggdrasil/      YggdrasilConfig + YggdrasilVPNManager (drives YggdrasilTunnel/)
 ├── Data/           SwiftData entities, PersistenceController, announce ingest
@@ -61,19 +60,19 @@ RetiOS/
 └── Resources/      Assets, theme, localizations
 ```
 
-The `YggdrasilTunnel/` directory at the repo root is a separate target—the
+The `YggdrasilTunnel/` directory at the repo root is a separate target, the
 Network Extension that runs the Yggdrasil node.
 
 ## Tabs and layout
 
 `RootView` picks one of two shells:
 
-- **iPhone / compact width**—a `TabView` with five tabs—Messages, Calls,
-  NomadNet, Map, Settings. Deliberately five and not more: `UITabBarController`
+- iPhone / compact width: a `TabView` with four tabs (Messages, Calls,
+  NomadNet, Settings). The tab bar stays under five because `UITabBarController`
   folds a sixth tab into an automatic "More" controller that fights each tab's own
-  `NavigationStack` for the navigation chrome. **Interfaces** and **Tools** are
+  `NavigationStack` for the navigation chrome. Interfaces and Tools are
   reached from Settings instead.
-- **iPad / Mac**—a `NavigationSplitView` whose sidebar lists every section.
+- iPad / Mac: a `NavigationSplitView` whose sidebar lists every section.
   macOS drops Settings from the sidebar because it lives in the standard **⌘,**
   window there.
 
@@ -82,7 +81,7 @@ Each section binds to the relevant controller and to SwiftData-backed entities
 
 ## The NomadNet section
 
-The NomadNet tab is itself a section switcher (`NomadNetContainerView`):
+The NomadNet tab is a section switcher (`NomadNetContainerView`):
 
 | Section | Contents |
 |---------|----------|
@@ -90,33 +89,32 @@ The NomadNet tab is itself a section switcher (`NomadNetContainerView`):
 | Peers | Searchable list of announced NomadNet nodes |
 | Favorites | The starred subset of those nodes |
 | Channels | RRC chat rooms, via `RRCManager` |
-| Pages | **iOS/iPadOS only**—the `.mu` page library and editor |
+| Pages | The `.mu` page library and editor (iOS/iPadOS only) |
 
 ### Micron page authoring (iOS/iPadOS only)
 
 `MicronPageStore` owns a directory laid out exactly like Python NomadNet's
 `<configdir>/storage/pages`: `index.mu` is the node's home page, `.mu` is a
-convention rather than a requirement so every regular file is listed, dotfiles are
-skipped, and a sibling `<page>.allowed` is an access list rather than a page. Pages
-are identified by path relative to the root, not by absolute URL, because the root
-can be relocated underneath them.
+convention and not a requirement, so every regular file is listed, dotfiles are
+skipped, and a sibling `<page>.allowed` is an access list instead of a page. The store
+identifies pages by path relative to the root, not by absolute URL, because the user
+can relocate the root.
 
 The editor (`MicronPageEditorView`) previews with
-`MicronView(nodes: MicronParser.parse(text))`—the identical call the Browse
-section makes—so the preview cannot drift from what a peer actually sees.
+`MicronView(nodes: MicronParser.parse(text))`, the same call the Browse
+section makes, so the preview can't drift from what a peer sees.
 `MicronSyntax.swift` supplies a source-range lexer and linter for the editor;
 it re-walks the grammar `NomadNetSwift`'s `MicronParser` implements, because that
 parser returns an AST with no source offsets and an editor needs ranges.
 
 The source surface (`MicronSourceEditor`) is
-[Runestone](https://github.com/simonbs/Runestone)'s `TextView`—a line-number
+[Runestone](https://github.com/simonbs/Runestone)'s `TextView`, with a line-number
 gutter, wrap control, find interaction, and per-range tints driven by the Micron
 lexer. Runestone is UIKit-only, and RetiOS builds a native (non-Catalyst) Mac app
 from the same multi-destination target, so it is linked for iOS destinations only
 and every `Runestone` symbol lives behind `#if os(iOS)`.
 
-That is why the whole section is iOS/iPadOS-only: `NomadSection.pages` does not
-exist as an enum case on macOS, so the section picker—built from
-`allCases` rather than a hand-written array—cannot offer a segment that resolves
-to nothing. `RetiOS/NomadNet/MicronSourceEditor.swift` records the full rationale
-and what closing the gap on macOS would cost.
+So the whole section is iOS/iPadOS-only. `NomadSection.pages` doesn't exist as an
+enum case on macOS, and the section picker is built from `allCases`, so it can't offer
+a segment that resolves to nothing. `RetiOS/NomadNet/MicronSourceEditor.swift` records
+the full rationale and what closing the gap on macOS would cost.
