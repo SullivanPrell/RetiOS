@@ -51,7 +51,6 @@ RetiOS/
 ├── Network/        Path table, announces, ping, network visualizer
 ├── Identity/       Identity detail + Keychain integration
 ├── Destinations/   Peers / address book
-├── Map/            Map tab (early)
 ├── Settings/       Settings, logs, propagation-node sync
 ├── Yggdrasil/      YggdrasilConfig + YggdrasilVPNManager (drives YggdrasilTunnel/)
 ├── Data/           SwiftData entities, PersistenceController, announce ingest
@@ -68,8 +67,8 @@ Network Extension that runs the Yggdrasil node.
 
 `RootView` picks one of two shells:
 
-- iPhone / compact width: a `TabView` with five tabs (Messages, Calls,
-  NomadNet, Map, Settings). Five is the limit because `UITabBarController`
+- iPhone / compact width: a `TabView` with four tabs (Messages, Calls,
+  NomadNet, Settings). The tab bar stays under five because `UITabBarController`
   folds a sixth tab into an automatic "More" controller that fights each tab's own
   `NavigationStack` for the navigation chrome. Interfaces and Tools are
   reached from Settings instead.

@@ -23,8 +23,8 @@ like Meshtastic for Reticulum. It does messaging, voice calls, NomadNet pages, a
 direct device-to-device mesh, all over an encrypted, server-less network.
 
 [![CI](https://github.com/SullivanPrell/RetiOS/actions/workflows/ci.yml/badge.svg)](https://github.com/SullivanPrell/RetiOS/actions/workflows/ci.yml)
-[![Platforms](https://img.shields.io/badge/platforms-iOS%2017%2B%20%7C%20iPadOS%2017%2B%20%7C%20macOS%2014%2B-blue)](#requirements)
-[![Swift](https://img.shields.io/badge/Swift-5.9-orange)](https://swift.org)
+[![Platforms](https://img.shields.io/badge/platforms-iOS%2018%2B%20%7C%20iPadOS%2018%2B%20%7C%20macOS%2015%2B-blue)](#requirements)
+[![Swift](https://img.shields.io/badge/Swift-6.0-orange)](https://swift.org)
 [![License](https://img.shields.io/badge/license-Reticulum-lightgrey)](LICENSE)
 
 RetiOS lets an Apple device take part directly in a Reticulum mesh, over a paired
@@ -49,7 +49,7 @@ packages it builds on are experimental too.
 |---------|--------------|
 | Messages | LXMF conversations with opportunistic, direct, and propagated delivery; searchable peer list, contacts, and add-to-contacts from inside a thread. |
 | Calls | LXST encrypted voice calls over Reticulum links, with a searchable peer list. |
-| NomadNet | Browse Micron pages, star nodes as favorites, join RRC chat rooms / channels, use the node directory, and (iPhone/iPad) author the Micron pages your own node serves. |
+| NomadNet | Browse Micron pages, star nodes as favorites, join RRC chat rooms / channels, and (iPhone/iPad) author the Micron pages your own node serves. |
 | Interfaces | Add, configure, and monitor interfaces: TCP, I2P, RNode, Yggdrasil, BLE mesh. |
 | Tools | Path table, announces, path ping, and a network visualizer. |
 | Settings | Identity, propagation-node sync, and live logs. |

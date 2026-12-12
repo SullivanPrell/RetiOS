@@ -8,7 +8,7 @@ is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/Xcode
 
 | Requirement | Notes |
 |-------------|-------|
-| Xcode 26+ | Builds against the iOS 26 SDK; targets iOS 17+/macOS 14+ at runtime |
+| Xcode 26+ | Builds against the iOS 26 SDK; targets iOS 18+/macOS 15+ at runtime |
 | XcodeGen 2.x | `brew install xcodegen` |
 | Apple Developer account | Free account works for device builds; paid for distribution |
 
@@ -51,7 +51,7 @@ supported way to move the pin.
 | ReticulumSwift | all | The RNS stack: transport, interfaces, identity, crypto |
 | LXMFSwift | all | LXMF messaging |
 | LXSTSwift | all | LXST voice calls |
-| NomadNetSwift | all | Micron parsing/rendering, node directory, RRC |
+| NomadNetSwift | all | Micron parsing/rendering, RRC |
 | [Runestone](https://github.com/simonbs/Runestone) | iOS/iPadOS only | Code-editor surface for the Micron page editor (MIT; see [NOTICE](../NOTICE)) |
 | tree-sitter | iOS/iPadOS only | Transitive dependency of Runestone |
 

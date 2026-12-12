@@ -124,7 +124,7 @@ Work through these after each significant change.
 ### Settings tab
 
 - [ ] **Stack status** shows a green dot and "Running" within ~2 seconds of launch
-- [ ] **Identity hash** is a 20-character hex string (not "—")
+- [ ] **Identity hash** is a 32-character hex string (not "—")
 - [ ] **RNode (BLE)** row navigates to the RNode scanner view
 - [ ] **Identity details** row navigates to the Identity detail view
 - [ ] **Known destinations** increments as announces arrive from the mesh
@@ -133,8 +133,8 @@ Work through these after each significant change.
 
 - [ ] Empty state renders without crash ("No conversations yet")
 - [ ] Tapping the compose (pencil) button opens the **New Message** sheet
-- [ ] Entering fewer than 40 hex chars in the hash field shows an inline validation error
-- [ ] Submitting a valid 40-char hash + message body attempts delivery (fails gracefully if peer unknown)
+- [ ] Entering fewer than 32 hex chars in the hash field shows an inline validation error
+- [ ] Submitting a valid 32-char hash + message body attempts delivery (fails gracefully if peer unknown)
 - [ ] After an inbound message arrives: conversation row appears with peer hash and message preview
 - [ ] Tapping a conversation row opens the thread view with message bubbles
 - [ ] Outbound bubbles are blue (right-aligned); inbound are grey (left-aligned)
@@ -160,8 +160,8 @@ NomadNet ▸ Peers):
 
 - [ ] Idle state shows "No Active Call" with a `+` button in the toolbar
 - [ ] Tapping `+` opens the **New Call** sheet
-- [ ] Submitting fewer than 20 hex chars shows the inline validation error
-- [ ] Submitting exactly 20 valid hex chars dismisses the sheet and transitions to `.calling`
+- [ ] Submitting fewer than 32 hex chars shows the inline validation error
+- [ ] Submitting exactly 32 valid hex chars dismisses the sheet and transitions to `.calling`
 - [ ] If no mesh path exists, transitions to `.failed` with "No path to destination"
 - [ ] **End** / **Cancel** button always returns to idle
 - [ ] During or after a call with a peer who is not yet a contact, the **add as contact**
@@ -181,7 +181,7 @@ NomadNet ▸ Peers):
 - [ ] Segmented control switches between Paths / Announces / Tools tabs
 - [ ] **Paths** tab shows all known routes with hop counts
 - [ ] **Announces** tab shows known identities count
-- [ ] **Tools** tab shows path ping; entering a 40-char hash and tapping Ping reports result
+- [ ] **Tools** tab shows path ping; entering a 32-char hash and tapping Ping reports result
 - [ ] Node Info section shows live path/identity/interface counts
 
 ### NomadNet tab
@@ -261,5 +261,4 @@ Launch RetiOS after `rnsd` is running; it detects the daemon and connects via Lo
 | NomadNet ▸ Pages (Micron editor) | ✅ | ✅ | ❌ not shipped; Runestone is UIKit-only |
 
 [CHANGELOG.md](../CHANGELOG.md) tracks known limitations. Currently, I2P inbound
-(`connectable`) listening isn't implemented (outbound peer dialing works), the Map tab
-is an early version, and Micron page authoring is iOS/iPadOS-only.
+(`connectable`) listening isn't implemented (outbound peer dialing works), and Micron page authoring is iOS/iPadOS-only.
