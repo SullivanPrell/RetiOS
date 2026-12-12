@@ -108,7 +108,7 @@ final class NomadNetNodeAnnounceHandler: AnnounceHandler {
   }
 
   /// NomadNet app_data is the node name as a plain UTF-8 string.
-  private static func parseName(from data: Data?) -> String? {
+  static func parseName(from data: Data?) -> String? {
     guard let data, !data.isEmpty else { return nil }
     return String(data: data, encoding: .utf8)?
       .trimmingCharacters(in: .whitespacesAndNewlines)

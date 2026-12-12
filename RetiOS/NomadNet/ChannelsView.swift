@@ -22,6 +22,8 @@ struct ChannelsContent: View {
   @State private var leaveTarget: ChannelEntity?
 
   var body: some View {
+    // Row subtitles list each hub's joined rooms, which only this counter refreshes.
+    let _ = nomadNet.rrcRevision
     Group {
       if channels.isEmpty {
         emptyState
@@ -67,14 +69,17 @@ struct ChannelsContent: View {
     List {
       ForEach(channels) { channel in
         NavigationLink {
-          ChannelRoomView(
+          HubRoomsView(
             channelHash: channel.channelHash,
             channelName: channel.displayName,
             destName: channel.destName
           )
           .environment(nomadNet)
         } label: {
-          ChannelRowView(channel: channel)
+          ChannelRowView(
+            channel: channel,
+            rooms: nomadNet.hub(channelHash: channel.channelHash, destName: channel.destName)?
+              .rooms.sorted() ?? [])
         }
         .swipeActions(edge: .trailing) {
           Button(role: .destructive) {
@@ -137,6 +142,7 @@ struct ChannelsView: View {
 
 private struct ChannelRowView: View {
   let channel: ChannelEntity
+  let rooms: [String]
 
   var body: some View {
     HStack(alignment: .center, spacing: 12) {
@@ -152,9 +158,16 @@ private struct ChannelRowView: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(channel.displayName)
           .font(.body.weight(.medium))
-        Text(channel.shortHash)
-          .font(.caption.monospaced())
-          .foregroundStyle(.secondary)
+        if rooms.isEmpty {
+          Text(channel.shortHash)
+            .font(.caption.monospaced())
+            .foregroundStyle(.secondary)
+        } else {
+          Text(rooms.map { "#\($0)" }.joined(separator: "  "))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
       }
 
       Spacer()
@@ -195,6 +208,35 @@ struct JoinChannelSheet: View {
   var body: some View {
     NavigationStack {
       Form {
+        let nearby = nomadNet.discoveredHubs.filter {
+          nomadNet.rrcManager?.findHub(hash: $0.hash) == nil
+        }
+        if !nearby.isEmpty {
+          Section {
+            ForEach(nearby) { hub in
+              Button {
+                nomadNet.joinChannel(hubHash: hub.hash, name: hub.name)
+                dismiss()
+              } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(hub.name ?? "<\(hub.hash.hexString.prefix(8))>")
+                    .foregroundStyle(Color.primary)
+                  Text(
+                    "\(hub.hash.hexString.prefix(16))…  heard \(hub.lastHeard, style: .relative) ago"
+                  )
+                  .font(.caption.monospaced())
+                  .foregroundStyle(.secondary)
+                }
+              }
+              .accessibilityHint("Joins this hub")
+            }
+          } header: {
+            Text("Nearby Hubs")
+          } footer: {
+            Text("Hubs that announced themselves on the network.")
+          }
+        }
+
         Section {
           TextField("Hub hash (32 hex chars)", text: $hashInput)
             .rnsHashFieldStyle()

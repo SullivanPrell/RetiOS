@@ -14,276 +14,134 @@ import SwiftUI
 
 // MARK: - ChannelRoomView
 
+/// One room on an RRC hub.
+///
+/// The title is a menu for jumping to the hub's other joined rooms, and the members button opens
+/// the room's member list.
 struct ChannelRoomView: View {
   let channelHash: String
-  let channelName: String
   let destName: String
 
   @Environment(NomadNetController.self) private var nomadNet
-  @Environment(\.modelContext) private var modelContext
-
-  @Query private var messages: [ChannelMessageEntity]
-
-  /// The room being composed into—set from the join-room prompt.
-  @State private var activeRoom: String? = nil
-  @State private var roomInput = "general"
+  @State private var room: String
   @State private var composeDraft = ""
   @State private var sendError: String?
-  @State private var showRoomPicker = false
-  @FocusState private var composeFocused: Bool
+  @State private var showMembers = false
 
-  init(channelHash: String, channelName: String, destName: String = RRC.defaultDestName) {
+  init(channelHash: String, destName: String = RRC.defaultDestName, room: String) {
     self.channelHash = channelHash
-    self.channelName = channelName
     self.destName = destName
-    let hash = channelHash
-    _messages = Query(
-      filter: #Predicate<ChannelMessageEntity> { $0.channelHash == hash },
-      sort: [SortDescriptor(\ChannelMessageEntity.timestamp, order: .forward)]
-    )
+    _room = State(initialValue: room)
   }
 
   var body: some View {
-    // Hoisted here deliberately. `RRCHub` is a plain library type with no
-    // observation support, so this counter is the ONLY thing that makes hub
-    // status and the room list refresh. Reading it inside `activeHub` alone
-    // made the dependency contingent on some caller of `activeHub` being
-    // evaluated unconditionally during `body`—true today only via the
-    // toolbar badge. Restructuring that badge would silently kill live
-    // updates with no compile error, so establish the dependency up front.
+    // `RRCHub` has no observation support; this counter is what refreshes hub state.
     let _ = nomadNet.rrcRevision
-    messageList
-      // Was `VStack { messageList; Divider(); bar }`. A trailing VStack
-      // element sits outside the scroll view's safe area, so iOS keyboard
-      // avoidance resizes the *whole stack* rather than the inset—the
-      // shove-and-settle this screen had and MessageThreadView (already on
-      // a safe-area inset) did not. Same helper, metrics and material as
-      // the Messages compose bar now; the hand-drawn Divider goes with it,
-      // since `rnsBottomBar` extends the scroll edge effect into the bar
-      // on 26 and `rnsLegacyBarChrome` restores the hairline below it.
+    let hub = nomadNet.hub(channelHash: channelHash, destName: destName)
+    let members = hub?.getMembers(room: room) ?? []
+
+    // `.id(room)` rebuilds the list's `@Query` when the title menu switches rooms.
+    RoomMessageList(channelHash: channelHash, room: room, connecting: hub?.status == .connecting)
+      .id(room)
+      // A safe-area inset, not a trailing VStack element, so keyboard avoidance moves only the
+      // inset (see MessageThreadView).
       .rnsBottomBar {
-        Group {
-          if let room = activeRoom {
-            composeBar(room: room)
-          } else {
-            joinRoomPrompt
-          }
-        }
-        .frame(maxWidth: RNSLayout.threadWidth)
-        .frame(maxWidth: .infinity)
-        .rnsLegacyBarChrome()
-        .rnsBarMaterial(.screenBottom)
+        composeBar(hub: hub)
+          .frame(maxWidth: RNSLayout.threadWidth)
+          .frame(maxWidth: .infinity)
+          .rnsLegacyBarChrome()
+          .rnsBarMaterial(.screenBottom)
       }
       .rnsCanvasBackground()
-      .navigationTitle(channelName)
+      .navigationTitle("#\(room)")
       .rnsInlineNavigationTitle()
-      .toolbar { connectionBadge }
+      .toolbarTitleMenu {
+        ForEach(hub?.rooms.sorted() ?? [], id: \.self) { r in
+          Button {
+            room = r
+          } label: {
+            if r == room {
+              Label("#\(r)", systemImage: "checkmark")
+            } else if hub?.unreadRooms.contains(r) == true {
+              Label("#\(r)", systemImage: "circle.fill")
+            } else {
+              Text("#\(r)")
+            }
+          }
+        }
+      }
+      .toolbar {
+        ToolbarItem(placement: .rnsTrailing) { RRCStatusBadge(hub: hub) }
+        ToolbarItem(placement: .rnsTrailing) {
+          Button {
+            showMembers.toggle()
+          } label: {
+            Label("\(members.count)", systemImage: "person.2")
+              .labelStyle(.titleAndIcon)
+          }
+          .accessibilityLabel("Members, \(members.count)")
+        }
+      }
+      .inspector(isPresented: $showMembers) {
+        RoomMembersList(hub: hub, room: room, members: members)
+          .presentationDetents([.medium, .large])
+      }
       .alert(
         "Send Error",
-        isPresented: Binding(
-          get: { sendError != nil },
-          set: { if !$0 { sendError = nil } }
-        )
+        isPresented: Binding(get: { sendError != nil }, set: { if !$0 { sendError = nil } })
       ) {
-        Button("OK", role: .cancel) { sendError = nil }
+        Button("OK", role: .cancel) {}
       } message: {
         Text(sendError ?? "")
       }
-      .onAppear {
-        clearUnread()
-        ensureConnected()
-        // If the hub already has joined rooms, pick the first.
-        if let hub = activeHub, let r = hub.rooms.sorted().first {
-          activeRoom = r
-          roomInput = r
-        }
+      .onAppear { activate(hub) }
+      .onChange(of: room) { _, _ in activate(hub) }
+      .onDisappear {
+        if let hub { nomadNet.rrcManager?.setActive(hub: hub, room: nil) }
       }
-  }
-
-  // MARK: - Message list
-
-  private var messageList: some View {
-    ScrollView {
-      LazyVStack(alignment: .leading, spacing: 6) {
-        ForEach(messages) { msg in
-          ChannelMessageBubble(message: msg)
-        }
-      }
-      .padding()
-      .frame(maxWidth: RNSLayout.threadWidth)
-      .frame(maxWidth: .infinity)
-    }
-    // Not a row in the LazyVStack any more. As an overlay it is not scroll
-    // content, so `rnsBottomScrollAnchor` cannot align it. `RNSEmptyState` also
-    // handles the macOS/iOS split, which this file's hand-rolled VStack—a
-    // pre-existing duplicate of it—did not.
-    .overlay {
-      if messages.isEmpty {
-        RNSEmptyState(
-          title: "No Messages Yet",
-          systemImage: "bubble.left.and.bubble.right",
-          description: activeHub?.status == .connecting
-            ? "Connecting to hub…"
-            : "Messages posted to this room will appear here."
-        )
-      }
-    }
-    // Replaces the ScrollViewReader. Note this screen was also the one still
-    // doing `withAnimation { proxy.scrollTo(…) }`, which MessageThreadView
-    // had already dropped—"avoids jank when keyboard and new messages
-    // arrive together".
-    .rnsBottomScrollAnchor()
-    .scrollDismissesKeyboard(.interactively)
-    .onChange(of: messages.count) { _, _ in
-      // Clear unread for messages that arrive while the room is open—otherwise
-      // the badge lingers even though the user is reading it
-      // (onAppear alone only covers messages present when opened).
-      clearUnread()
-    }
-  }
-
-  // MARK: - Join-room prompt
-
-  private var joinRoomPrompt: some View {
-    HStack(spacing: 8) {
-      Image(systemName: "number")
-        .foregroundStyle(.secondary)
-      TextField("Room name", text: $roomInput)
-        .autocorrectionDisabled()
-        .rnsNoAutocapitalization()
-        .textFieldStyle(.roundedBorder)
-        .font(.body.monospaced())
-        // Single-line field: Return joins (matches the native submit
-        // convention on both platforms). joinRoom() already no-ops on empty.
-        .onSubmit { joinRoom() }
-        #if os(iOS)
-      .submitLabel(.join)
-        #endif
-      Button("Join") { joinRoom() }
-        .buttonStyle(.borderedProminent)
-        .tint(.rnsAccentFill)
-        .disabled(roomInput.trimmingCharacters(in: .whitespaces).isEmpty)
-    }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 8)
-    // Material and corners come from the `rnsBottomBar` container in `body`,
-    // so this and the compose bar below can never drift apart again.
   }
 
   // MARK: - Compose bar
 
-  @ViewBuilder
-  private func composeBar(room: String) -> some View {
-    HStack(spacing: 8) {
-      Button {
-        showRoomPicker = true
-      } label: {
-        Label("#\(room)", systemImage: "number")
-          .font(.caption.monospaced())
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-      }
-      .buttonStyle(.plain)
-
-      TextField("Message", text: $composeDraft, axis: .vertical)
+  private func composeBar(hub: RRCHub?) -> some View {
+    let empty = composeDraft.trimmingCharacters(in: .whitespaces).isEmpty
+    return HStack(spacing: 8) {
+      TextField("Message #\(room)", text: $composeDraft, axis: .vertical)
         .textFieldStyle(.roundedBorder)
         .lineLimit(1...4)
-        .focused($composeFocused)
 
-      Button(action: { sendMessage(room: room) }) {
+      Button {
+        send(on: hub)
+      } label: {
         Image(systemName: "arrow.up.circle.fill")
           .font(.system(size: 28))
-          .foregroundStyle(
-            composeDraft.trimmingCharacters(in: .whitespaces).isEmpty
-              ? Color.secondary : Color.rnsAccent)
+          .foregroundStyle(empty ? Color.secondary : Color.rnsAccent)
       }
       // Ensure the 44x44pt minimum hit region around the 28pt glyph.
       .frame(minWidth: 44, minHeight: 44)
       .contentShape(Rectangle())
-      .disabled(composeDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+      .buttonStyle(.plain)
+      .disabled(empty)
       .keyboardShortcut(.return, modifiers: .command)
       .accessibilityLabel("Send message")
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
-    // Material and corners come from the `rnsBottomBar` container in `body`.
-    .confirmationDialog("Switch Room", isPresented: $showRoomPicker) {
-      if let hub = activeHub {
-        ForEach(hub.rooms.sorted(), id: \.self) { r in
-          Button("#\(r)") { activeRoom = r }
-        }
-      }
-      Button("Join Another Room…") {
-        activeRoom = nil
-        roomInput = ""
-      }
-      Button("Cancel", role: .cancel) {}
-    }
-  }
-
-  // MARK: - Toolbar connection badge
-
-  @ToolbarContentBuilder
-  private var connectionBadge: some ToolbarContent {
-    ToolbarItem(placement: .rnsTrailing) {
-      if let hub = activeHub {
-        HStack(spacing: 4) {
-          Circle()
-            .fill(statusColor(hub.status))
-            .frame(width: 7, height: 7)
-          Text(hub.statusText)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-        }
-      }
-    }
-  }
-
-  private func statusColor(_ status: RRCHub.Status) -> Color {
-    switch status {
-    case .connected: return .rnsSuccess
-    case .connecting: return .rnsWarning
-    case .disconnected: return .secondary
-    case .failed: return .rnsError
-    }
   }
 
   // MARK: - Actions
 
-  private var activeHub: RRCHub? {
-    // `RRCHub` / `RRCManager` are plain library types with no observation
-    // support—reading `hub.status` or `hub.rooms` below creates no
-    // dependency. `rrcRevision` is the observable stand-in the controller
-    // bumps from `onChangeCallback`; touching it here is what makes hub
-    // status and the room list refresh live.
-    _ = nomadNet.rrcRevision
-    guard let manager = nomadNet.rrcManager,
-      let hashData = Data(hexString: channelHash)
-    else { return nil }
-    return manager.findHub(hash: hashData, destName: destName)
+  /// Marks the room read and active, so messages arriving while it is open stay read.
+  private func activate(_ hub: RRCHub?) {
+    nomadNet.clearUnread(channelHash: channelHash)
+    guard let hub else { return }
+    if hub.status == .disconnected || hub.status == .failed { hub.connect() }
+    nomadNet.rrcManager?.setActive(hub: hub, room: room)
   }
 
-  private func ensureConnected() {
-    guard let hub = activeHub else { return }
-    if hub.status == .disconnected || hub.status == .failed {
-      hub.connect()
-    }
-  }
-
-  private func joinRoom() {
-    let room = roomInput.trimmingCharacters(in: .whitespaces)
-    guard !room.isEmpty, let hub = activeHub else { return }
-    do {
-      try hub.joinRoom(room)
-      activeRoom = room.lowercased()
-    } catch {
-      sendError = error.localizedDescription
-    }
-  }
-
-  private func sendMessage(room: String) {
+  private func send(on hub: RRCHub?) {
     let text = composeDraft.trimmingCharacters(in: .whitespaces)
-    guard !text.isEmpty, let hub = activeHub else { return }
+    guard !text.isEmpty, let hub else { return }
     do {
       try hub.sendMessage(room: room, text: text)
       composeDraft = ""
@@ -291,15 +149,114 @@ struct ChannelRoomView: View {
       sendError = error.localizedDescription
     }
   }
+}
 
-  private func clearUnread() {
-    let desc = FetchDescriptor<ChannelEntity>(
-      predicate: #Predicate { $0.channelHash == channelHash }
+// MARK: - RoomMessageList
+
+private struct RoomMessageList: View {
+  let channelHash: String
+  let connecting: Bool
+  @Environment(NomadNetController.self) private var nomadNet
+  @Query private var messages: [ChannelMessageEntity]
+
+  init(channelHash: String, room: String, connecting: Bool) {
+    self.channelHash = channelHash
+    self.connecting = connecting
+    let hash = channelHash
+    let r: String? = room
+    _messages = Query(
+      filter: #Predicate<ChannelMessageEntity> { $0.channelHash == hash && $0.room == r },
+      sort: [SortDescriptor(\ChannelMessageEntity.timestamp, order: .forward)]
     )
-    if let channel = (try? modelContext.fetch(desc))?.first {
-      channel.unreadCount = 0
-      try? modelContext.save()
+  }
+
+  var body: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 6) {
+        ForEach(messages) { msg in
+          if msg.senderHash.isEmpty {
+            SystemLine(message: msg)
+          } else {
+            ChannelMessageBubble(message: msg)
+          }
+        }
+      }
+      .padding()
+      .frame(maxWidth: RNSLayout.threadWidth)
+      .frame(maxWidth: .infinity)
     }
+    .overlay {
+      if messages.isEmpty {
+        RNSEmptyState(
+          title: "No Messages Yet",
+          systemImage: "bubble.left.and.bubble.right",
+          description: connecting
+            ? "Connecting to hub…" : "Messages posted to this room will appear here.")
+      }
+    }
+    .rnsBottomScrollAnchor()
+    .scrollDismissesKeyboard(.interactively)
+    // Messages arriving while the room is open must not leave the hub's badge lit.
+    .onChange(of: messages.count) { _, _ in nomadNet.clearUnread(channelHash: channelHash) }
+  }
+}
+
+// MARK: - RoomMembersList
+
+private struct RoomMembersList: View {
+  let hub: RRCHub?
+  let room: String
+  let members: [Data]
+  @Environment(NomadNetController.self) private var nomadNet
+
+  var body: some View {
+    let own = nomadNet.rrcManager?.identity?.hash
+    let rows =
+      members
+      .map { (peer: $0, name: hub?.displayNameFor($0) ?? $0.hexString) }
+      .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    List {
+      Section {
+        ForEach(rows, id: \.peer) { row in
+          HStack {
+            Text(row.name)
+            if let own, row.peer == own || own.starts(with: row.peer) {
+              Text("You").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(row.peer.hexString.prefix(12))
+              .font(.caption.monospaced())
+              .foregroundStyle(.tertiary)
+              .textSelection(.enabled)
+          }
+        }
+      } header: {
+        Text(members.count == 1 ? "1 member in #\(room)" : "\(members.count) members in #\(room)")
+      } footer: {
+        if members.isEmpty {
+          Text("The hub hasn't reported who is here yet.")
+        }
+      }
+    }
+    .rnsContentListStyle()
+  }
+}
+
+// MARK: - SystemLine
+
+/// A hub event such as "alice joined", shown centered between messages.
+private struct SystemLine: View {
+  let message: ChannelMessageEntity
+
+  var body: some View {
+    HStack(spacing: 4) {
+      Text(message.content)
+      Text(message.timestamp, style: .time)
+    }
+    .font(.caption)
+    .foregroundStyle(.secondary)
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, 2)
   }
 }
 
@@ -314,11 +271,6 @@ private struct ChannelMessageBubble: View {
         Text(message.displaySender)
           .font(.caption.weight(.semibold))
           .foregroundStyle(Color.rnsAccent)
-        if let room = message.room, !room.isEmpty {
-          Text("#\(room)")
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
-        }
         Spacer()
         Text(message.timestamp, style: .time)
           .font(.caption2)

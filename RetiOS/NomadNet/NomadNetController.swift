@@ -87,6 +87,11 @@ final class NomadNetController {
   /// read this counter.
   private(set) var rrcRevision: Int = 0
 
+  /// Hubs heard on `rrc.hub` announces, newest first.
+  // shortcut: in memory only, so the list starts empty each launch; persist it if announces
+  // turn out too sparse to refill it.
+  private(set) var discoveredHubs: [DiscoveredHub] = []
+
   // MARK: Private
 
   @ObservationIgnored private var browser: ReticulumNomadNetBrowser?
@@ -101,6 +106,7 @@ final class NomadNetController {
   // keeps adapter alive (RRCManager holds weak ref)
   @ObservationIgnored private var appAdapter: NomadNetAppAdapter?
   @ObservationIgnored private var nodeAnnounceHandler: NomadNetNodeAnnounceHandler?
+  @ObservationIgnored private var hubAnnounceHandler: RRCHubAnnounceHandler?
 
   // MARK: - Setup
 
@@ -128,9 +134,10 @@ final class NomadNetController {
         self?.handleRRCMessage(hub: hub, msg: msg)
       }
     }
-    manager.onChangeCallback = { [weak self] _ in
+    manager.onChangeCallback = { [weak self] hub in
       Task { @MainActor [weak self] in
         self?.rrcRevision &+= 1
+        self?.syncHubName(hub)
       }
     }
     rrcManager = manager
@@ -141,6 +148,11 @@ final class NomadNetController {
     // still render in ChannelsView, but findHub() returns nil so the
     // room view can never reconnect or send.
     manager.load()
+    // Room discovery and member lists come from the hub's /list and /who replies.
+    for hub in manager.hubs {
+      hub.setAutoList(true, save: false)
+      hub.setAutoWho(true, save: false)
+    }
     // Restoring hub *state* is what makes joined channels usable again;
     // redialling their links is not, and an offline UI-test run must not.
     if !StackController.isOfflineUITestRun {
@@ -152,6 +164,12 @@ final class NomadNetController {
     let nodeHandler = NomadNetNodeAnnounceHandler(container: modelContext.container)
     transport.register(announceHandler: nodeHandler)
     nodeAnnounceHandler = nodeHandler
+
+    let hubHandler = RRCHubAnnounceHandler { [weak self] hash, name in
+      Task { @MainActor [weak self] in self?.noteDiscoveredHub(hash: hash, name: name) }
+    }
+    transport.register(announceHandler: hubHandler)
+    hubAnnounceHandler = hubHandler
 
     // Browser. Pass the identity so the browser can identify to nodes on the
     // link (parity with Python's Browser—lets nodes gate / personalise pages).
@@ -380,6 +398,8 @@ final class NomadNetController {
     // Joined channels should come back automatically after a relaunch or
     // when the app returns to the foreground (see reconnectHubs()).
     hub.setAutoReconnect(true)
+    hub.setAutoList(true)
+    hub.setAutoWho(true)
     hub.connect()
     // Upsert ChannelEntity so it appears in ChannelsView immediately.
     if let ctx = modelContext {
@@ -410,6 +430,31 @@ final class NomadNetController {
       if hub.status == .disconnected || hub.status == .failed {
         hub.connect()
       }
+    }
+  }
+
+  /// The live hub behind a `ChannelEntity`, if the manager has it.
+  func hub(channelHash: String, destName: String) -> RRCHub? {
+    guard let hash = Data(hexString: channelHash) else { return nil }
+    return rrcManager?.findHub(hash: hash, destName: destName)
+  }
+
+  /// Records a hub heard on an `rrc.hub` announce.
+  func noteDiscoveredHub(hash: Data, name: String?, at date: Date = Date()) {
+    let previous = discoveredHubs.first { $0.hash == hash }
+    discoveredHubs.removeAll { $0.hash == hash }
+    discoveredHubs.insert(
+      DiscoveredHub(hash: hash, name: name ?? previous?.name, lastHeard: date), at: 0)
+  }
+
+  /// Clears a channel's unread badge.
+  func clearUnread(channelHash: String) {
+    guard let ctx = modelContext else { return }
+    let desc = FetchDescriptor<ChannelEntity>(
+      predicate: #Predicate { $0.channelHash == channelHash })
+    if let channel = (try? ctx.fetch(desc))?.first, channel.unreadCount > 0 {
+      channel.unreadCount = 0
+      try? ctx.save()
     }
   }
 
@@ -452,9 +497,20 @@ final class NomadNetController {
     canGoForward = browser?.history.canGoForward ?? false
   }
 
+  /// Names a channel joined by hash after the hub's WELCOME, unless the user named it.
+  private func syncHubName(_ hub: RRCHub?) {
+    guard let hub, let name = hub.hubName, !name.isEmpty, let ctx = modelContext else { return }
+    let hex = hub.hubHash.hexString
+    let desc = FetchDescriptor<ChannelEntity>(predicate: #Predicate { $0.channelHash == hex })
+    guard let channel = (try? ctx.fetch(desc))?.first, channel.name.isEmpty else { return }
+    channel.name = name
+    try? ctx.save()
+  }
+
   /// Persist an inbound RRC message to SwiftData and bump the channel unread count.
   private func handleRRCMessage(hub: RRCHub, msg: RRCMessage) {
-    guard msg.kind == "msg" || msg.kind == "action",
+    // "system" carries the hub's join and leave lines, shown inline in the room.
+    guard msg.kind == "msg" || msg.kind == "action" || msg.kind == "system",
       let ctx = modelContext
     else { return }
 
@@ -487,12 +543,12 @@ final class NomadNetController {
         destName: hub.destName)
       ctx.insert(channel)
     }
-    channel.lastActivity = ts
     // Locally sent messages are echoed back by the hub—they must not inflate
     // the channel's unread badge (ownSrc == rrcManager.identity.hash).
     let ownHex = rrcManager?.identity?.hash.map { String(format: "%02x", $0) }.joined()
-    if ownHex != senderHex {
-      channel.unreadCount += 1
+    if msg.kind != "system" {
+      channel.lastActivity = ts
+      if ownHex != senderHex { channel.unreadCount += 1 }
     }
 
     // Insert message.
@@ -507,5 +563,31 @@ final class NomadNetController {
         timestamp: ts
       ))
     try? ctx.save()
+  }
+}
+
+// MARK: - Hub discovery
+
+/// A hub heard on an `rrc.hub` announce.
+struct DiscoveredHub: Identifiable, Equatable {
+  let hash: Data
+  /// The announce's app data as text; gorrcd announces none.
+  var name: String?
+  var lastHeard: Date
+  var id: Data { hash }
+}
+
+/// Feeds `rrc.hub` announces to `NomadNetController.noteDiscoveredHub`.
+final class RRCHubAnnounceHandler: AnnounceHandler {
+  var aspectFilter: String? { RRC.defaultDestName }
+  private let onHub: @Sendable (Data, String?) -> Void
+
+  init(onHub: @escaping @Sendable (Data, String?) -> Void) { self.onHub = onHub }
+
+  func receivedAnnounce(
+    destinationHash: Data, identity: Identity, appData: Data?,
+    announcePacketHash: Data, isPathResponse: Bool
+  ) {
+    onHub(destinationHash, NomadNetNodeAnnounceHandler.parseName(from: appData))
   }
 }
