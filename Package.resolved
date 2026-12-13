@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SullivanPrell/LXMFSwift.git",
       "state" : {
-        "revision" : "5aaf29f5fbecfcb15febf086aaa870e7849c563b",
-        "version" : "1.20.1"
+        "revision" : "ad320b08030f882e4812182964e1a87193a4091f",
+        "version" : "1.20.2"
       }
     },
     {
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SullivanPrell/LXSTSwift.git",
       "state" : {
-        "revision" : "f8d91023145c08c910358cc4e2351bcb489fd937",
-        "version" : "1.11.0"
+        "revision" : "d986a1abce26738e29e488fdb4f33de031b1819d",
+        "version" : "1.11.1"
       }
     },
     {
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SullivanPrell/NomadNetSwift.git",
       "state" : {
-        "revision" : "dde3c9bf0186829471cac4b808db3e3c2d22fe25",
-        "version" : "2.3.0"
+        "revision" : "8b37d18268866f9079416cc9d34a43d81b5a617f",
+        "version" : "2.3.1"
       }
     },
     {
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SullivanPrell/ReticulumSwift.git",
       "state" : {
-        "revision" : "776fdd677ed6b25191433ef6b3ca3bb495758ede",
-        "version" : "1.37.0"
+        "revision" : "6747b70112c32fccfe257dba137ed885ac231240",
+        "version" : "1.38.0"
       }
     },
     {
