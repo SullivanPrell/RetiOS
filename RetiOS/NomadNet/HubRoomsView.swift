@@ -136,7 +136,13 @@ struct HubRoomsView: View {
     }
     .onAppear {
       nomadNet.clearUnread(channelHash: channelHash)
-      guard let hub else { return }
+      guard let hub else {
+        // A channel row whose hub the RRC store lost: re-add it rather than wait forever.
+        if let hash = Data(hexString: channelHash) {
+          nomadNet.joinChannel(hubHash: hash, destName: destName)
+        }
+        return
+      }
       if hub.status == .disconnected || hub.status == .failed { hub.connect() }
       // A hub welcomed before auto-list was on has no room list yet.
       if hub.status == .connected && hub.availableRooms.isEmpty {

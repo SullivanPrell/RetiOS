@@ -132,6 +132,24 @@ final class RetiOSUITests: XCTestCase {
       "app terminated while presenting the RNode screen")
   }
 
+  /// The RRC tab and the Identity screen read `NomadNetController` and `CallsController` from
+  /// the environment; on iPhone, Identity is a sheet that must re-inject them.
+  func testRRCAndIdentityAreReachable() {
+    let app = launchApp()
+    XCTAssertTrue(waitForMainUI(app), "main UI never appeared")
+
+    XCTAssertTrue(tapFirstMatch(app, label: "RRC"), "no RRC tab.\n\(app.debugDescription)")
+    XCTAssertTrue(
+      app.descendants(matching: .any)["Discovered"].firstMatch.waitForExistence(timeout: 10),
+      "RRC tab has no Discovered section.\n\(app.debugDescription)")
+
+    XCTAssertTrue(tapFirstMatch(app, label: "Identity"), "no Identity button.")
+    XCTAssertTrue(
+      app.staticTexts["Announce every"].firstMatch.waitForExistence(timeout: 10),
+      "Identity screen never appeared.\n\(app.debugDescription)")
+    XCTAssertEqual(app.state, .runningForeground)
+  }
+
   #if os(macOS)
   /// macOS-only: the Preferences window is its own scene.
   ///

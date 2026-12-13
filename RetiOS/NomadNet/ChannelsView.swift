@@ -12,14 +12,58 @@ import NomadNet
 import SwiftData
 import SwiftUI
 
-// ChannelsContent is the inner content—no NavigationStack—so
-// it can be embedded in NomadNetContainerView without nesting stacks.
+// MARK: - ChannelsView
+
+/// The RRC tab: joined hubs, and hubs discovered from `rrc.hub` announces.
+///
+/// Laid out like Messages and Calls: a pinned title whose + opens the join sheet, over a
+/// section picker whose second segment lists what the mesh has announced.
+struct ChannelsView: View {
+  @Environment(NomadNetController.self) private var nomadNet
+  @State private var section: RRCSection = .hubs
+  @State private var showJoinSheet = false
+
+  var body: some View {
+    NavigationStack {
+      Group {
+        switch section {
+        case .hubs: ChannelsContent { showJoinSheet = true }
+        case .discovered: DiscoveredHubsContent { section = .hubs }
+        }
+      }
+      .rnsSectionPicker(
+        [("Hubs", RRCSection.hubs), ("Discovered", RRCSection.discovered)],
+        selection: $section
+      )
+      .rnsPinnedTitle("RRC") {
+        Button {
+          showJoinSheet = true
+        } label: {
+          Image(systemName: "plus")
+        }
+        .accessibilityLabel("Join Hub")
+      }
+      .sheet(isPresented: $showJoinSheet) {
+        JoinChannelSheet()
+          .environment(nomadNet)
+      }
+    }
+  }
+}
+
+private enum RRCSection: Hashable { case hubs, discovered }
+
+// MARK: - ChannelsContent
+
+/// Joined hubs.
+///
+/// Inner content—no NavigationStack—so `ChannelsView` owns the one stack.
 struct ChannelsContent: View {
   @Environment(NomadNetController.self) private var nomadNet
   @Query(sort: \ChannelEntity.lastActivity, order: .reverse)
   private var channels: [ChannelEntity]
-  @State private var showJoinSheet = false
   @State private var leaveTarget: ChannelEntity?
+  let onJoin: () -> Void
 
   var body: some View {
     // Row subtitles list each hub's joined rooms, which only this counter refreshes.
@@ -32,20 +76,6 @@ struct ChannelsContent: View {
       }
     }
     .rnsCanvasBackground()
-    .toolbar {
-      ToolbarItem(placement: .rnsTrailing) {
-        Button {
-          showJoinSheet = true
-        } label: {
-          Image(systemName: "plus")
-        }
-        .accessibilityLabel("Join Channel")
-      }
-    }
-    .sheet(isPresented: $showJoinSheet) {
-      JoinChannelSheet()
-        .environment(nomadNet)
-    }
     .confirmationDialog(
       "Leave \"\(leaveTarget?.displayName ?? "channel")\"?",
       isPresented: Binding(
@@ -108,7 +138,7 @@ struct ChannelsContent: View {
         .foregroundStyle(Color.rnsTextSecondary)
         .multilineTextAlignment(.center)
         .frame(maxWidth: 340)
-      Button("Join a Channel") { showJoinSheet = true }
+      Button("Join a Channel", action: onJoin)
         .buttonStyle(.bordered)
         .padding(.top, 4)
     }
@@ -120,20 +150,69 @@ struct ChannelsContent: View {
     } description: {
       Text("Tap + to join an RRC hub by hash, or browse a NomadNet node that hosts a channel.")
     } actions: {
-      Button("Join a Channel") { showJoinSheet = true }
+      Button("Join a Channel", action: onJoin)
         .buttonStyle(.bordered)
     }
     #endif
   }
 }
 
-// Standalone view (used by iPad sidebar detail pane).
-struct ChannelsView: View {
+// MARK: - DiscoveredHubsContent
+
+/// Hubs heard on `rrc.hub` announces, like the Peers lists of Messages, Calls and NomadNet.
+private struct DiscoveredHubsContent: View {
+  @Environment(NomadNetController.self) private var nomadNet
+  @State private var searchText = ""
+  let onJoined: () -> Void
+
+  private var filtered: [DiscoveredHub] {
+    guard let q = RNSSearch.query(searchText) else { return nomadNet.discoveredHubs }
+    return nomadNet.discoveredHubs.filter {
+      RNSSearch.matches(q, name: $0.name, hash: $0.hash.hexString)
+    }
+  }
+
   var body: some View {
-    NavigationStack {
-      ChannelsContent()
-        .navigationTitle("Channels")
-        .rnsInlineNavigationTitle()
+    // A hub's Joined state comes from `RRCManager`, which only this counter refreshes.
+    let _ = nomadNet.rrcRevision
+    if nomadNet.discoveredHubs.isEmpty {
+      RNSEmptyState(
+        title: "No Hubs Heard Yet",
+        systemImage: "dot.radiowaves.left.and.right",
+        description:
+          "RRC hubs appear here as their announces arrive across the mesh. Tap + to join one by hash."
+      )
+    } else {
+      List(filtered) { hub in
+        HStack(spacing: 12) {
+          PeerIdentityView(
+            name: hub.name, hash: hub.hash.hexString, lastSeen: hub.lastHeard)
+          Spacer()
+          if nomadNet.rrcManager?.findHub(hash: hub.hash) != nil {
+            Image(systemName: "checkmark.circle.fill")
+              .foregroundStyle(Color.rnsSuccess)
+              .accessibilityLabel("Joined")
+          } else {
+            Button("Join") {
+              nomadNet.joinChannel(hubHash: hub.hash, name: hub.name)
+              onJoined()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(.rnsAccent)
+            .accessibilityLabel("Join \(hub.name ?? "hub")")
+          }
+        }
+        .padding(.vertical, 2)
+      }
+      .rnsContentListStyle()
+      .rnsScreenBackground()
+      .overlay {
+        if filtered.isEmpty && !searchText.isEmpty {
+          ContentUnavailableView.search(text: searchText)
+        }
+      }
+      .rnsInlineSearch(text: $searchText)
     }
   }
 }

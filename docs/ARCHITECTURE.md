@@ -67,11 +67,12 @@ Network Extension that runs the Yggdrasil node.
 
 `RootView` picks one of two shells:
 
-- iPhone / compact width: a `TabView` with four tabs (Messages, Calls,
-  NomadNet, Settings). The tab bar stays under five because `UITabBarController`
+- iPhone / compact width: a `TabView` with five tabs (Messages, Calls,
+  NomadNet, RRC, Settings). The tab bar stops at five because `UITabBarController`
   folds a sixth tab into an automatic "More" controller that fights each tab's own
   `NavigationStack` for the navigation chrome. Interfaces and Tools are
-  reached from Settings instead.
+  reached from Settings instead, and Identity from the `IdentityButton` that
+  `rnsPinnedTitle` puts in every tab's header.
 - iPad / Mac: a `NavigationSplitView` whose sidebar lists every section.
   macOS drops Settings from the sidebar because it lives in the standard **⌘,**
   window there.
@@ -88,7 +89,8 @@ The NomadNet tab is a section switcher (`NomadNetContainerView`):
 | Browse | URL bar, history, and the Micron renderer; a star in the URL bar toggles `NomadNodeEntity.isFavorite` for the node being viewed |
 | Peers | Searchable list of announced NomadNet nodes |
 | Favorites | The starred subset of those nodes |
-| Channels | RRC chat rooms, via `RRCManager` |
+| RRC | RRC hubs, discovered hubs and chat rooms, via `RRCManager` |
+| Identity | Addresses, QR codes, announce state and the announce interval (`AnnounceSchedule`) |
 | Pages | The `.mu` page library and editor (iOS/iPadOS only) |
 
 ### Micron page authoring (iOS/iPadOS only)

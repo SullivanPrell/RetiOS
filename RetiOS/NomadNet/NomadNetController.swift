@@ -49,8 +49,6 @@ final class NomadNetController {
   var currentNodes: [MicronNode] { currentPage?.nodes ?? [] }
   /// The last file a `/file/` link saved.
   private(set) var downloadedFile: URL?
-  /// The NomadNet section a link asks to show, such as Channels after an RRC link.
-  var requestedSection: NomadSection?
   private(set) var currentURL: NomadNetURL? {
     // Set here, so the button is right while the page loads and when it fails to.
     didSet {
@@ -331,11 +329,11 @@ final class NomadNetController {
     rrcManager?.findHub(hash: link.hub, destName: link.destName) != nil
   }
 
-  /// Opens an RRC link's hub, and its room, then shows Channels (Browser.py:613-632,
+  /// Opens an RRC link's hub, and its room, then shows the RRC tab (Browser.py:613-632,
   /// Channels.py:1722-1734).
   ///
   /// A room joins now when the hub is connected, or on the hub's welcome otherwise.
-  // shortcut: shows the Channels list, not the room itself; push the room view when Channels
+  // shortcut: shows the hub list, not the room itself; push the room view when the RRC tab
   // gets a navigation path.
   func openRRC(_ link: MicronLinkAction.RRCLink) {
     let destName = link.destName ?? RRC.defaultDestName
@@ -347,7 +345,7 @@ final class NomadNetController {
     if let room = link.room, !hub.rooms.contains(room) {
       if hub.status == .connected { try? hub.joinRoom(room) } else { hub.addRoom(room) }
     }
-    requestedSection = .channels
+    NotificationManager.shared.navigateTo = .rrc
   }
 
   /// UserDefaults key for a node's persisted "identify on connect" toggle.
@@ -458,6 +456,24 @@ final class NomadNetController {
     }
   }
 
+  /// Deletes a room's hub events, which the room view shows only while it is open.
+  func discardRoomEvents(channelHash: String, room: String) {
+    guard let modelContext else { return }
+    Self.discardRoomEvents(in: modelContext, channelHash: channelHash, room: room)
+  }
+
+  static func discardRoomEvents(in ctx: ModelContext, channelHash: String, room: String) {
+    let r: String? = room
+    let desc = FetchDescriptor<ChannelMessageEntity>(
+      predicate: #Predicate {
+        $0.channelHash == channelHash && $0.room == r && $0.senderHash == ""
+      })
+    let events = (try? ctx.fetch(desc)) ?? []
+    guard !events.isEmpty else { return }
+    for event in events { ctx.delete(event) }
+    try? ctx.save()
+  }
+
   /// Disconnect and remove an RRC hub.
   func leaveChannel(channelHash: String) {
     guard let manager = rrcManager,
@@ -507,11 +523,20 @@ final class NomadNetController {
     try? ctx.save()
   }
 
+  /// Deterministic dedup ID: hub + room + timestamp + sender, plus the text for hub events,
+  /// which have no sender and can share a millisecond.
+  nonisolated static func messageID(hubHex: String, msg: RRCMessage, senderHex: String) -> String {
+    let id = "\(hubHex):\(msg.room ?? ""):\(msg.ts):\(senderHex)"
+    return msg.kind == "system" ? id + ":" + msg.text : id
+  }
+
   /// Persist an inbound RRC message to SwiftData and bump the channel unread count.
   private func handleRRCMessage(hub: RRCHub, msg: RRCMessage) {
     // "system" carries the hub's join and leave lines, shown inline in the room.
     guard msg.kind == "msg" || msg.kind == "action" || msg.kind == "system",
-      let ctx = modelContext
+      let ctx = modelContext,
+      // A message queued before the user left this hub must not bring its channel back.
+      rrcManager?.findHub(hash: hub.hubHash, destName: hub.destName) === hub
     else { return }
 
     let hubHex = hub.hubHash.map { String(format: "%02x", $0) }.joined()
@@ -520,8 +545,7 @@ final class NomadNetController {
       msg.ts > 0
       ? Date(timeIntervalSince1970: Double(msg.ts) / 1000.0)
       : Date()
-    // Deterministic message ID: hub + room + timestamp + sender.
-    let msgID = "\(hubHex):\(msg.room ?? ""):\(msg.ts):\(senderHex)"
+    let msgID = Self.messageID(hubHex: hubHex, msg: msg, senderHex: senderHex)
 
     // Dedup.
     let dedup = FetchDescriptor<ChannelMessageEntity>(

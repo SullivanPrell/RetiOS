@@ -11,8 +11,8 @@
 import SwiftData
 import SwiftUI
 
-// Phone tab combining NomadNet browser, node peer list, and RRC channels.
-// iPad sidebar uses NomadNetBrowserView and ChannelsView as separate detail panes.
+// The NomadNet tab: browser, node peer list, favorites and (iOS) the page library.
+// RRC channels have their own tab, `ChannelsView`.
 //
 // The segmented picker lives in the content area (not the toolbar) so that:
 //  • Section switches don't touch the navigation bar at all, preventing
@@ -39,8 +39,6 @@ struct NomadNetContainerView: View {
             nomadNet.navigate(to: hash)
             section = .browse
           }
-        case .channels:
-          ChannelsContent()
         #if os(iOS)
         case .pages:
           PagesContent()
@@ -48,11 +46,6 @@ struct NomadNetContainerView: View {
         }
       }
       .rnsSectionPicker(Self.sections, selection: $section)
-      .onChange(of: nomadNet.requestedSection) { _, requested in
-        guard let requested else { return }
-        section = requested
-        nomadNet.requestedSection = nil
-      }
       // Flush pinned title (no large-title dead space)—matches the
       // Messages tab. Replaces `.navigationTitle`.
       .rnsPinnedTitle("NomadNet")
@@ -80,7 +73,7 @@ struct NomadNetContainerView: View {
 /// matches nothing there and falls through to `.browse` rather than selecting a
 /// segment with no content behind it.
 enum NomadSection: String, Hashable, CaseIterable {
-  case browse, peers, favorites, channels
+  case browse, peers, favorites
   #if os(iOS)
   case pages
   #endif
@@ -94,7 +87,6 @@ enum NomadSection: String, Hashable, CaseIterable {
     case .browse: return "Browse"
     case .peers: return "Peers"
     case .favorites: return "Favorites"
-    case .channels: return "Channels"
     #if os(iOS)
     case .pages: return "Pages"
     #endif

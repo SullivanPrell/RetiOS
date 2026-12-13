@@ -51,14 +51,17 @@ the packages it builds on are experimental too.
 |---------|--------------|
 | Messages | LXMF conversations with opportunistic, direct, and propagated delivery. Searchable peer list, contacts, and add-to-contacts from inside a thread. |
 | Calls | LXST encrypted voice calls over Reticulum links, with a searchable peer list. |
-| NomadNet | Browse Micron pages, star nodes as favorites, join RRC chat rooms / channels, and (iPhone/iPad) author the Micron pages your own node serves. |
+| NomadNet | Browse Micron pages, star nodes as favorites, and (iPhone/iPad) author the Micron pages your own node serves. |
+| RRC | Join RRC chat hubs by hash or from the hubs the mesh announces, and chat in their rooms. |
+| Identity | Your identity, LXMF and LXST addresses with QR codes, when each last announced, Announce Now, and the announce interval (5 minutes to 6 months). |
 | Interfaces | Add, configure, and monitor interfaces: TCP, I2P, RNode, Yggdrasil, BLE mesh. |
 | Tools | Path table, announces, path ping, and a network visualizer. |
-| Settings | Identity, propagation-node sync, and live logs. |
+| Settings | Propagation-node sync, network settings, and live logs. |
 
-The layout adapts to the device. iPhone shows four tabs (Messages, Calls,
-NomadNet, Settings) and reaches Interfaces and Tools from Settings. iPad and Mac
-put every section in a sidebar. On the Mac, Settings lives in the standard
+The layout adapts to the device. iPhone shows five tabs (Messages, Calls,
+NomadNet, RRC, Settings), opens Identity from the person button at the top of
+each tab, and reaches Interfaces and Tools from Settings. iPad and Mac put every
+section in a sidebar. On the Mac, Settings lives in the standard
 **⌘,** window instead of the sidebar.
 
 RetiOS also has BLE mesh (phone-to-phone meshing with no RNode hardware), RNode

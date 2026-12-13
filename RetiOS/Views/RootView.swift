@@ -12,8 +12,9 @@ import SwiftUI
 
 // MARK: - RootView
 //
-// iPhone / compact width : TabView (4 tabs: Messages, Calls, NomadNet, Settings)
-// iPad / regular width   : NavigationSplitView with the same 4 sections in a sidebar
+// iPhone / compact width : TabView (5 tabs: Messages, Calls, NomadNet, RRC, Settings);
+//                          Identity opens from each tab's pinned title (IdentityButton)
+// iPad / regular width   : NavigationSplitView listing every section, Identity included
 //
 // Both layouts observe NotificationManager.navigateTo and switch to the correct
 // section when the user taps a notification banner or action button.
@@ -91,11 +92,11 @@ private struct TabRootView: View {
   @Binding var selection: AppTab
 
   var body: some View {
-    // `.tools` and `.interfaces` have no phone tabs. Show them as Settings,
-    // which carries NavigationLinks to both.
+    // `.tools`, `.interfaces` and `.identity` have no phone tabs. Show them as
+    // Settings, which carries NavigationLinks to all three.
     TabView(
       selection: Binding(
-        get: { [.tools, .interfaces].contains(selection) ? .settings : selection },
+        get: { [.tools, .interfaces, .identity].contains(selection) ? .settings : selection },
         set: { selection = $0 })
     ) {
       ConversationsView()
@@ -110,7 +111,12 @@ private struct TabRootView: View {
         .tag(AppTab.nomadNet)
         .tabItem { Label("NomadNet", systemImage: "globe.americas.fill") }
 
-      // NOTE: deliberately no more than 5 tabs here.
+      ChannelsView()
+        .tag(AppTab.rrc)
+        .tabItem { Label("RRC", systemImage: "bubble.left.and.bubble.right.fill") }
+
+      // NOTE: deliberately no more than 5 tabs here—this is all five. Identity,
+      // the obvious sixth, is the `IdentityButton` in each tab's pinned title.
       //
       // `UITabBarController`—which backs SwiftUI's `TabView` on
       // iPhone / compact width—only displays 5 tabs directly; a sixth
@@ -160,14 +166,13 @@ extension View {
 
 // MARK: - iPad / Mac sidebar
 //
-// Four sections mirror the four phone tabs exactly.
+// Every section, including the ones the phone reaches through Settings or the
+// pinned-title Identity button.
 
 private struct SidebarRootView: View {
   @Environment(StackController.self) private var stack
-  @Environment(CallsController.self) private var calls
   @Binding var selection: AppTab
   @State private var columns: NavigationSplitViewVisibility = .all
-  @State private var sidebarHeight: CGFloat = 0
 
   // On macOS, Settings lives in its own ⌘, Preferences window (see RetiOSApp),
   // so it's dropped from the sidebar. iPad keeps it (no Settings scene there).
@@ -190,13 +195,6 @@ private struct SidebarRootView: View {
       }
       .listStyle(.sidebar)
       .navigationTitle("RetiOS")
-      .background {
-        GeometryReader { geo in
-          Color.clear
-            .onAppear { sidebarHeight = geo.size.height }
-            .onChange(of: geo.size.height) { _, new in sidebarHeight = new }
-        }
-      }
       // iOS only—see `sidebarToolbar`.
       #if os(iOS)
       .toolbar { sidebarToolbar }
@@ -212,41 +210,17 @@ private struct SidebarRootView: View {
   /// One-line status footer pinned to the bottom of the sidebar.
   ///
   /// Laid out with `ViewThatFits` rather than truncation. The Mac sidebar is
-  /// far narrower (~200 pt) than any iPhone this was originally sized for,
-  /// and the naive version let the status text and the identity hash fight
-  /// for width until *both* wrapped—the footer read "Stack run-/ning" over
-  /// two rows with the hash broken across three.
-  ///
-  /// Truncating instead is no better: squeezing a 32-char hash into the
-  /// leftover space renders it as a lone "…", which carries no information at
-  /// all. So the hash is treated as genuinely optional—shown whole when it
-  /// fits, dropped when it doesn't, and always available via the tooltip.
+  /// far narrower (~200 pt) than any iPhone this was originally sized for, so
+  /// the hash is treated as optional—shown whole when it fits, dropped when it
+  /// doesn't, and always available via the tooltip. Announce controls live on
+  /// the Identity screen.
   private var stackStatusBar: some View {
-    ViewThatFits(in: .vertical) {
-      VStack(alignment: .leading, spacing: 12) {
-        announceSection
-        ViewThatFits(in: .horizontal) {
-          statusRow(includeHash: true)
-          statusRow(includeHash: false)
-        }
-      }
-      .padding(.horizontal, 12)
-      .padding(.vertical, 8)
-
-      ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
-          announceSection
-          ViewThatFits(in: .horizontal) {
-            statusRow(includeHash: true)
-            statusRow(includeHash: false)
-          }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-      }
-      .scrollIndicators(.hidden)
+    ViewThatFits(in: .horizontal) {
+      statusRow(includeHash: true)
+      statusRow(includeHash: false)
     }
-    .frame(maxHeight: max(sidebarHeight / 3, 50))
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
     .rnsBarMaterial()
     .help(stack.identity.map { "Identity \($0.hexHash)" } ?? "Reticulum stack")
   }
@@ -271,50 +245,6 @@ private struct SidebarRootView: View {
           .foregroundStyle(.tertiary)
           .lineLimit(1)
           .fixedSize()  // whole or not at all—never a lone "…"
-      }
-    }
-  }
-
-  private var announceSection: some View {
-    Section("Announce") {
-      // LXMF messaging
-      Toggle(
-        isOn: Binding(
-          get: { stack.lxmfAnnounceEnabled },
-          set: { stack.setLXMFAnnounce($0) }
-        )
-      ) {
-        Label("LXMF Messaging", systemImage: "bubble.left.and.bubble.right")
-      }
-      .disabled(!stack.isRunning)
-
-      if let hash = stack.lxmfDeliveryHash {
-        AddressActionRow(
-          label: "Messaging address",
-          fullHex: hash.map { String(format: "%02x", $0) }.joined(),
-          isRunning: stack.isRunning,
-          onAnnounce: { stack.announceLXMFNow() }
-        )
-      }
-
-      // LXST voice calls
-      Toggle(
-        isOn: Binding(
-          get: { calls.lxstAnnounceEnabled },
-          set: { calls.setLXSTAnnounce($0) }
-        )
-      ) {
-        Label("LXST Voice Calls", systemImage: "phone.arrow.up.right")
-      }
-      .disabled(!stack.isRunning)
-
-      if let hash = calls.lxstCallHash {
-        AddressActionRow(
-          label: "Call address",
-          fullHex: hash.map { String(format: "%02x", $0) }.joined(),
-          isRunning: stack.isRunning,
-          onAnnounce: { calls.announceLXSTNow() }
-        )
       }
     }
   }
@@ -344,6 +274,8 @@ private struct SidebarRootView: View {
     case .messages: ConversationsView()
     case .calls: CallsView()
     case .nomadNet: NomadNetContainerView()
+    case .rrc: ChannelsView()
+    case .identity: NavigationStack { IdentityView() }
     case .interfaces: NavigationStack { InterfacesView() }
     case .tools: NavigationStack { ToolsView() }
     case .settings: SettingsView()
@@ -359,6 +291,8 @@ extension AppTab {
     case .messages: return "Messages"
     case .calls: return "Calls"
     case .nomadNet: return "NomadNet"
+    case .rrc: return "RRC"
+    case .identity: return "Identity"
     case .interfaces: return "Interfaces"
     case .tools: return "Tools"
     case .settings: return "Settings"
@@ -370,6 +304,8 @@ extension AppTab {
     case .messages: return "message.fill"
     case .calls: return "phone.fill"
     case .nomadNet: return "globe.americas.fill"
+    case .rrc: return "bubble.left.and.bubble.right.fill"
+    case .identity: return "person.crop.circle"
     case .interfaces: return "antenna.radiowaves.left.and.right"
     case .tools: return "wrench.and.screwdriver.fill"
     case .settings: return "gear"

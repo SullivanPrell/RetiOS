@@ -13,15 +13,14 @@ import SwiftUI
 
 struct IdentityView: View {
   @Environment(StackController.self) private var stack
-  @State private var copied = false
+  @Environment(CallsController.self) private var calls
   @State private var draftName: String = ""
-  // QR of the identity hash, rendered asynchronously (see the `.task` below).
-  // Core Image generation is costly and the hash is stable, so it is built
-  // once per identity—never in `body`, and never on the main thread.
-  @State private var qrImage: Image?
   // RRC chat nickname—read live by RRCManager.getNickname() via the
   // NomadNetAppAdapter, so saving here takes effect on the next message.
   @AppStorage("rrcNickname") private var rrcNickname: String = ""
+  // Read by the controllers' announce timers on every tick, so a change applies at once.
+  @AppStorage(AnnounceSchedule.intervalKey) private var announceInterval =
+    AnnounceSchedule.defaultInterval
   @FocusState private var nameFocused: Bool
 
   private var nameIsDirty: Bool {
@@ -30,9 +29,10 @@ struct IdentityView: View {
 
   var body: some View {
     Form {
+      addressesSection
+      announceIntervalSection
       displayNameSection
       chatNicknameSection
-      thisNodeSection
     }
     // macOS's automatic `Form` style is `.columns`.
     .formStyle(.grouped)
@@ -40,18 +40,6 @@ struct IdentityView: View {
     .navigationTitle("Identity")
     .rnsInlineNavigationTitle()
     .onAppear { draftName = stack.nodeDisplayName }
-    // Rendered off the main thread and keyed on the hash, so it runs once per
-    // identity and never blocks the push animation. Doing this synchronously
-    // in `onAppear` blocked the main thread for ~170 ms every time this
-    // screen appeared—the "Identity is painfully slow" stall.
-    .task(id: stack.identity?.hexHash) {
-      guard let hex = stack.identity?.hexHash else {
-        qrImage = nil
-        return
-      }
-      qrImage = await rnsQRImageAsync(hex)
-    }
-    .rnsFeedback(trigger: copied) { _, new in new ? .success : nil }
   }
 
   // MARK: - Sections
@@ -104,69 +92,62 @@ struct IdentityView: View {
     }
   }
 
-  private var thisNodeSection: some View {
+  private var addressesSection: some View {
     Section {
       LabeledContent("Stack") {
         Text(stack.isRunning ? "Running" : "Idle")
       }
-
-      if let hexHash = stack.identity?.hexHash {
-        hashRow(hexHash)
-        if let qr = qrImage {
-          qrRow(qr)
-        }
-      } else {
-        Text("—").foregroundStyle(.secondary)
+      if let hex = stack.identity?.hexHash {
+        AddressActionRow(label: "Identity", fullHex: hex, isRunning: stack.isRunning)
+      }
+      if let hash = stack.lxmfDeliveryHash {
+        Toggle(
+          "Announce messaging address",
+          isOn: Binding(get: { stack.lxmfAnnounceEnabled }, set: { stack.setLXMFAnnounce($0) })
+        )
+        .disabled(!stack.isRunning)
+        AddressActionRow(
+          label: "LXMF messaging", fullHex: hash.hexString, isRunning: stack.isRunning,
+          lastAnnounced: stack.lastLXMFAnnounce, onAnnounce: { stack.announceLXMFNow() })
+      }
+      if let hash = calls.lxstCallHash {
+        Toggle(
+          "Announce call address",
+          isOn: Binding(get: { calls.lxstAnnounceEnabled }, set: { calls.setLXSTAnnounce($0) })
+        )
+        .disabled(!stack.isRunning)
+        AddressActionRow(
+          label: "LXST calls", fullHex: hash.hexString, isRunning: stack.isRunning,
+          lastAnnounced: calls.lastLXSTAnnounce, onAnnounce: { calls.announceLXSTNow() })
       }
     } header: {
-      Text("This node")
+      Text("Addresses")
     } footer: {
       Text(
-        "Your identity hash is your network address. Share it with others so they can message you or establish a link."
+        "Share an address or its QR code so others can reach you. RRC hubs and NomadNet nodes you identify to see your identity hash; it is never announced on its own."
       )
     }
   }
 
-  private func hashRow(_ hexHash: String) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text("Destination hash")
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      HStack {
-        Text(hexHash)
-          .font(.caption.monospaced())
-          .textSelection(.enabled)
-        Spacer()
-        Button(action: { copyHash(hexHash) }) {
-          Label(
-            copied ? "Copied" : "Copy",
-            systemImage: copied ? "checkmark" : "doc.on.doc"
-          )
-          .font(.caption)
+  private var announceIntervalSection: some View {
+    Section {
+      Picker(
+        "Announce every",
+        selection: Binding(
+          get: { AnnounceSchedule.clamp(announceInterval) },
+          set: { announceInterval = AnnounceSchedule.clamp($0) })
+      ) {
+        ForEach(AnnounceSchedule.presets, id: \.seconds) { preset in
+          Text(preset.label).tag(preset.seconds)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .tint(copied ? Color.rnsSuccess : Color.rnsAccent)
       }
+    } header: {
+      Text("Announce interval")
+    } footer: {
+      Text(
+        "Announced addresses go out at launch and again after this interval. Five minutes is the shortest, to keep the network quiet."
+      )
     }
-    .padding(.vertical, 4)
-  }
-
-  private func qrRow(_ qr: Image) -> some View {
-    HStack {
-      Spacer()
-      qr
-        .interpolation(.none)
-        .resizable()
-        .scaledToFit()
-        .frame(width: 180, height: 180)
-        .padding(8)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityHidden(true)
-      Spacer()
-    }
-    .listRowBackground(Color.clear)
   }
 
   // MARK: - Actions
@@ -175,13 +156,39 @@ struct IdentityView: View {
     stack.setNodeDisplayName(draftName)
     nameFocused = false
   }
+}
 
-  private func copyHash(_ hex: String) {
-    rnsCopyToPasteboard(hex)
-    withAnimation { copied = true }
-    Task {
-      try? await Task.sleep(for: .seconds(2))
-      withAnimation { copied = false }
+#if os(iOS)
+/// Opens Identity in a sheet from an iPhone tab's pinned title.
+///
+/// Regular width reaches Identity from the sidebar, so the button hides there.
+struct IdentityButton: View {
+  @Environment(StackController.self) private var stack
+  @Environment(CallsController.self) private var calls
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @State private var isPresented = false
+
+  var body: some View {
+    if sizeClass == .compact {
+      Button {
+        isPresented = true
+      } label: {
+        Image(systemName: "person.crop.circle")
+      }
+      .accessibilityLabel("Identity")
+      .sheet(isPresented: $isPresented) {
+        NavigationStack {
+          IdentityView()
+            .toolbar {
+              ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { isPresented = false }
+              }
+            }
+        }
+        .environment(stack)
+        .environment(calls)
+      }
     }
   }
 }
+#endif
