@@ -24,6 +24,7 @@ import Foundation
 //  from the VPN profile's providerConfiguration and hands it to the engine.
 //
 import NetworkExtension
+import ReticulumSwift
 import Yggdrasil
 
 class PacketTunnelProvider: NEPacketTunnelProvider {
@@ -31,12 +32,18 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   /// The embedded yggdrasil-go node (gomobile-bound).
   private var yggdrasil = MobileYggdrasil()
 
+  /// The shared instance the app attaches to over the App Group socket (RI-09), and how its
+  /// start went.
+  private var instance: InstanceConnection?
+  private var instanceStatus = "not started"
+
   // MARK: - Tunnel lifecycle
 
   override func startTunnel(
     options: [String: NSObject]?,
     completionHandler: @escaping (Error?) -> Void
   ) {
+    startSharedInstance()
     guard let proto = protocolConfiguration as? NETunnelProviderProtocol,
       let providerConfiguration = proto.providerConfiguration,
       let configJSON = providerConfiguration["json"] as? Data
@@ -103,6 +110,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   ) {
     NSLog("YggdrasilTunnel: stopping (reason \(reason.rawValue))")
     try? yggdrasil.stop()
+    instance?.stop()
+    instance = nil
     super.stopTunnel(with: reason, completionHandler: completionHandler)
   }
 
@@ -122,12 +131,39 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
       completionHandler?(yggdrasil.getPublicKeyString().data(using: .utf8))
     case "peers":
       completionHandler?(yggdrasil.getPeersJSON().data(using: .utf8))
+    case "instance":
+      completionHandler?(instanceStatus.data(using: .utf8))
     case "retry":
       yggdrasil.retryPeersNow()
       completionHandler?("ok".data(using: .utf8))
     default:
       completionHandler?(nil)
     }
+  }
+}
+
+extension PacketTunnelProvider {
+  /// Starts the shared instance before the engine, so a bad Yggdrasil config can't stop it.
+  ///
+  /// It has no interfaces yet; RI-09 step 3 writes them into its config.
+  fileprivate func startSharedInstance() {
+    guard instance == nil else { return }
+    guard let container = SharedInstance.container else {
+      instanceStatus = "no App Group container"
+      NSLog("YggdrasilTunnel: shared instance: \(instanceStatus)")
+      return
+    }
+    let paths = SharedInstance.paths(in: container)
+    do {
+      let connection = try InstanceConnection.attach(
+        configDirectory: paths.configDirectory, synthesizeInterfaces: false,
+        localSocketPath: paths.socketPath)
+      instance = connection
+      instanceStatus = "\(connection.role)"
+    } catch {
+      instanceStatus = "attach failed: \(error)"
+    }
+    NSLog("YggdrasilTunnel: shared instance \(instanceStatus) at \(paths.socketPath)")
   }
 }
 

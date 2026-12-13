@@ -775,6 +775,11 @@ struct YggdrasilNodeSheet: View {
           Text("\(vpn.peers.filter { $0.up }.count) up / \(vpn.peers.count)")
         }
       }
+      if let probe = vpn.instanceProbe {
+        LabeledContent("Shared instance") {
+          Text(probe).font(.caption.monospaced()).textSelection(.enabled)
+        }
+      }
       if vpn.status == .connected {
         Button("Retry peers now") { vpn.retryPeers() }
           .font(.caption)

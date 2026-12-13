@@ -70,6 +70,8 @@ final class YggdrasilVPNManager {
   private(set) var publicKey: String?
   private(set) var peers: [YggdrasilPeerInfo] = []
   private(set) var lastError: String?
+  /// The extension's shared-instance state and whether the app reached it (RI-09, debug only).
+  private(set) var instanceProbe: String?
   /// True once the VPN profile has been located (or created).
   private(set) var isConfigured: Bool = false
   /// True once a `NETunnelProviderManager.loadAllFromPreferences()` has
@@ -235,6 +237,16 @@ final class YggdrasilVPNManager {
     {
       peers = arr.compactMap(YggdrasilPeerInfo.init(json:))
     }
+    #if DEBUG
+    let extensionSide = await sendMessage("instance", on: session).flatMap {
+      String(data: $0, encoding: .utf8)
+    }
+    let appSide = await Task.detached { () -> String in
+      guard let container = SharedInstance.container else { return "no App Group container" }
+      return SharedInstance.probe(socketPath: SharedInstance.paths(in: container).socketPath)
+    }.value
+    instanceProbe = "extension: \(extensionSide ?? "no reply"); app: \(appSide)"
+    #endif
   }
 
   /// Ask the extension to dial its peers immediately.
@@ -283,5 +295,6 @@ final class YggdrasilVPNManager {
     nodeAddress = nil
     nodeSubnet = nil
     peers = []
+    instanceProbe = nil
   }
 }

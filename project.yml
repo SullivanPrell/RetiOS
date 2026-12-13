@@ -22,7 +22,9 @@ options:
 packages:
   ReticulumSwift:
     url: https://github.com/SullivanPrell/ReticulumSwift.git
-    from: 1.38.0
+    # shortcut: pinned to the merge of ReticulumSwift#173 (Unix-socket shared instance) for
+    # RI-09; move to `from: 1.39.0` once that release is cut, before this branch merges.
+    revision: 291b05172cd760db6ca3ad7b35ade1771d0b9937
   LXMFSwift:
     url: https://github.com/SullivanPrell/LXMFSwift.git
     from: 1.20.2
@@ -228,6 +230,8 @@ targets:
         excludes:
           - "Info.plist"
           - "YggdrasilTunnel.entitlements"
+      # Code both processes compile, such as the shared instance's paths (RI-09).
+      - path: RetiOS/Shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.sprell.retios.YggdrasilTunnel
@@ -255,6 +259,9 @@ targets:
       - framework: Frameworks/Yggdrasil.xcframework
         embed: true
         codeSignOnCopy: true
+      # The shared instance the app attaches to over the App Group socket (RI-09).
+      - package: ReticulumSwift
+        product: ReticulumSwift
 
   RetiOSTests:
     type: bundle.unit-test
