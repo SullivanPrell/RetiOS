@@ -370,21 +370,7 @@ extension View {
   @ViewBuilder
   func rnsPinnedTitle(_ title: String) -> some View {
     #if os(iOS)
-    VStack(spacing: 0) {
-      HStack(alignment: .firstTextBaseline) {
-        Text(title)
-          .font(.largeTitle.bold())
-        Spacer(minLength: 8)
-      }
-      .padding(.horizontal)
-      .padding(.top, 8)
-      .padding(.bottom, 6)
-
-      self
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    .navigationTitle(title)
-    .toolbar(.hidden, for: .navigationBar)
+    rnsPinnedTitle(title) { EmptyView() }
     #else
     self.navigationTitle(title)
     #endif
@@ -404,6 +390,10 @@ extension View {
         // Size the action like a prominent nav action (≈22 pt) rather
         // than default body text, and tint it with the brand accent.
         trailing()
+          .font(.title2)
+          .tint(Color.rnsAccent)
+        // The tab bar is full, so every tab root carries the way to Identity.
+        IdentityButton()
           .font(.title2)
           .tint(Color.rnsAccent)
       }
@@ -1326,59 +1316,106 @@ func rnsQRImageAsync(_ string: String, scale: CGFloat = 6) async -> Image? {
 
 // MARK: - Address action row
 
-/// A settings row showing a truncated hash with Copy and Announce Now buttons.
+/// A row showing one of this node's addresses: Copy, a QR code on demand and, for announced
+/// addresses, when it last went out and an Announce Now button.
 public struct AddressActionRow: View {
   let label: String
   let fullHex: String
   let isRunning: Bool
-  let onAnnounce: () -> Void
+  /// Nil for an address that is never announced on its own (the bare identity).
+  var lastAnnounced: Date? = nil
+  var onAnnounce: (() -> Void)? = nil
 
   @State private var showCopied = false
+  @State private var showQR = false
+  @State private var qr: Image?
 
-  /// Lays out the label, the truncated hash, and the two buttons.
+  /// Lays out the label, the truncated hash, the buttons, and the optional status and QR code.
   public var body: some View {
-    HStack(spacing: 10) {
-      VStack(alignment: .leading, spacing: 3) {
-        Text(label)
-          .font(.caption)
-          .foregroundStyle(.secondary)
-        Text(fullHex.truncatedHash)
-          .font(.caption.monospaced())
-          .textSelection(.enabled)
-      }
-
-      Spacer(minLength: 8)
-
-      // Copy button—briefly shows a checkmark on success.
-      Button {
-        rnsCopyToPasteboard(fullHex)
-        showCopied = true
-        Task {
-          try? await Task.sleep(nanoseconds: 1_500_000_000)
-          showCopied = false
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 3) {
+          Text(label)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Text(fullHex.truncatedHash)
+            .font(.caption.monospaced())
+            .textSelection(.enabled)
         }
-      } label: {
-        Image(systemName: showCopied ? "checkmark" : "doc.on.doc")
-          .frame(minWidth: 16)
-          .animation(.easeInOut(duration: 0.15), value: showCopied)
-      }
-      .buttonStyle(.bordered)
-      .controlSize(.small)
-      .tint(showCopied ? Color.rnsSuccess : Color.secondary)
-      .accessibilityLabel(showCopied ? "Copied" : "Copy address")
 
-      // Ad-hoc announce button—sends an announce immediately.
-      Button(action: onAnnounce) {
-        Image(systemName: "antenna.radiowaves.left.and.right")
+        Spacer(minLength: 8)
+
+        // Copy button—briefly shows a checkmark on success.
+        Button {
+          rnsCopyToPasteboard(fullHex)
+          showCopied = true
+          Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            showCopied = false
+          }
+        } label: {
+          Image(systemName: showCopied ? "checkmark" : "doc.on.doc")
+            .frame(minWidth: 16)
+            .animation(.easeInOut(duration: 0.15), value: showCopied)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .tint(showCopied ? Color.rnsSuccess : Color.secondary)
+        .accessibilityLabel(showCopied ? "Copied" : "Copy \(label)")
+
+        Button {
+          withAnimation { showQR.toggle() }
+        } label: {
+          Image(systemName: "qrcode")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .tint(showQR ? Color.rnsAccent : Color.secondary)
+        .accessibilityLabel(showQR ? "Hide QR code" : "Show QR code")
+
+        if let onAnnounce {
+          Button(action: onAnnounce) {
+            Image(systemName: "antenna.radiowaves.left.and.right")
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+          .tint(Color.rnsAccent)
+          .disabled(!isRunning)
+          .accessibilityLabel("Announce \(label) now")
+        }
       }
-      .buttonStyle(.bordered)
-      .controlSize(.small)
-      .tint(Color.rnsAccent)
-      .disabled(!isRunning)
-      .accessibilityLabel("Announce now")
+
+      if onAnnounce != nil {
+        Group {
+          if let lastAnnounced {
+            Text("Announced \(lastAnnounced, style: .relative) ago")
+          } else {
+            Text("Not announced yet")
+          }
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+      }
+
+      if showQR, let qr {
+        qr
+          .interpolation(.none)
+          .resizable()
+          .scaledToFit()
+          .frame(width: 180, height: 180)
+          .padding(8)
+          .background(Color.white)
+          .clipShape(RoundedRectangle(cornerRadius: 8))
+          .frame(maxWidth: .infinity)
+          .accessibilityLabel("QR code for \(label)")
+      }
     }
     .padding(.vertical, 2)
     .rnsFeedback(trigger: showCopied) { _, new in new ? .success : nil }
+    // Rendered off the main thread, only once asked for.
+    .task(id: showQR) {
+      if showQR, qr == nil { qr = await rnsQRImageAsync(fullHex) }
+    }
   }
 }
 

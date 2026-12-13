@@ -5,6 +5,48 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+## [0.14.0] - RRC gets its own tab, and Identity shows every address
+
+### Added
+
+- **An RRC tab** on iPhone, and an RRC section in the iPad and Mac sidebar. Its + button joins a
+  hub by hash at any time. Before, the only way to join was the button shown when you had no hubs
+  at all. A **Discovered** list shows the hubs the mesh has announced, searchable by name or hash,
+  each with a Join button, like the Peers lists in Messages and Calls.
+- **An Identity screen** lists your identity hash and your LXMF and LXST addresses. Each has Copy
+  and a QR code. The announced addresses show when they last went out, an Announce Now button and
+  their announce switch. On iPhone it opens from the person button at the top of every tab. On
+  iPad and Mac it's in the sidebar.
+- **Periodic re-announce.** The app used to announce only at launch, when you switched announcing
+  on, or when you asked. Now it also re-announces each enabled address once the interval has
+  passed, as NomadNet does. The interval runs from 5 minutes to 6 months and defaults to 6 hours.
+- **An RRC room keeps its join and leave lines in a strip above the chat.** The strip is at most
+  three lines tall, shows the latest three, and scrolls on its own. The app discards those lines
+  when you leave the room. Chat history stays.
+- **A hub opens a room list** with unread, mention and member-count markers, then the rooms the
+  hub lists. A room switches rooms from its title menu and shows its members in an inspector.
+  The Join sheet lists hubs heard on `rrc.hub` announces. Hubs ask for room lists and member names
+  on their own. (#97)
+
+### Changed
+
+- RRC channels moved from the NomadNet tab to the RRC tab. An RRC link on a NomadNet page opens
+  the RRC tab.
+- The Announce controls moved from Settings and the sidebar footer to the Identity screen.
+- The app builds on ReticulumSwift 1.38.0, LXMFSwift 1.20.2, LXSTSwift 1.11.1, and NomadNetSwift
+  2.3.1.
+
+### Fixed
+
+- **Join and leave lines that arrived in the same millisecond showed as one line.** All but the
+  first were dropped as duplicates.
+- **A hub you left could come back.** A message already on its way when you left re-created the
+  hub's row in the channel list.
+- **A hub whose saved state was lost stayed on "Connecting…" forever**, and Join Room did nothing.
+  Opening it now adds the hub again.
+- Every room's messages showed in one list, a hub joined by hash kept its hash as its title, and
+  the compose bar put two `#` signs before the room name. (#97)
+
 ## [0.13.1] - NomadNet pages wrap correctly again
 
 ### Fixed

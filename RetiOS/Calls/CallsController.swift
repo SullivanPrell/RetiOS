@@ -99,6 +99,12 @@ final class CallsController {
   private(set) var lxstAnnounceEnabled: Bool = {
     UserDefaults.standard.object(forKey: "lxstAnnounceEnabled") as? Bool ?? false
   }()
+  /// When the LXST call address last went out, kept across launches.
+  private(set) var lastLXSTAnnounce: Date? =
+    UserDefaults.standard.object(forKey: "lastLXSTAnnounce") as? Date
+  {
+    didSet { UserDefaults.standard.set(lastLXSTAnnounce, forKey: "lastLXSTAnnounce") }
+  }
 
   /// Recent calls (most recent first, capped at 100), kept across launches.
   private(set) var callHistory: [CallRecord] = CallsController.loadHistory() {
@@ -160,7 +166,8 @@ final class CallsController {
     telephone = phone
     lxstCallHash = phone.destination?.hash
 
-    if lxstAnnounceEnabled { phone.announce() }
+    if lxstAnnounceEnabled { sendLXSTAnnounce() }
+    startAnnounceTimer()
 
     // Track LXST peers from mesh announces (now lxst.telephony, matching the
     // destination Telephone actually serves).
@@ -195,15 +202,36 @@ final class CallsController {
     lxstAnnounceEnabled = enabled
     UserDefaults.standard.set(enabled, forKey: Self.lxstAnnounceKey)
     if enabled {
-      telephone?.announce()
+      sendLXSTAnnounce()
       Reticulum.log("CallsController: announced lxst.telephony", level: .notice)
     }
   }
 
   /// Send an immediate LXST announce regardless of the persisted toggle state.
   func announceLXSTNow() {
-    telephone?.announce()
+    sendLXSTAnnounce()
     Reticulum.log("CallsController: ad-hoc LXST announce sent", level: .notice)
+  }
+
+  private func sendLXSTAnnounce() {
+    guard let telephone else { return }
+    telephone.announce()
+    lastLXSTAnnounce = Date()
+  }
+
+  /// Re-announces LXST whenever `AnnounceSchedule.interval` has passed.
+  private func startAnnounceTimer() {
+    Task { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(for: AnnounceSchedule.tick)
+        guard let self else { return }
+        if self.lxstAnnounceEnabled,
+          AnnounceSchedule.isDue(last: self.lastLXSTAnnounce, interval: AnnounceSchedule.interval)
+        {
+          self.sendLXSTAnnounce()
+        }
+      }
+    }
   }
 
   /// The `lxst.telephony` destination hash that `identity` announces and answers on.

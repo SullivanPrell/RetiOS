@@ -286,6 +286,12 @@ final class StackController {
   private(set) var lxmfAnnounceEnabled: Bool = {
     UserDefaults.standard.object(forKey: "lxmfAnnounceEnabled") as? Bool ?? true
   }()
+  /// When the LXMF delivery address last went out, kept across launches.
+  private(set) var lastLXMFAnnounce: Date? =
+    UserDefaults.standard.object(forKey: "lastLXMFAnnounce") as? Date
+  {
+    didSet { UserDefaults.standard.set(lastLXMFAnnounce, forKey: "lastLXMFAnnounce") }
+  }
 
   private(set) var reticulum: Reticulum?
   private(set) var transport: Transport?
@@ -533,7 +539,7 @@ final class StackController {
       {
         lxmfDeliveryHash = delivery.hash
         if lxmfAnnounceEnabled, !offline {
-          try? router.announce(destinationHash: delivery.hash)
+          sendLXMFAnnounce(via: router)
         }
       }
 
@@ -576,6 +582,7 @@ final class StackController {
       self.transport = stack.transport
       self.reticulum = stack
       self.isRunning = true
+      if !offline { startAnnounceTimer() }
 
       #if DEBUG
       // Interop-test hook: when launched by `make mobile-verify`
@@ -965,16 +972,37 @@ final class StackController {
   func setLXMFAnnounce(_ enabled: Bool) {
     lxmfAnnounceEnabled = enabled
     UserDefaults.standard.set(enabled, forKey: Self.lxmfAnnounceKey)
-    if enabled, let hash = lxmfDeliveryHash {
-      try? lxmfRouter?.announce(destinationHash: hash)
-    }
+    if enabled { sendLXMFAnnounce() }
   }
 
   /// Send an immediate LXMF announce regardless of the persisted toggle state.
   func announceLXMFNow() {
-    guard let hash = lxmfDeliveryHash else { return }
-    try? lxmfRouter?.announce(destinationHash: hash)
+    sendLXMFAnnounce()
     Reticulum.log("StackController: ad-hoc LXMF announce sent", level: .notice)
+  }
+
+  /// Sends the LXMF announce and records when. `router` is for bring-up, before `lxmfRouter`
+  /// is set.
+  private func sendLXMFAnnounce(via router: LXMRouter? = nil) {
+    guard let hash = lxmfDeliveryHash, let router = router ?? lxmfRouter,
+      (try? router.announce(destinationHash: hash)) != nil
+    else { return }
+    lastLXMFAnnounce = Date()
+  }
+
+  /// Re-announces LXMF whenever `AnnounceSchedule.interval` has passed, until teardown.
+  private func startAnnounceTimer() {
+    Task { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(for: AnnounceSchedule.tick)
+        guard let self, self.isRunning else { return }
+        if self.lxmfAnnounceEnabled,
+          AnnounceSchedule.isDue(last: self.lastLXMFAnnounce, interval: AnnounceSchedule.interval)
+        {
+          self.sendLXMFAnnounce()
+        }
+      }
+    }
   }
 
   /// Update the display name sent in LXMF announces and persist the choice.
@@ -991,9 +1019,7 @@ final class StackController {
         trimmed.isEmpty ? nil : trimmed,
         forDestinationHash: hash)
       // Re-announce immediately so the mesh reflects the change.
-      if lxmfAnnounceEnabled {
-        try? lxmfRouter?.announce(destinationHash: hash)
-      }
+      if lxmfAnnounceEnabled { sendLXMFAnnounce() }
     }
   }
 

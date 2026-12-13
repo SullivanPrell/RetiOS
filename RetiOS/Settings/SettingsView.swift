@@ -13,7 +13,6 @@ import SwiftUI
 
 struct SettingsView: View {
   @Environment(StackController.self) private var stack
-  @Environment(CallsController.self) private var calls
   // @Observable + @Environment, so this view depends only on the property it
   // reads (`logLevel`). Under the old @EnvironmentObject/ObservableObject
   // spelling, every appended log line invalidated this whole screen.
@@ -52,7 +51,6 @@ struct SettingsView: View {
     interfacesSection
     #endif
     networkSection
-    announceSection
     debugSection
     aboutSection
   }
@@ -116,7 +114,7 @@ struct SettingsView: View {
       }
 
       NavigationLink(destination: IdentityView()) {
-        Label("Identity & Name", systemImage: "key")
+        Label("Identity & Addresses", systemImage: "person.crop.circle")
       }
     }
   }
@@ -160,50 +158,6 @@ struct SettingsView: View {
       LabeledContent("Known paths") {
         Text(stack.isRunning ? "\(cachedPathCount)" : "—")
           .foregroundStyle(.secondary)
-      }
-    }
-  }
-
-  private var announceSection: some View {
-    Section("Announce") {
-      // LXMF messaging
-      Toggle(
-        isOn: Binding(
-          get: { stack.lxmfAnnounceEnabled },
-          set: { stack.setLXMFAnnounce($0) }
-        )
-      ) {
-        Label("LXMF Messaging", systemImage: "bubble.left.and.bubble.right")
-      }
-      .disabled(!stack.isRunning)
-
-      if let hash = stack.lxmfDeliveryHash {
-        AddressActionRow(
-          label: "Messaging address",
-          fullHex: hash.map { String(format: "%02x", $0) }.joined(),
-          isRunning: stack.isRunning,
-          onAnnounce: { stack.announceLXMFNow() }
-        )
-      }
-
-      // LXST voice calls
-      Toggle(
-        isOn: Binding(
-          get: { calls.lxstAnnounceEnabled },
-          set: { calls.setLXSTAnnounce($0) }
-        )
-      ) {
-        Label("LXST Voice Calls", systemImage: "phone.arrow.up.right")
-      }
-      .disabled(!stack.isRunning)
-
-      if let hash = calls.lxstCallHash {
-        AddressActionRow(
-          label: "Call address",
-          fullHex: hash.map { String(format: "%02x", $0) }.joined(),
-          isRunning: stack.isRunning,
-          onAnnounce: { calls.announceLXSTNow() }
-        )
       }
     }
   }

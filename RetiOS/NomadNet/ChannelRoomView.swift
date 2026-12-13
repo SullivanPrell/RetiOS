@@ -95,9 +95,13 @@ struct ChannelRoomView: View {
         Text(sendError ?? "")
       }
       .onAppear { activate(hub) }
-      .onChange(of: room) { _, _ in activate(hub) }
+      .onChange(of: room) { old, _ in
+        nomadNet.discardRoomEvents(channelHash: channelHash, room: old)
+        activate(hub)
+      }
       .onDisappear {
         if let hub { nomadNet.rrcManager?.setActive(hub: hub, room: nil) }
+        nomadNet.discardRoomEvents(channelHash: channelHash, room: room)
       }
   }
 
@@ -171,14 +175,25 @@ private struct RoomMessageList: View {
   }
 
   var body: some View {
+    // Hub events (joins, parts) sit in their own strip above the chat.
+    let events = messages.filter { $0.senderHash.isEmpty }
+    let chat = messages.filter { !$0.senderHash.isEmpty }
+    VStack(spacing: 0) {
+      if !events.isEmpty {
+        RoomEventFeed(events: events)
+        Divider()
+      }
+      chatList(chat)
+    }
+    // Messages arriving while the room is open must not leave the hub's badge lit.
+    .onChange(of: messages.count) { _, _ in nomadNet.clearUnread(channelHash: channelHash) }
+  }
+
+  private func chatList(_ chat: [ChannelMessageEntity]) -> some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 6) {
-        ForEach(messages) { msg in
-          if msg.senderHash.isEmpty {
-            SystemLine(message: msg)
-          } else {
-            ChannelMessageBubble(message: msg)
-          }
+        ForEach(chat) { msg in
+          ChannelMessageBubble(message: msg)
         }
       }
       .padding()
@@ -186,7 +201,7 @@ private struct RoomMessageList: View {
       .frame(maxWidth: .infinity)
     }
     .overlay {
-      if messages.isEmpty {
+      if chat.isEmpty {
         RNSEmptyState(
           title: "No Messages Yet",
           systemImage: "bubble.left.and.bubble.right",
@@ -196,8 +211,29 @@ private struct RoomMessageList: View {
     }
     .rnsBottomScrollAnchor()
     .scrollDismissesKeyboard(.interactively)
-    // Messages arriving while the room is open must not leave the hub's badge lit.
-    .onChange(of: messages.count) { _, _ in nomadNet.clearUnread(channelHash: channelHash) }
+  }
+}
+
+// MARK: - RoomEventFeed
+
+/// The room's hub events, pinned above the chat: three lines tall, showing the latest three,
+/// scrolling on its own for the rest. `ChannelRoomView` discards them when the room closes.
+private struct RoomEventFeed: View {
+  let events: [ChannelMessageEntity]
+  /// One `SystemLine`: a caption line plus its vertical padding.
+  @ScaledMetric(relativeTo: .caption) private var lineHeight: CGFloat = 20
+
+  var body: some View {
+    ScrollView {
+      LazyVStack(spacing: 0) {
+        ForEach(events) { SystemLine(message: $0) }
+      }
+      .padding(.horizontal)
+      .frame(maxWidth: RNSLayout.threadWidth)
+      .frame(maxWidth: .infinity)
+    }
+    .frame(height: lineHeight * CGFloat(min(events.count, 3)))
+    .rnsBottomScrollAnchor()
   }
 }
 
@@ -251,6 +287,7 @@ private struct SystemLine: View {
   var body: some View {
     HStack(spacing: 4) {
       Text(message.content)
+        .lineLimit(1)
       Text(message.timestamp, style: .time)
     }
     .font(.caption)

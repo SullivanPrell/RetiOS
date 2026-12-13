@@ -20,8 +20,10 @@ enum AppTab: String, Hashable, CaseIterable {
   case messages = "messages"
   case calls = "calls"
   case nomadNet = "nomadNet"
+  case rrc = "rrc"
   case interfaces = "interfaces"
   case tools = "tools"
+  case identity = "identity"
   case settings = "settings"
 
   /// Which screen the sidebar/tab bar starts on.

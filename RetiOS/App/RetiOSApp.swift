@@ -304,6 +304,8 @@ struct RetiOSApp: App {
       goButton("NomadNet", .nomadNet, "3")
       goButton("Interfaces", .interfaces, "4")
       goButton("Tools", .tools, "5")
+      goButton("RRC", .rrc, "6")
+      goButton("Identity", .identity, "7")
     }
   }
 
