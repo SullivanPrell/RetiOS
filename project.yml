@@ -228,6 +228,8 @@ targets:
         excludes:
           - "Info.plist"
           - "YggdrasilTunnel.entitlements"
+      # Code both processes compile, such as the App Group socket (RI-09).
+      - path: RetiOS/Shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.sprell.retios.YggdrasilTunnel

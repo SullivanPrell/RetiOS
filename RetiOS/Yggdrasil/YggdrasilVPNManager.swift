@@ -70,6 +70,8 @@ final class YggdrasilVPNManager {
   private(set) var publicKey: String?
   private(set) var peers: [YggdrasilPeerInfo] = []
   private(set) var lastError: String?
+  /// The extension's App Group socket state and the app's ping result (RI-09 spike, debug only).
+  private(set) var socketProbe: String?
   /// True once the VPN profile has been located (or created).
   private(set) var isConfigured: Bool = false
   /// True once a `NETunnelProviderManager.loadAllFromPreferences()` has
@@ -235,6 +237,16 @@ final class YggdrasilVPNManager {
     {
       peers = arr.compactMap(YggdrasilPeerInfo.init(json:))
     }
+    #if DEBUG
+    let server = await sendMessage("socket", on: session).flatMap {
+      String(data: $0, encoding: .utf8)
+    }
+    let ping = await Task.detached { () -> String in
+      guard let path = TunnelSocket.containerPath() else { return "no App Group container" }
+      do { return try TunnelSocket.ping(path: path, timeout: 1) } catch { return "\(error)" }
+    }.value
+    socketProbe = "extension: \(server ?? "no reply"); app: \(ping)"
+    #endif
   }
 
   /// Ask the extension to dial its peers immediately.
@@ -283,5 +295,6 @@ final class YggdrasilVPNManager {
     nodeAddress = nil
     nodeSubnet = nil
     peers = []
+    socketProbe = nil
   }
 }

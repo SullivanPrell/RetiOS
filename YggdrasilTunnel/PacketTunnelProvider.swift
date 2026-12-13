@@ -31,12 +31,17 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   /// The embedded yggdrasil-go node (gomobile-bound).
   private var yggdrasil = MobileYggdrasil()
 
+  /// The App Group socket the app pings (RI-09 spike), and how its bind went.
+  private var socketServer: TunnelSocket.EchoServer?
+  private var socketStatus = "not started"
+
   // MARK: - Tunnel lifecycle
 
   override func startTunnel(
     options: [String: NSObject]?,
     completionHandler: @escaping (Error?) -> Void
   ) {
+    startSharedSocket()
     guard let proto = protocolConfiguration as? NETunnelProviderProtocol,
       let providerConfiguration = proto.providerConfiguration,
       let configJSON = providerConfiguration["json"] as? Data
@@ -103,6 +108,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   ) {
     NSLog("YggdrasilTunnel: stopping (reason \(reason.rawValue))")
     try? yggdrasil.stop()
+    socketServer?.stop()
+    socketServer = nil
     super.stopTunnel(with: reason, completionHandler: completionHandler)
   }
 
@@ -122,12 +129,34 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
       completionHandler?(yggdrasil.getPublicKeyString().data(using: .utf8))
     case "peers":
       completionHandler?(yggdrasil.getPeersJSON().data(using: .utf8))
+    case "socket":
+      completionHandler?(socketStatus.data(using: .utf8))
     case "retry":
       yggdrasil.retryPeersNow()
       completionHandler?("ok".data(using: .utf8))
     default:
       completionHandler?(nil)
     }
+  }
+}
+
+extension PacketTunnelProvider {
+  /// Binds the App Group socket before the engine starts, so a bad Yggdrasil config can't hide
+  /// the result.
+  fileprivate func startSharedSocket() {
+    guard socketServer == nil else { return }
+    guard let path = TunnelSocket.containerPath() else {
+      socketStatus = "no App Group container"
+      NSLog("YggdrasilTunnel: shared socket: \(socketStatus)")
+      return
+    }
+    do {
+      socketServer = try TunnelSocket.EchoServer(path: path)
+      socketStatus = "listening"
+    } catch {
+      socketStatus = "bind failed: \(error)"
+    }
+    NSLog("YggdrasilTunnel: shared socket \(socketStatus) at \(path)")
   }
 }
 
