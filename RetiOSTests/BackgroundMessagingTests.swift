@@ -131,6 +131,30 @@ final class BackgroundMessagingTests: XCTestCase {
     XCTAssertTrue(BackgroundMessaging.takeStates(paths).isEmpty, "taken states stay")
   }
 
+  /// A resend with a fresh path cancels the stuck original and forgets the path the node holds,
+  /// since the app's own drop never reaches the node's path table.
+  func testDroppingAPathCancelsTheStuckMessageAndForgetsThePath() throws {
+    _ = try writeIdentity()
+    let peer = Identity()
+    let peerHash = Destination.hash(identity: peer, appName: "lxmf", aspects: ["delivery"])
+    let transport = Transport()
+    let node = BackgroundRouter(
+      transport: transport, paths: paths, recall: { $0 == peerHash ? peer : nil })
+    XCTAssertTrue(node.reload())
+    let hash = try XCTUnwrap(
+      node.handle(.send(destination: peerHash, title: "", content: "stuck")).messageHash)
+    XCTAssertNotNil(node.router?.getOutboundProgress(lxmHash: hash))
+    transport.restore(
+      path: Transport.PathEntry(
+        destinationHash: peerHash, nextHopInterfaceName: "gone", hops: 2, lastHeard: Date(),
+        identityHash: peer.hash),
+      forDestination: peerHash)
+
+    XCTAssertEqual(node.handle(.dropPath(destination: peerHash, cancelling: hash)), .init())
+    XCTAssertFalse(transport.hasPath(to: peerHash))
+    XCTAssertNil(node.router?.getOutboundProgress(lxmHash: hash), "the original still sends")
+  }
+
   func testRequestsBeforeTheIdentityAnswerNotRunning() {
     let node = BackgroundRouter(transport: Transport(), paths: paths)
     XCTAssertEqual(node.handle(.announce), .notRunning)
@@ -154,7 +178,8 @@ final class BackgroundMessagingTests: XCTestCase {
   func testRequestsSurviveTheProviderMessageEncoding() throws {
     let requests: [BackgroundMessaging.Request] = [
       .send(destination: Data([1, 2]), title: "a", content: "b"), .reload, .announce, .sync,
-      .cancelSync, .syncState,
+      .cancelSync, .syncState, .dropPath(destination: Data([3]), cancelling: nil),
+      .dropPath(destination: Data([3]), cancelling: Data([4])),
     ]
     for request in requests {
       let data = try JSONEncoder().encode(request)

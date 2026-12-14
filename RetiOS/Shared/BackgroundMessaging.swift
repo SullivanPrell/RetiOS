@@ -73,6 +73,9 @@ enum BackgroundMessaging {
     case sync
     case cancelSync
     case syncState
+    /// Cancel `cancelling` if it's still queued, forget the node's path to `destination`, and
+    /// ask for a new one.
+    case dropPath(destination: Data, cancelling: Data?)
   }
 
   struct Reply: Codable, Equatable {

@@ -1600,6 +1600,29 @@ final class StackController {
     try? context.save()
   }
 
+  /// Sends an undelivered message again after forgetting the peer's path and asking for a new
+  /// one, as LXMF does itself on a path that stopped working (`LXMRouter.py:3124-3135`).
+  ///
+  /// Cancels the original if it's still queued. The failed bubble is replaced only once the
+  /// new message is queued, so a resend that can't go out keeps the text.
+  func resendWithFreshPath(_ message: MessageEntity, context: ModelContext) async throws {
+    guard let peer = Data(hexString: message.recipientHash) else { return }
+    // A provisional `pending-…` hash names no queued message.
+    let cancelling = Data(hexString: message.messageHash)
+    if inBackgroundNode {
+      _ = await yggdrasilVPN.request(.dropPath(destination: peer, cancelling: cancelling))
+    } else {
+      if let cancelling { lxmfRouter?.cancelOutbound(messageID: cancelling) }
+      // shortcut: attached to a macOS rnsd this drops only the local path, as `Reticulum.dropPath`
+      // has no RPC route yet; route it through the instance once it does, as Python does.
+      transport?.dropPath(for: peer)
+      try? transport?.requestPath(for: peer)
+    }
+    try send(content: message.content, title: message.title, to: peer, context: context)
+    context.delete(message)
+    try? context.save()
+  }
+
   /// The background node sends; the bubble appears now and takes the message's hash when the
   /// node answers, so its state updates find it.
   private func sendThroughBackgroundNode(
@@ -1731,5 +1754,17 @@ enum IfacPassphraseStore {
     query[kSecValueData as String] = Data(passphrase.utf8)
     query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
     return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+  }
+}
+
+extension MessageEntity {
+  /// Whether "Resend with fresh path" applies: an outbound message no proof came back for.
+  ///
+  /// `.sent` is opportunistic and can't be proved, so it's done.
+  var canResendWithFreshPath: Bool {
+    guard isOutbound, let raw = UInt8(exactly: deliveryState),
+      let state = LXMessage.State(rawValue: raw)
+    else { return false }
+    return ![.delivered, .sent].contains(state)
   }
 }

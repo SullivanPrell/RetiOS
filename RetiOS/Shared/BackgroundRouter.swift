@@ -161,6 +161,10 @@ final class BackgroundRouter: @unchecked Sendable {
       return .init(
         syncState: "\(router.propagationTransferState)",
         syncProgress: router.propagationTransferProgress)
+    case .dropPath(let destination, let cancelling):
+      if let cancelling { router.cancelOutbound(messageID: cancelling) }
+      transport.dropPath(for: destination)
+      try? transport.requestPath(for: destination)
     case .reload:
       break
     }
