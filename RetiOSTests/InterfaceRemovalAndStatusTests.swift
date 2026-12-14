@@ -67,4 +67,59 @@ final class InterfaceRemovalAndStatusTests: XCTestCase {
     XCTAssertFalse(block.contains("hunter2"), block)
     XCTAssertNil(transport.rnstatusBlock(named: "absent"))
   }
+
+  // MARK: - Editing
+
+  func testEditingChangesTypeHostNameAndKeepsThePassphrase() throws {
+    let stack = StackController()
+    stack.defaults = defaults
+    stack.saveInterface(name: "edit old", host: "h", port: 4242, passphrase: "p")
+    defer {
+      IfacPassphraseStore.write(nil, for: "edit old")
+      IfacPassphraseStore.write(nil, for: "edit new")
+    }
+
+    try stack.updateInterface(
+      named: "edit old",
+      to: .init(
+        name: "edit new", host: "[2001:db8::1]", port: 4243, kind: .backbone, passphrase: "p"))
+
+    let saved = try XCTUnwrap(StackController.loadSavedInterfaces(from: defaults))
+    XCTAssertEqual(saved.map(\.name), ["edit new"])
+    XCTAssertEqual(saved.first?.kind, .backbone)
+    XCTAssertEqual(saved.first?.host, "2001:db8::1")
+    XCTAssertEqual(saved.first?.port, 4243)
+    XCTAssertEqual(saved.first?.passphrase, "p")
+    XCTAssertNil(IfacPassphraseStore.read("edit old"))
+  }
+
+  func testRenamingOntoAnotherInterfaceIsRefused() {
+    let stack = StackController()
+    stack.defaults = defaults
+    stack.saveInterface(name: "a", host: "h", port: 1)
+    stack.saveInterface(name: "b", host: "h", port: 2)
+
+    XCTAssertThrowsError(
+      try stack.updateInterface(named: "a", to: .init(name: "b", host: "x", port: 3)))
+    XCTAssertEqual(
+      StackController.loadSavedInterfaces(from: defaults)?.map(\.name).sorted(), ["a", "b"])
+  }
+
+  // MARK: - Detail rows
+
+  func testStatusBlockBecomesLabelledRowsInSections() {
+    let block = """
+       TCPInterface[gw/127.0.0.1:1]
+          Network   : testnet
+          Status    : Up
+          Rem.Tr.ID : <abcd>
+          Traffic   : ↑1 KB  2 bps
+                      ↓3 KB  4 bps
+      """
+    let sections = InterfaceStatusRows.sections(from: block)
+    XCTAssertEqual(sections.map(\.title), ["Status", "Traffic", "Remote Peer"])
+    XCTAssertEqual(sections[0].rows.map(\.label), ["Network", "Status"])
+    XCTAssertEqual(sections[1].rows.first?.value, "↑1 KB  2 bps\n↓3 KB  4 bps")
+    XCTAssertEqual(sections[2].rows.first?.label, "Remote transport ID")
+  }
 }

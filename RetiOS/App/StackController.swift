@@ -46,9 +46,9 @@ final class StackController {
   /// A user-added client interface whose config survives app restarts.
   struct SavedInterface: Codable, Identifiable {
     var id: String { name }
-    let name: String
-    let host: String
-    let port: UInt16
+    var name: String
+    var host: String
+    var port: UInt16
     var kind: SavedInterfaceKind = .tcp
 
     /// IFAC segment credentials, matching a config file's `network_name` and `passphrase`.
@@ -702,10 +702,34 @@ final class StackController {
       name: name, host: normalizedHost, port: port, kind: kind,
       networkName: networkName, passphrase: passphrase,
       gravity: gravity, destinationCost: destinationCost, prCost: prCost)
+    save(saved)
+    startSaved(saved)
+  }
+
+  /// Replace the saved interface `name` with `edited`, which may change its type, address,
+  /// name or credentials, and restart it when the stack runs.
+  ///
+  /// A name another interface holds is refused before anything changes.
+  func updateInterface(named name: String, to edited: SavedInterface) throws {
+    if edited.name != name,
+      savedInterfaces.contains(where: { $0.name == edited.name })
+        || transport?.interfaces.contains(where: { $0.name == edited.name }) == true
+    {
+      throw StackError.duplicateName(edited.name)
+    }
+    removeInterface(named: name)
+    var saved = edited
+    saved.host = Self.normalizeHost(edited.host)
+    save(saved)
+    startSaved(saved)
+  }
+
+  /// Builds, registers and starts a saved interface on the running stack, if there is one.
+  private func startSaved(_ saved: SavedInterface) {
+    guard let transport else { return }
     let iface = Self.makeInterface(for: saved)
     transport.register(interface: iface)
     interfacesRevision &+= 1
-    save(saved)
     // `start()` never throws for these kinds and waits for the initial dial.
     DispatchQueue.global(qos: .userInitiated).async { try? iface.start() }
   }
