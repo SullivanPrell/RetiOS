@@ -22,9 +22,7 @@ options:
 packages:
   ReticulumSwift:
     url: https://github.com/SullivanPrell/ReticulumSwift.git
-    # shortcut: pinned to the merge of ReticulumSwift#174 (control socket beside the shared one) for
-    # RI-09; move to `from: 1.39.0` once that release is cut, before this branch merges.
-    revision: 01e04a5f4e2a53305a1cb7144abd2aa4bd0cc355
+    from: 1.39.0
   LXMFSwift:
     url: https://github.com/SullivanPrell/LXMFSwift.git
     from: 1.20.2
