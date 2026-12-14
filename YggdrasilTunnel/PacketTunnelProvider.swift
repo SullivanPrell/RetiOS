@@ -48,7 +48,10 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     let providerConfiguration = (protocolConfiguration as? NETunnelProviderProtocol)?
       .providerConfiguration
     let plan = SharedInstance.TunnelPlan(providerConfiguration: providerConfiguration)
-    if plan.sharedInstance { startSharedInstance() }
+    if plan.sharedInstance {
+      startSharedInstance(
+        interfaces: SharedInstance.interfaces(providerConfiguration: providerConfiguration))
+    }
     guard plan.yggdrasil else {
       // The background node alone: a tunnel with no addresses or routes carries no traffic.
       setTunnelNetworkSettings(NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")) {
@@ -161,10 +164,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 }
 
 extension PacketTunnelProvider {
-  /// Starts the shared instance before the engine, so a bad Yggdrasil config can't stop it.
-  ///
-  /// It has no interfaces yet; RI-09 step 3 writes them into its config.
-  fileprivate func startSharedInstance() {
+  /// Starts the shared instance before the engine, so a bad Yggdrasil config can't stop it,
+  /// then brings up the interfaces the app put in the profile.
+  fileprivate func startSharedInstance(interfaces: [ReticulumConfig.InterfaceConfig]) {
     guard instance == nil else { return }
     guard let container = SharedInstance.container else {
       instanceStatus = "no App Group container"
@@ -178,6 +180,19 @@ extension PacketTunnelProvider {
         localSocketPath: paths.socketPath)
       instance = connection
       instanceStatus = "\(connection.role)"
+      // Each start waits for its first dial, so keep them off the tunnel's start. One block
+      // that can't be built doesn't stop the others.
+      DispatchQueue.global(qos: .userInitiated).async {
+        for block in interfaces {
+          var config = ReticulumConfig.parse("")
+          config.interfaces = [block]
+          do {
+            try connection.reticulum.synthesizeInterfaces(from: config)
+          } catch {
+            NSLog("YggdrasilTunnel: interface \(block.name) failed: \(error)")
+          }
+        }
+      }
     } catch {
       instanceStatus = "attach failed: \(error)"
     }

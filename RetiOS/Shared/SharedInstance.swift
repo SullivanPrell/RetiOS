@@ -70,10 +70,46 @@ enum SharedInstance {
   /// The tunnel profile's provider configuration.
   ///
   /// The Yggdrasil JSON holds the node key, so it stays in the profile while Yggdrasil is off.
-  static func providerConfiguration(json: Data, yggdrasil: Bool, sharedInstance: Bool)
-    -> [String: Any]
+  ///
+  /// The background node's interfaces travel as values, not config text: the Swift config
+  /// parser has no quoting, so a passphrase holding `#` would lose its tail in a file.
+  static func providerConfiguration(
+    json: Data, yggdrasil: Bool, sharedInstance: Bool,
+    interfaces: [ReticulumConfig.InterfaceConfig] = []
+  ) -> [String: Any] {
+    [
+      "json": json, "yggdrasil": yggdrasil, "sharedInstance": sharedInstance,
+      "interfaces": interfaces.map {
+        ["name": $0.name, "type": $0.type, "parameters": $0.parameters] as [String: Any]
+      },
+    ]
+  }
+
+  /// The interfaces a profile asks the background node to run.
+  static func interfaces(providerConfiguration: [String: Any]?)
+    -> [ReticulumConfig.InterfaceConfig]
   {
-    ["json": json, "yggdrasil": yggdrasil, "sharedInstance": sharedInstance]
+    let blocks = providerConfiguration?["interfaces"] as? [[String: Any]] ?? []
+    return blocks.compactMap { block in
+      guard let name = block["name"] as? String, let type = block["type"] as? String else {
+        return nil
+      }
+      return ReticulumConfig.InterfaceConfig(
+        name: name, type: type, enabled: true,
+        parameters: block["parameters"] as? [String: String] ?? [:])
+    }
+  }
+
+  /// The client that reads the background node's interface stats over its control socket.
+  ///
+  /// The key comes from the node's transport identity in the shared container, as `rnstatus`
+  /// derives it.
+  static func controlClient(in container: URL) throws -> RPCClient {
+    let paths = paths(in: container)
+    return try RPCClient.forInstance(
+      storagePath: InstanceConnection.storagePath(for: paths.configDirectory),
+      // `Reticulum.Configuration.controlSocketPath`: the shared socket's path plus ".rpc".
+      socketPath: paths.socketPath + ".rpc")
   }
 }
 

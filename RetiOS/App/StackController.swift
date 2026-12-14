@@ -414,14 +414,18 @@ final class StackController {
     let offline = StackController.isOfflineUITestRun
     #if os(macOS)
     let useDaemon = offline ? false : await StackController.probeLocalDaemon()
+    let socketPath: String? = nil
     #else
     let useDaemon = false
+    let socketPath = offline ? nil : await backgroundNodeSocket()
     #endif
 
     let stack = Reticulum(configuration: .init(storagePath: storage))
     var clientInterface: LocalInterface?
     do {
-      if useDaemon { clientInterface = try StackController.attachToSharedInstance(stack) }
+      if useDaemon || socketPath != nil {
+        clientInterface = try StackController.attachToSharedInstance(stack, socketPath: socketPath)
+      }
       try stack.start()
       networkSettings.apply(to: stack)
 
@@ -443,6 +447,7 @@ final class StackController {
       } else if let localIf = clientInterface {
         stack.transport.register(interface: localIf)
         isClientMode = true
+        inBackgroundNode = socketPath != nil
         Reticulum.log(
           "StackController: connected to existing rnsd via LocalInterface", level: .notice)
       } else {
@@ -467,7 +472,7 @@ final class StackController {
         seedInteropInterfaceFromEnvironment()
         #endif
         var restored: [any Interface] = []
-        for saved in savedInterfaces {
+        for saved in savedInterfaces where !inBackgroundNode {
           let iface = Self.makeInterface(for: saved)
           stack.transport.register(interface: iface)
           restored.append(iface)
@@ -529,7 +534,10 @@ final class StackController {
         #if os(macOS) || os(iOS)
         loadSavedYggdrasilConfig()
         await yggdrasilVPN.refreshManager()
-        if savedYggdrasilConfig?.enabled == true || backgroundNodeEnabled {
+        if !wantsTunnel {
+          // The background node was switched off while this app ran through it.
+          if yggdrasilVPN.status.isActive { yggdrasilVPN.stopTunnel() }
+        } else if !yggdrasilVPN.status.isActive {
           await startTunnel()
           Reticulum.log(
             "StackController: (re)started the tunnel (Yggdrasil "
@@ -628,10 +636,10 @@ final class StackController {
   /// Python decides the role in `__start_local_interface` (`Reticulum.py:399-458`) before
   /// `Transport.start` (`:353`), and `InstanceConnection.attach` does the same, so `start()`
   /// disables transport and skips the table restores. Register the interface after `start()`.
-  nonisolated static func attachToSharedInstance(_ stack: Reticulum, port: UInt16 = 37428) throws
-    -> LocalInterface
-  {
-    let localInterface = LocalInterface(port: port)
+  nonisolated static func attachToSharedInstance(
+    _ stack: Reticulum, port: UInt16 = 37428, socketPath: String? = nil
+  ) throws -> LocalInterface {
+    let localInterface = LocalInterface(port: port, socketPath: socketPath)
     try localInterface.start()
     stack.transport.isConnectedToSharedInstance = true
     return localInterface
@@ -726,7 +734,8 @@ final class StackController {
 
   /// Builds, registers and starts a saved interface on the running stack, if there is one.
   private func startSaved(_ saved: SavedInterface) {
-    guard let transport else { return }
+    // The background node runs it, after the tunnel restarts.
+    guard let transport, !inBackgroundNode else { return }
     let iface = Self.makeInterface(for: saved)
     transport.register(interface: iface)
     interfacesRevision &+= 1
@@ -819,15 +828,21 @@ final class StackController {
   }
 
   /// Turn the background node on or off, and start, restart or stop the tunnel to match.
+  ///
+  /// The app switches to or from attaching through the node the next time it opens. Until
+  /// then, a node this app runs through keeps running, or the app would lose the network.
   func setBackgroundNode(enabled: Bool) async {
     backgroundNodeEnabled = enabled
     UserDefaults.standard.set(enabled, forKey: Self.backgroundNodeKey)
+    if inBackgroundNode && !enabled { return }
     await applyTunnel()
   }
 
+  private var wantsTunnel: Bool { savedYggdrasilConfig?.enabled == true || backgroundNodeEnabled }
+
   /// Runs the tunnel while Yggdrasil or the background node wants it.
   private func applyTunnel() async {
-    if savedYggdrasilConfig?.enabled == true || backgroundNodeEnabled {
+    if wantsTunnel || inBackgroundNode {
       await startTunnel()
     } else {
       yggdrasilVPN.stopTunnel()
@@ -886,7 +901,94 @@ final class StackController {
     config.nodeName = saved.nodeName.isEmpty ? nil : saved.nodeName
     config.setMulticastEnabled(saved.multicastEnabled)
     await yggdrasilVPN.startTunnel(
-      with: config, yggdrasil: saved.enabled, sharedInstance: backgroundNodeEnabled)
+      with: config, yggdrasil: saved.enabled,
+      sharedInstance: backgroundNodeEnabled || inBackgroundNode,
+      // A node the app won't attach through runs nothing, so the two never both run
+      // AutoInterface or dial the same gateway.
+      interfaces: Self.backgroundNodeCarries(
+        savedInterfaces, i2pPeers: savedI2PConfig?.peers.count ?? 0)
+        ? Self.backgroundNodeInterfaces(savedInterfaces) : [])
+  }
+
+  // MARK: - Background node (RI-09)
+
+  /// Whether this app reaches the network through the background node's socket.
+  ///
+  /// When it does, the node runs the interfaces this app would. Decided at launch.
+  private(set) var inBackgroundNode = false
+
+  /// Restarts the tunnel once after a burst of interface edits, so the node runs the new set.
+  @ObservationIgnored private var tunnelRestart: Task<Void, Never>?
+
+  /// What the background node runs: AutoInterface and every saved gateway its own sockets
+  /// can reach.
+  nonisolated static func backgroundNodeInterfaces(_ saved: [SavedInterface])
+    -> [ReticulumConfig.InterfaceConfig]
+  {
+    let auto = ReticulumConfig.InterfaceConfig(
+      name: "AutoInterface", type: "AutoInterface", enabled: true, parameters: [:])
+    return [auto]
+      + saved.filter { $0.kind != .yggdrasil }.map { saved in
+        var block = saved.configBlock
+        block.parameters["target_host"] = saved.host
+        block.parameters["target_port"] = String(saved.port)
+        return block
+      }
+  }
+
+  /// Whether the background node carries every interface the app would run.
+  ///
+  /// The extension's own sockets bypass its tunnel, so it can't dial a Yggdrasil peer, and
+  /// I2P doesn't fit its memory (RI-09, "Limits found").
+  nonisolated static func backgroundNodeCarries(_ saved: [SavedInterface], i2pPeers: Int) -> Bool {
+    i2pPeers == 0 && !saved.contains { $0.kind == .yggdrasil }
+  }
+
+  /// The background node's socket once it answers, when this app should attach through it.
+  ///
+  /// Starts the tunnel when it isn't running, then waits up to five seconds for the node.
+  private func backgroundNodeSocket() async -> String? {
+    loadSavedInterfaces()
+    loadSavedI2PConfig()
+    guard backgroundNodeEnabled, let container = SharedInstance.container,
+      Self.backgroundNodeCarries(savedInterfaces, i2pPeers: savedI2PConfig?.peers.count ?? 0)
+    else { return nil }
+    loadSavedYggdrasilConfig()
+    await yggdrasilVPN.refreshManager()
+    if !yggdrasilVPN.status.isActive { await startTunnel() }
+    let path = SharedInstance.paths(in: container).socketPath
+    for _ in 0..<10 {
+      if await Task.detached(operation: { SharedInstance.probe(socketPath: path) }).value
+        == "connected"
+      {
+        return path
+      }
+      try? await Task.sleep(for: .milliseconds(500))
+    }
+    Reticulum.log(
+      "StackController: background node didn't answer; running embedded", level: .warning)
+    return nil
+  }
+
+  /// One interface's `rnstatus -A` block, from this app's stack or the background node's.
+  func statusBlock(named name: String) async -> String? {
+    if let block = transport?.rnstatusBlock(named: name) { return block }
+    guard inBackgroundNode, let container = SharedInstance.container,
+      let rpc = try? SharedInstance.controlClient(in: container)
+    else { return nil }
+    let stats = await Task.detached { try? rpc.interfaceStats() }.value
+    return stats.flatMap { Transport.rnstatusBlock(from: $0, named: name) }
+  }
+
+  /// Gives the background node the saved interfaces as they now stand.
+  private func backgroundNodeInterfacesChanged() {
+    guard wantsTunnel || inBackgroundNode else { return }
+    tunnelRestart?.cancel()
+    tunnelRestart = Task {
+      try? await Task.sleep(for: .milliseconds(300))
+      guard !Task.isCancelled else { return }
+      await applyTunnel()
+    }
   }
 
   enum StackError: LocalizedError {
@@ -999,6 +1101,7 @@ final class StackController {
 
   private func persistSavedInterfaces() {
     Self.persist(savedInterfaces, to: defaults)
+    backgroundNodeInterfacesChanged()
   }
 
   /// Writes the list with each passphrase in the Keychain.

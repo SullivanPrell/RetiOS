@@ -16,9 +16,14 @@ extension Transport {
   /// Rendered from the payload Python's `rnstatus` reads (`Reticulum.get_interface_stats()`), so
   /// it lists only the fields this interface reports. The payload carries no IFAC passphrase.
   func rnstatusBlock(named name: String) -> String? {
+    Self.rnstatusBlock(from: InterfaceStatsPayload.build(self), named: name)
+  }
+
+  /// The same block from a stats payload, such as one the background node sends over RPC.
+  static func rnstatusBlock(from stats: MsgPack.Value, named name: String) -> String? {
     var options = RNStatusRenderer.Options()
     options.announceStats = true
-    return RNStatusStats(InterfaceStatsPayload.build(self))?.interfaces
+    return RNStatusStats(stats)?.interfaces
       .first { $0.string("short_name") == name }
       .map {
         RNStatusRenderer(options: options).renderInterface($0).trimmingCharacters(in: .newlines)

@@ -22,6 +22,7 @@ import Combine
 import Foundation
 import NetworkExtension
 import Observation
+import ReticulumSwift
 
 /// A single Yggdrasil peer as reported by the engine's GetPeersJSON.
 struct YggdrasilPeerInfo: Identifiable {
@@ -147,7 +148,10 @@ final class YggdrasilVPNManager {
   /// extension reads the profile only at start.
   ///
   /// `config` is saved even when `yggdrasil` is off, because it holds the node key.
-  func startTunnel(with config: YggdrasilConfig, yggdrasil: Bool, sharedInstance: Bool) async {
+  func startTunnel(
+    with config: YggdrasilConfig, yggdrasil: Bool, sharedInstance: Bool,
+    interfaces: [ReticulumConfig.InterfaceConfig] = []
+  ) async {
     lastError = nil
     guard let json = config.jsonData() else {
       lastError = "Could not serialize Yggdrasil configuration."
@@ -158,7 +162,7 @@ final class YggdrasilVPNManager {
     let proto = NETunnelProviderProtocol()
     proto.providerBundleIdentifier = Self.extensionBundleID
     proto.providerConfiguration = SharedInstance.providerConfiguration(
-      json: json, yggdrasil: yggdrasil, sharedInstance: sharedInstance)
+      json: json, yggdrasil: yggdrasil, sharedInstance: sharedInstance, interfaces: interfaces)
     let plan = SharedInstance.TunnelPlan(yggdrasil: yggdrasil, sharedInstance: sharedInstance)
     proto.serverAddress = plan.serverLabel
     proto.username = plan.account(yggdrasilKey: config.publicKeyHex)

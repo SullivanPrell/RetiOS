@@ -94,8 +94,11 @@ struct SettingsView: View {
 
       #if os(macOS)
       LabeledContent("Mode") {
-        Text(stack.isClientMode ? "Daemon client" : "Embedded")
-          .foregroundStyle(.secondary)
+        Text(
+          stack.inBackgroundNode
+            ? "Background node" : stack.isClientMode ? "Daemon client" : "Embedded"
+        )
+        .foregroundStyle(.secondary)
       }
       #endif
 

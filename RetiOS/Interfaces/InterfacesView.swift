@@ -73,6 +73,53 @@ struct InterfacesView: View {
 
   // MARK: Active interfaces
 
+  /// A row that opens the interface's page, with Edit and Remove for a saved one.
+  @ViewBuilder
+  private func interfaceLink(name: String, @ViewBuilder label: () -> some View) -> some View {
+    let editable = stack.savedInterfaces.first(where: { $0.name == name })
+    let isSaved = editable != nil || stack.savedI2PConfig?.name == name
+    NavigationLink {
+      InterfaceDetailView(name: name)
+    } label: {
+      label()
+    }
+    // allowsFullSwipe:false so a full swipe can't silently
+    // tear down an interface; the revealed button (and the
+    // context menu) require a deliberate tap.
+    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+      if isSaved {
+        Button(role: .destructive) {
+          stack.removeInterface(named: name)
+        } label: {
+          Label("Remove", systemImage: "trash")
+        }
+      }
+      if let editable {
+        Button {
+          editing = editable
+        } label: {
+          Label("Edit", systemImage: "pencil")
+        }
+      }
+    }
+    .contextMenu {
+      if let editable {
+        Button {
+          editing = editable
+        } label: {
+          Label("Edit Interface…", systemImage: "pencil")
+        }
+      }
+      if isSaved {
+        Button(role: .destructive) {
+          stack.removeInterface(named: name)
+        } label: {
+          Label("Remove Interface", systemImage: "trash")
+        }
+      }
+    }
+  }
+
   private var activeSection: some View {
     Section {
       if stack.isRunning, let transport = stack.transport {
@@ -86,46 +133,13 @@ struct InterfacesView: View {
         // added/removed (offsets shift), corrupting remove animations
         // and swipe/context-menu state.
         ForEach(transport.interfaces, id: \.name) { iface in
-          let editable = stack.savedInterfaces.first(where: { $0.name == iface.name })
-          let isSaved = editable != nil || stack.savedI2PConfig?.name == iface.name
-          NavigationLink {
-            InterfaceDetailView(name: iface.name)
-          } label: {
-            InterfaceRow(interface: iface)
-          }
-          // allowsFullSwipe:false so a full swipe can't silently
-          // tear down an interface; the revealed button (and the
-          // context menu) require a deliberate tap.
-          .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if isSaved {
-              Button(role: .destructive) {
-                stack.removeInterface(named: iface.name)
-              } label: {
-                Label("Remove", systemImage: "trash")
-              }
-            }
-            if let editable {
-              Button {
-                editing = editable
-              } label: {
-                Label("Edit", systemImage: "pencil")
-              }
-            }
-          }
-          .contextMenu {
-            if let editable {
-              Button {
-                editing = editable
-              } label: {
-                Label("Edit Interface…", systemImage: "pencil")
-              }
-            }
-            if isSaved {
-              Button(role: .destructive) {
-                stack.removeInterface(named: iface.name)
-              } label: {
-                Label("Remove Interface", systemImage: "trash")
-              }
+          interfaceLink(name: iface.name) { InterfaceRow(interface: iface) }
+        }
+        // The background node runs the saved gateways, so this app has no live object for them.
+        if stack.inBackgroundNode {
+          ForEach(stack.savedInterfaces, id: \.name) { saved in
+            interfaceLink(name: saved.name) {
+              LabeledContent(saved.name, value: "In background node")
             }
           }
         }
@@ -339,11 +353,13 @@ private struct InterfaceDetailView: View {
   @Environment(StackController.self) private var stack
   let name: String
   @State private var editing: StackController.SavedInterface?
+  @State private var block: String?
+  @State private var loaded = false
 
   var body: some View {
-    TimelineView(.periodic(from: .now, by: 2)) { _ in
+    Group {
       rnsSettingsContainer {
-        if let block = stack.transport?.rnstatusBlock(named: name) {
+        if let block {
           ForEach(InterfaceStatusRows.sections(from: block), id: \.title) { section in
             Section(section.title) {
               ForEach(section.rows, id: \.self) { row in
@@ -355,13 +371,23 @@ private struct InterfaceDetailView: View {
               }
             }
           }
-        } else {
+        } else if loaded {
           Text("This interface is no longer registered.")
             .foregroundStyle(.secondary)
+        } else {
+          ProgressView()
         }
       }
     }
     .rnsScreenBackground()
+    // The background node's stats come over RPC, so they're read off the main thread.
+    .task {
+      while !Task.isCancelled {
+        block = await stack.statusBlock(named: name)
+        loaded = true
+        try? await Task.sleep(for: .seconds(2))
+      }
+    }
     .navigationTitle(name)
     .rnsInlineNavigationTitle()
     .toolbar {

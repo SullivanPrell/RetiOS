@@ -28,14 +28,17 @@ struct BackgroundNodeView: View {
             set: { enabled in Task { await stack.setBackgroundNode(enabled: enabled) } }))
       } footer: {
         Text(
-          "Runs this device's Reticulum node in a network extension, so it keeps running "
-            + "while the app is closed. iOS shows it as a VPN, but it carries none of your "
-            + "traffic.")
+          "Runs this device's Reticulum node in a network extension, so your interfaces stay "
+            + "connected and your address stays reachable while the app is closed. RetiOS "
+            + "connects through it the next time it opens. iOS shows it as a VPN, but it "
+            + "carries none of your traffic. Yggdrasil peers and I2P need the app's own node.")
       }
 
       if stack.backgroundNodeEnabled {
         Section("Status") {
           LabeledContent("Extension", value: vpn.status.rawValue.capitalized)
+          LabeledContent(
+            "This app", value: stack.inBackgroundNode ? "Connected through it" : "Own connections")
           if let probe = vpn.instanceProbe {
             LabeledContent("Shared instance") {
               Text(probe).font(.caption.monospaced()).textSelection(.enabled)

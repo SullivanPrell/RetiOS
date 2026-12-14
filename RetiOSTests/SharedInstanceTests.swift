@@ -81,4 +81,51 @@ final class SharedInstanceTests: XCTestCase {
     XCTAssertEqual(both.serverLabel, "Reticulum background node and Yggdrasil")
     XCTAssertEqual(both.account(yggdrasilKey: key), key)
   }
+
+  // MARK: - The background node's interfaces (RI-09 step 3)
+
+  func testBackgroundNodeRunsAutoAndEveryGatewayItCanDial() {
+    let saved: [StackController.SavedInterface] = [
+      .init(name: "gw", host: "example.net", port: 4242, passphrase: "a#b"),
+      .init(name: "bb", host: "2001:db8::1", port: 4243, kind: .backbone),
+      .init(name: "ygg", host: "200:1::1", port: 4244, kind: .yggdrasil),
+    ]
+    let blocks = StackController.backgroundNodeInterfaces(saved)
+
+    XCTAssertEqual(blocks.map(\.name), ["AutoInterface", "gw", "bb"])
+    XCTAssertEqual(
+      blocks.map(\.type), ["AutoInterface", "TCPClientInterface", "BackboneInterface"])
+    XCTAssertEqual(blocks[1]["target_host"], "example.net")
+    XCTAssertEqual(blocks[1].int("target_port"), 4242)
+    XCTAssertEqual(blocks[1]["passphrase"], "a#b")
+    XCTAssertEqual(blocks[2]["target_host"], "2001:db8::1")
+  }
+
+  func testProfileCarriesTheInterfacesUnchanged() {
+    let blocks = [
+      ReticulumConfig.InterfaceConfig(
+        name: "gw", type: "TCPClientInterface", enabled: true,
+        parameters: ["target_host": "h", "target_port": "1", "passphrase": "a#b = c"])
+    ]
+    let profile = SharedInstance.providerConfiguration(
+      json: Data(), yggdrasil: false, sharedInstance: true, interfaces: blocks)
+    let read = SharedInstance.interfaces(providerConfiguration: profile)
+
+    XCTAssertEqual(read.map(\.name), ["gw"])
+    XCTAssertEqual(read.map(\.type), ["TCPClientInterface"])
+    XCTAssertEqual(read.first?.parameters, blocks[0].parameters)
+    XCTAssertEqual(read.first?.enabled, true)
+    XCTAssertEqual(SharedInstance.interfaces(providerConfiguration: nil).count, 0)
+  }
+
+  func testTheAppAttachesOnlyWhenTheNodeCarriesEveryInterface() {
+    let gateway = StackController.SavedInterface(name: "gw", host: "h", port: 1)
+    let yggPeer = StackController.SavedInterface(
+      name: "ygg", host: "200:1::1", port: 2, kind: .yggdrasil)
+
+    XCTAssertTrue(StackController.backgroundNodeCarries([gateway], i2pPeers: 0))
+    // The extension's own sockets bypass its tunnel, so it can't reach a Yggdrasil peer.
+    XCTAssertFalse(StackController.backgroundNodeCarries([gateway, yggPeer], i2pPeers: 0))
+    XCTAssertFalse(StackController.backgroundNodeCarries([gateway], i2pPeers: 1))
+  }
 }
