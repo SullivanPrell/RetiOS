@@ -185,6 +185,45 @@ final class BackgroundMessagingTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
   }
 
+  // MARK: - Missed calls
+
+  /// Starts a node whose app's telephony destination is called with `linkID`, and returns how
+  /// many missed-call notices it posted once the answer window closed.
+  private func missedCalls(
+    to aspect: String = "telephony", linkIDs: [Data], answered: Bool = false
+  ) throws -> Int {
+    let me = try writeIdentity()
+    let transport = Transport()
+    let node = BackgroundRouter(transport: transport, paths: paths, answered: { _ in answered })
+    node.answerWindow = 0.1
+    let posted = expectation(description: "window closed")
+    posted.isInverted = true
+    var count = 0
+    node.missedCall = { count += 1 }
+    XCTAssertTrue(node.reload())
+    let destination = Destination.hash(identity: me, appName: "lxst", aspects: [aspect])
+    for linkID in linkIDs { transport.onLinkRequest?(destination, linkID) }
+    wait(for: [posted], timeout: 0.5)
+    return count
+  }
+
+  func testAnUnansweredCallPostsAMissedCallNotice() throws {
+    XCTAssertEqual(try missedCalls(linkIDs: [Data(repeating: 1, count: 16)]), 1)
+  }
+
+  func testACallersRetriesAreOneMissedCall() throws {
+    let ids = (1...3).map { Data(repeating: UInt8($0), count: 16) }
+    XCTAssertEqual(try missedCalls(linkIDs: ids), 1)
+  }
+
+  func testAnAnsweredCallPostsNothing() throws {
+    XCTAssertEqual(try missedCalls(linkIDs: [Data(repeating: 1, count: 16)], answered: true), 0)
+  }
+
+  func testALinkToAnotherDestinationIsNoCall() throws {
+    XCTAssertEqual(try missedCalls(to: "other", linkIDs: [Data(repeating: 1, count: 16)]), 0)
+  }
+
   // MARK: - Schedule
 
   func testItAnnouncesOnceAGatewayIsUpAndAgainWhenOneReconnects() throws {

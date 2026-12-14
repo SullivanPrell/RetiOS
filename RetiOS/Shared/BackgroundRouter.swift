@@ -28,11 +28,14 @@ final class BackgroundRouter: @unchecked Sendable {
   private let transport: Transport
   private let paths: BackgroundMessaging.Paths
   private let recall: @Sendable (Data) -> Identity?
+  private let answered: @Sendable (Data) -> Bool
   private let lock = NSLock()
 
   private var storedRouter: LXMRouter?
   private var storedIdentity: Identity?
   private var storedDeliveryHash: Data?
+  private var telephonyHash: Data?
+  private var lastMissedCall: Date?
   private var config = BackgroundMessaging.Config()
   private var lastAnnounce: Date?
   private var lastSync: Date?
@@ -47,16 +50,37 @@ final class BackgroundRouter: @unchecked Sendable {
   }
   private var storedNotify: ((String, String, String) -> Void)?
 
+  /// Posts a missed-call notice.
+  ///
+  /// The caller is unknown: LXST names it only on a link the app answers.
+  var missedCall: (() -> Void)? {
+    get { lock.withLock { storedMissedCall } }
+    set { lock.withLock { storedMissedCall = newValue } }
+  }
+  private var storedMissedCall: (() -> Void)?
+
+  /// How long the app has to answer a call before the node reports it missed.
+  ///
+  /// An unanswered link request leaves the link table after its proof timeout, about 6 s for a
+  /// local client.
+  var answerWindow: TimeInterval = 15
+
   var router: LXMRouter? { lock.withLock { storedRouter } }
   var deliveryHash: Data? { lock.withLock { storedDeliveryHash } }
 
   init(
     transport: Transport, paths: BackgroundMessaging.Paths,
-    recall: (@Sendable (Data) -> Identity?)? = nil
+    recall: (@Sendable (Data) -> Identity?)? = nil,
+    answered: (@Sendable (Data) -> Bool)? = nil
   ) {
     self.transport = transport
     self.paths = paths
     self.recall = recall ?? { [weak transport] in transport?.recall(identity: $0) }
+    // A link the app proved stays in the link table, validated, until it goes stale.
+    self.answered =
+      answered ?? { [weak transport] in
+        transport?.linkRoute(for: $0)?.validated == true
+      }
   }
 
   /// Reads the config, and registers the delivery destination once the identity copy exists.
@@ -89,8 +113,29 @@ final class BackgroundRouter: @unchecked Sendable {
       storedRouter = router
       storedIdentity = identity
       storedDeliveryHash = delivery.hash
+      // LXST's `lxst.telephony`, which the app registers for calls.
+      telephonyHash = Destination.hash(identity: identity, appName: "lxst", aspects: ["telephony"])
     }
+    transport.onLinkRequest = { [weak self] in self?.linkRequested(to: $0, linkID: $1) }
     return true
+  }
+
+  // MARK: - Calls
+
+  /// Reports the call missed when the app hasn't proved the link by the end of the window:
+  /// suspended or closed, it can't.
+  private func linkRequested(to destination: Data, linkID: Data) {
+    guard destination == lock.withLock({ telephonyHash }) else { return }
+    DispatchQueue.global().asyncAfter(deadline: .now() + answerWindow) { [weak self] in
+      guard let self, !self.answered(linkID) else { return }
+      let post = self.lock.withLock { () -> (() -> Void)? in
+        // A caller's retries are one call.
+        if let last = self.lastMissedCall, Date().timeIntervalSince(last) < 60 { return nil }
+        self.lastMissedCall = Date()
+        return self.storedMissedCall
+      }
+      post?()
+    }
   }
 
   // MARK: - Requests

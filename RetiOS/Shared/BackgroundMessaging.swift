@@ -147,6 +147,15 @@ enum BackgroundMessaging {
 
   // MARK: - Notification
 
+  /// The banner for a call the app was too suspended to answer.
+  static func missedCallNotification() -> UNNotificationRequest {
+    let content = UNMutableNotificationContent()
+    content.title = "Missed call"
+    content.body = "Someone called while RetiOS was in the background."
+    content.sound = .default
+    return UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+  }
+
   /// A message banner in the app's format, so its tap handler opens the conversation.
   static func messageNotification(senderName: String, preview: String, peerHash: String)
     -> UNNotificationRequest

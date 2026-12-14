@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SullivanPrell/ReticulumSwift.git",
       "state" : {
-        "revision" : "fe067171345e901eb92611d0cd2b65529b65f46f",
-        "version" : "1.39.0"
+        "revision" : "ab297adddab28f0c26d990b905a9bc7f588cf1e8",
+        "version" : "1.40.0"
       }
     },
     {

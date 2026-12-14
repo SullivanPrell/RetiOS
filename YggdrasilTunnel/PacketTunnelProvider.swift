@@ -238,6 +238,9 @@ extension PacketTunnelProvider {
         BackgroundMessaging.messageNotification(
           senderName: sender, preview: preview, peerHash: peerHash))
     }
+    node.missedCall = {
+      UNUserNotificationCenter.current().add(BackgroundMessaging.missedCallNotification())
+    }
     node.reload()
     messaging = node
     let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
