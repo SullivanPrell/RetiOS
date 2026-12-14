@@ -31,6 +31,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
   /// The embedded yggdrasil-go node (gomobile-bound).
   private var yggdrasil = MobileYggdrasil()
+  /// Whether the engine started; it isn't queried otherwise.
+  private var yggdrasilRunning = false
 
   /// The shared instance the app attaches to over the App Group socket (RI-09), and how its
   /// start went.
@@ -43,11 +45,18 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     options: [String: NSObject]?,
     completionHandler: @escaping (Error?) -> Void
   ) {
-    startSharedInstance()
-    guard let proto = protocolConfiguration as? NETunnelProviderProtocol,
-      let providerConfiguration = proto.providerConfiguration,
-      let configJSON = providerConfiguration["json"] as? Data
-    else {
+    let providerConfiguration = (protocolConfiguration as? NETunnelProviderProtocol)?
+      .providerConfiguration
+    let plan = SharedInstance.TunnelPlan(providerConfiguration: providerConfiguration)
+    if plan.sharedInstance { startSharedInstance() }
+    guard plan.yggdrasil else {
+      // The background node alone: a tunnel with no addresses or routes carries no traffic.
+      setTunnelNetworkSettings(NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")) {
+        completionHandler($0)
+      }
+      return
+    }
+    guard let configJSON = providerConfiguration?["json"] as? Data else {
       NSLog("YggdrasilTunnel: missing provider configuration JSON")
       completionHandler(YggdrasilTunnelError.missingConfiguration)
       return
@@ -95,6 +104,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
       }
       do {
         try self.yggdrasil.takeOverTUN(fd)
+        self.yggdrasilRunning = true
         NSLog("YggdrasilTunnel: started")
         completionHandler(nil)
       } catch {
@@ -109,7 +119,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     completionHandler: @escaping () -> Void
   ) {
     NSLog("YggdrasilTunnel: stopping (reason \(reason.rawValue))")
-    try? yggdrasil.stop()
+    if yggdrasilRunning { try? yggdrasil.stop() }
+    yggdrasilRunning = false
     instance?.stop()
     instance = nil
     super.stopTunnel(with: reason, completionHandler: completionHandler)
@@ -122,6 +133,15 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     completionHandler: ((Data?) -> Void)? = nil
   ) {
     let request = String(data: messageData, encoding: .utf8)
+    if request == "instance" {
+      completionHandler?(instanceStatus.data(using: .utf8))
+      return
+    }
+    // The engine answers only once it runs.
+    guard yggdrasilRunning else {
+      completionHandler?(nil)
+      return
+    }
     switch request {
     case "address":
       completionHandler?(yggdrasil.getAddressString().data(using: .utf8))
@@ -131,8 +151,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
       completionHandler?(yggdrasil.getPublicKeyString().data(using: .utf8))
     case "peers":
       completionHandler?(yggdrasil.getPeersJSON().data(using: .utf8))
-    case "instance":
-      completionHandler?(instanceStatus.data(using: .utf8))
     case "retry":
       yggdrasil.retryPeersNow()
       completionHandler?("ok".data(using: .utf8))

@@ -26,8 +26,8 @@ enum SharedInstance {
 
   /// The instance's config directory and socket under `container`.
   ///
-  /// The socket sits at the container's root: `sun_path` holds 103 bytes, and the device
-  /// spike showed this path fits.
+  /// The socket sits at the container's root: `sun_path` holds 103 bytes. On a device the
+  /// container is about 84 bytes, so `rns.sock` and the control socket `rns.sock.rpc` fit.
   static func paths(in container: URL) -> (configDirectory: URL, socketPath: String) {
     (
       container.appendingPathComponent("rns", isDirectory: true),
@@ -46,5 +46,32 @@ enum SharedInstance {
     } catch {
       return "\(error)"
     }
+  }
+
+  /// What the tunnel runs. iOS runs one VPN at a time, so the background node and the
+  /// Yggdrasil node share the one tunnel, and each has its own setting.
+  struct TunnelPlan: Equatable {
+    var yggdrasil: Bool
+    var sharedInstance: Bool
+  }
+
+  /// The tunnel profile's provider configuration.
+  ///
+  /// The Yggdrasil JSON holds the node key, so it stays in the profile while Yggdrasil is off.
+  static func providerConfiguration(json: Data, yggdrasil: Bool, sharedInstance: Bool)
+    -> [String: Any]
+  {
+    ["json": json, "yggdrasil": yggdrasil, "sharedInstance": sharedInstance]
+  }
+}
+
+extension SharedInstance.TunnelPlan {
+  /// Reads a profile.
+  ///
+  /// One saved before the background node existed has only the JSON, and ran Yggdrasil.
+  init(providerConfiguration: [String: Any]?) {
+    let stored = providerConfiguration ?? [:]
+    yggdrasil = stored["yggdrasil"] as? Bool ?? (stored["json"] != nil)
+    sharedInstance = stored["sharedInstance"] as? Bool ?? false
   }
 }

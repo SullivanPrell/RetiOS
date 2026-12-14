@@ -143,8 +143,11 @@ final class YggdrasilVPNManager {
 
   // MARK: - Apply / start / stop
 
-  /// Create or update the VPN profile with `config`, then start the tunnel.
-  func startTunnel(with config: YggdrasilConfig) async {
+  /// Create or update the VPN profile, then start the tunnel, or restart it when it runs: the
+  /// extension reads the profile only at start.
+  ///
+  /// `config` is saved even when `yggdrasil` is off, because it holds the node key.
+  func startTunnel(with config: YggdrasilConfig, yggdrasil: Bool, sharedInstance: Bool) async {
     lastError = nil
     guard let json = config.jsonData() else {
       lastError = "Could not serialize Yggdrasil configuration."
@@ -154,11 +157,12 @@ final class YggdrasilVPNManager {
     let manager = self.manager ?? NETunnelProviderManager()
     let proto = NETunnelProviderProtocol()
     proto.providerBundleIdentifier = Self.extensionBundleID
-    proto.providerConfiguration = ["json": json]
+    proto.providerConfiguration = SharedInstance.providerConfiguration(
+      json: json, yggdrasil: yggdrasil, sharedInstance: sharedInstance)
     proto.serverAddress = "Yggdrasil"
     proto.username = config.publicKeyHex ?? "yggdrasil"
     manager.protocolConfiguration = proto
-    manager.localizedDescription = "Yggdrasil (RetiOS)"
+    manager.localizedDescription = "RetiOS"
     manager.isEnabled = true
 
     do {
@@ -169,6 +173,12 @@ final class YggdrasilVPNManager {
       self.manager = manager
       self.isConfigured = true
       self.publicKey = config.publicKeyHex
+      if manager.connection.status != .disconnected && manager.connection.status != .invalid {
+        manager.connection.stopVPNTunnel()
+        for _ in 0..<50 where manager.connection.status != .disconnected {
+          try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+      }
       try manager.connection.startVPNTunnel()
     } catch {
       self.lastError = error.localizedDescription

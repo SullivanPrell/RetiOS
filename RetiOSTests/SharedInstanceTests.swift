@@ -39,4 +39,29 @@ final class SharedInstanceTests: XCTestCase {
     XCTAssertEqual(paths.configDirectory.path, "/group/rns")
     XCTAssertEqual(paths.socketPath, "/group/rns.sock")
   }
+
+  // MARK: - What the tunnel runs
+
+  func testProfileCarriesEachSettingSeparately() {
+    let json = Data("{}".utf8)
+    for (yggdrasil, sharedInstance) in [(true, true), (true, false), (false, true)] {
+      let stored = SharedInstance.providerConfiguration(
+        json: json, yggdrasil: yggdrasil, sharedInstance: sharedInstance)
+      XCTAssertEqual(
+        SharedInstance.TunnelPlan(providerConfiguration: stored),
+        SharedInstance.TunnelPlan(yggdrasil: yggdrasil, sharedInstance: sharedInstance))
+      // The node key lives in the JSON, so it survives Yggdrasil being off.
+      XCTAssertEqual(stored["json"] as? Data, json)
+    }
+  }
+
+  /// A profile saved before the background node existed ran Yggdrasil only.
+  func testProfileWithOnlyTheYggdrasilConfigRunsYggdrasil() {
+    XCTAssertEqual(
+      SharedInstance.TunnelPlan(providerConfiguration: ["json": Data("{}".utf8)]),
+      SharedInstance.TunnelPlan(yggdrasil: true, sharedInstance: false))
+    XCTAssertEqual(
+      SharedInstance.TunnelPlan(providerConfiguration: nil),
+      SharedInstance.TunnelPlan(yggdrasil: false, sharedInstance: false))
+  }
 }

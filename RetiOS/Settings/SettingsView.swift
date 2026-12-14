@@ -138,6 +138,15 @@ struct SettingsView: View {
         Label("RNS Tools", systemImage: "wrench.and.screwdriver.fill")
       }
 
+      NavigationLink(destination: BackgroundNodeView()) {
+        LabeledContent {
+          Text(stack.backgroundNodeEnabled ? "On" : "Off")
+            .foregroundStyle(.secondary)
+        } label: {
+          Label("Background Node", systemImage: "moon.circle")
+        }
+      }
+
       NavigationLink(destination: StampSettingsView()) {
         Label("Stamps & Gravity", systemImage: "seal")
       }

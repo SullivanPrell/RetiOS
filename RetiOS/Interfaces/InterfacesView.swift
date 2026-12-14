@@ -179,7 +179,7 @@ struct InterfacesView: View {
         HStack {
           Label("Yggdrasil Node", systemImage: "globe.europe.africa")
           Spacer()
-          switch stack.yggdrasilVPN.status {
+          switch stack.yggdrasilStatus {
           case .connected:
             Image(systemName: "checkmark.circle.fill")
               .foregroundStyle(Color.rnsSuccess)
@@ -757,7 +757,7 @@ struct YggdrasilNodeSheet: View {
       LabeledContent("Status") {
         HStack(spacing: 6) {
           Circle().fill(statusColor).frame(width: 8, height: 8)
-          Text(vpn.status.rawValue.capitalized)
+          Text(stack.yggdrasilStatus.rawValue.capitalized)
         }
       }
       if let addr = vpn.nodeAddress {
@@ -775,12 +775,7 @@ struct YggdrasilNodeSheet: View {
           Text("\(vpn.peers.filter { $0.up }.count) up / \(vpn.peers.count)")
         }
       }
-      if let probe = vpn.instanceProbe {
-        LabeledContent("Shared instance") {
-          Text(probe).font(.caption.monospaced()).textSelection(.enabled)
-        }
-      }
-      if vpn.status == .connected {
+      if stack.yggdrasilStatus == .connected {
         Button("Retry peers now") { vpn.retryPeers() }
           .font(.caption)
       }
@@ -841,7 +836,7 @@ struct YggdrasilNodeSheet: View {
   // MARK: Derived
 
   private var statusColor: Color {
-    switch vpn.status {
+    switch stack.yggdrasilStatus {
     case .connected: return .rnsSuccess
     case .connecting, .reasserting: return .rnsWarning
     default: return .rnsTextMuted

@@ -174,6 +174,17 @@ final class StackController {
   private(set) var i2pRestartRequired = false
   /// Saved Yggdrasil node preferences (system-VPN packet tunnel).
   private(set) var savedYggdrasilConfig: SavedYggdrasilConfig?
+  /// Whether the shared instance runs in the packet tunnel (RI-09).
+  ///
+  /// It keeps Reticulum running with the app closed. Separate from Yggdrasil: the two share
+  /// the one tunnel.
+  private(set) var backgroundNodeEnabled = UserDefaults.standard.bool(
+    forKey: StackController.backgroundNodeKey)
+  /// The tunnel's status as the Yggdrasil node's: a tunnel up only for the background node
+  /// isn't a running Yggdrasil node.
+  var yggdrasilStatus: YggdrasilVPNManager.Status {
+    savedYggdrasilConfig?.enabled == true ? yggdrasilVPN.status : .disconnected
+  }
   /// Drives the Yggdrasil packet-tunnel extension and exposes live node status.
   ///
   /// Observe this directly for address / peer updates.
@@ -196,6 +207,7 @@ final class StackController {
   nonisolated private static let savedInterfacesKey = "savedTCPInterfaces"
   private static let savedI2PConfigKey = "savedI2PConfig"
   private static let savedYggdrasilConfigKey = "savedYggdrasilConfig"
+  private static let backgroundNodeKey = "backgroundNodeEnabled"
   private static let propagationNodeKey = "propagationNodeHash"
   nonisolated private static let networkSettingsKey = "networkSettings"
 
@@ -517,10 +529,12 @@ final class StackController {
         #if os(macOS) || os(iOS)
         loadSavedYggdrasilConfig()
         await yggdrasilVPN.refreshManager()
-        if let ygg = savedYggdrasilConfig, ygg.enabled {
-          await startYggdrasilNode()
+        if savedYggdrasilConfig?.enabled == true || backgroundNodeEnabled {
+          await startTunnel()
           Reticulum.log(
-            "StackController: (re)started Yggdrasil node with \(ygg.peers.count) peer(s)",
+            "StackController: (re)started the tunnel (Yggdrasil "
+              + "\(savedYggdrasilConfig?.enabled == true), background node "
+              + "\(backgroundNodeEnabled))",
             level: .notice)
         }
         #endif
@@ -777,8 +791,20 @@ final class StackController {
     if let data = try? JSONEncoder().encode(config) {
       UserDefaults.standard.set(data, forKey: Self.savedYggdrasilConfigKey)
     }
-    if config.enabled {
-      await startYggdrasilNode()
+    await applyTunnel()
+  }
+
+  /// Turn the background node on or off, and start, restart or stop the tunnel to match.
+  func setBackgroundNode(enabled: Bool) async {
+    backgroundNodeEnabled = enabled
+    UserDefaults.standard.set(enabled, forKey: Self.backgroundNodeKey)
+    await applyTunnel()
+  }
+
+  /// Runs the tunnel while Yggdrasil or the background node wants it.
+  private func applyTunnel() async {
+    if savedYggdrasilConfig?.enabled == true || backgroundNodeEnabled {
+      await startTunnel()
     } else {
       yggdrasilVPN.stopTunnel()
     }
@@ -790,6 +816,7 @@ final class StackController {
     savedYggdrasilConfig = nil
     UserDefaults.standard.removeObject(forKey: Self.savedYggdrasilConfigKey)
     await yggdrasilVPN.removeTunnel()
+    await applyTunnel()
   }
 
   private func loadSavedYggdrasilConfig() {
@@ -801,7 +828,7 @@ final class StackController {
 
   /// Build the engine config from the saved preferences (preserving the
   /// existing node key when a profile already exists) and start the tunnel.
-  private func startYggdrasilNode() async {
+  private func startTunnel() async {
     let saved = savedYggdrasilConfig ?? SavedYggdrasilConfig()
 
     // Make sure NetworkExtension has actually been queried before deciding
@@ -834,7 +861,8 @@ final class StackController {
     config.peers = saved.peers
     config.nodeName = saved.nodeName.isEmpty ? nil : saved.nodeName
     config.setMulticastEnabled(saved.multicastEnabled)
-    await yggdrasilVPN.startTunnel(with: config)
+    await yggdrasilVPN.startTunnel(
+      with: config, yggdrasil: saved.enabled, sharedInstance: backgroundNodeEnabled)
   }
 
   enum StackError: LocalizedError {
