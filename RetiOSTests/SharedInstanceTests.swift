@@ -64,4 +64,21 @@ final class SharedInstanceTests: XCTestCase {
       SharedInstance.TunnelPlan(providerConfiguration: nil),
       SharedInstance.TunnelPlan(yggdrasil: false, sharedInstance: false))
   }
+
+  /// iOS Settings shows the profile's server and account: they name what runs, and the
+  /// Yggdrasil key appears only while Yggdrasil does.
+  func testVPNSettingsDescribeWhatTheTunnelRuns() {
+    let key = "ab12"
+    let backgroundOnly = SharedInstance.TunnelPlan(yggdrasil: false, sharedInstance: true)
+    XCTAssertEqual(backgroundOnly.serverLabel, "Reticulum background node")
+    XCTAssertNil(backgroundOnly.account(yggdrasilKey: key))
+
+    let yggdrasilOnly = SharedInstance.TunnelPlan(yggdrasil: true, sharedInstance: false)
+    XCTAssertEqual(yggdrasilOnly.serverLabel, "Yggdrasil")
+    XCTAssertEqual(yggdrasilOnly.account(yggdrasilKey: key), key)
+
+    let both = SharedInstance.TunnelPlan(yggdrasil: true, sharedInstance: true)
+    XCTAssertEqual(both.serverLabel, "Reticulum background node and Yggdrasil")
+    XCTAssertEqual(both.account(yggdrasilKey: key), key)
+  }
 }

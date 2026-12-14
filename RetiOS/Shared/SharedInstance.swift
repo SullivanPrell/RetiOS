@@ -53,6 +53,18 @@ enum SharedInstance {
   struct TunnelPlan: Equatable {
     var yggdrasil: Bool
     var sharedInstance: Bool
+
+    /// The VPN entry's Server in iOS Settings: what the tunnel runs.
+    var serverLabel: String {
+      switch (sharedInstance, yggdrasil) {
+      case (true, true): return "Reticulum background node and Yggdrasil"
+      case (true, false): return "Reticulum background node"
+      default: return "Yggdrasil"
+      }
+    }
+
+    /// The VPN entry's Account: the Yggdrasil node's key, only while Yggdrasil runs.
+    func account(yggdrasilKey: String?) -> String? { yggdrasil ? yggdrasilKey : nil }
   }
 
   /// The tunnel profile's provider configuration.

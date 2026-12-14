@@ -159,8 +159,9 @@ final class YggdrasilVPNManager {
     proto.providerBundleIdentifier = Self.extensionBundleID
     proto.providerConfiguration = SharedInstance.providerConfiguration(
       json: json, yggdrasil: yggdrasil, sharedInstance: sharedInstance)
-    proto.serverAddress = "Yggdrasil"
-    proto.username = config.publicKeyHex ?? "yggdrasil"
+    let plan = SharedInstance.TunnelPlan(yggdrasil: yggdrasil, sharedInstance: sharedInstance)
+    proto.serverAddress = plan.serverLabel
+    proto.username = plan.account(yggdrasilKey: config.publicKeyHex)
     manager.protocolConfiguration = proto
     manager.localizedDescription = "RetiOS"
     manager.isEnabled = true
