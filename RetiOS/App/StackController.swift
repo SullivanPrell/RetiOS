@@ -321,6 +321,10 @@ final class StackController {
   /// Held so it
   /// outlives `bringUp`—the router's callback captures it.
   @ObservationIgnored private var messageIngest: LXMFMessageIngest?
+  /// Where imports from the background node are written.
+  @ObservationIgnored private var modelContainer: ModelContainer?
+  /// Whether the Darwin observer for the background node's writes is registered.
+  @ObservationIgnored private var messagingObserver: Bool?
   @ObservationIgnored private var notificationManager: NotificationManager?
   private static let lxmfAnnounceKey = "lxmfAnnounceEnabled"
   private static let nodeDisplayNameKey = "nodeDisplayName"
@@ -548,29 +552,35 @@ final class StackController {
         #endif
       }  // !offline
 
-      let router = LXMRouter(transport: stack.transport)
-      let lxmfPath = storage.appendingPathComponent("lxmf").path
+      // In the App Group on iOS, so the background node's router keeps the ratchets peers
+      // already hold (RI-09 phase 2).
+      let lxmfPath = Self.lxmfStorage(default: storage.appendingPathComponent("lxmf")).path
       try? FileManager.default.createDirectory(atPath: lxmfPath, withIntermediateDirectories: true)
-      router.storagePath = lxmfPath
-      router.messagePath = lxmfPath
-
-      let nameForAnnounce = nodeDisplayName.isEmpty ? nil : nodeDisplayName
-      if let delivery = try? router.register(
-        identity: id, transport: stack.transport,
-        displayName: nameForAnnounce, stampValue: networkSettings.deliveryStampValue)
+      if let saved = UserDefaults.standard.string(forKey: Self.propagationNodeKey),
+        Data(hexString: saved) != nil
       {
-        lxmfDeliveryHash = delivery.hash
-        if lxmfAnnounceEnabled, !offline {
-          sendLXMFAnnounce(via: router)
-        }
+        propagationNodeHash = saved
       }
 
-      // Restore previously configured propagation node.
-      if let savedHex = UserDefaults.standard.string(forKey: Self.propagationNodeKey),
-        let data = Data(hexString: savedHex)
-      {
-        router.setOutboundPropagationNode(data)
-        propagationNodeHash = savedHex
+      // Through the background node, its router owns the delivery destination and this app
+      // runs none: two can't register one destination.
+      let router: LXMRouter? = inBackgroundNode ? nil : LXMRouter(transport: stack.transport)
+      if let router {
+        router.storagePath = lxmfPath
+        router.messagePath = lxmfPath
+        let nameForAnnounce = nodeDisplayName.isEmpty ? nil : nodeDisplayName
+        if let delivery = try? router.register(
+          identity: id, transport: stack.transport,
+          displayName: nameForAnnounce, stampValue: networkSettings.deliveryStampValue)
+        {
+          lxmfDeliveryHash = delivery.hash
+          if lxmfAnnounceEnabled, !offline {
+            sendLXMFAnnounce(via: router)
+          }
+        }
+        router.setOutboundPropagationNode(propagationNodeHash.flatMap { Data(hexString: $0) })
+      } else {
+        lxmfDeliveryHash = Destination.hash(identity: id, appName: "lxmf", aspects: ["delivery"])
       }
 
       // Wire inbound message receipt → coalesced SwiftData insert.
@@ -583,12 +593,14 @@ final class StackController {
       // LXMFMessageIngest buffers off-actor and writes one batch per
       // window, mirroring LXMFPeerAnnounceHandler.
       let myHex = id.hash.map { String(format: "%02x", $0) }.joined()
+      // The background node posts its own banners for what it receives.
       let ingest = LXMFMessageIngest(
         container: modelContext.container,
         myHash: myHex,
-        notificationManager: notificationManager)
+        notificationManager: router == nil ? nil : notificationManager)
       self.messageIngest = ingest
-      router.onMessageReceived = { message in
+      self.modelContainer = modelContext.container
+      router?.onMessageReceived = { message in
         ingest.enqueue(message)
       }
 
@@ -604,7 +616,19 @@ final class StackController {
       self.transport = stack.transport
       self.reticulum = stack
       self.isRunning = true
-      if !offline { startAnnounceTimer() }
+      // The background node announces on its own schedule.
+      if !offline, router != nil { startAnnounceTimer() }
+      if router == nil {
+        attachMessaging(identity: id)
+      } else {
+        // Back on the app's own router: collect what the node received before it stopped, and
+        // take the identity copy out of the shared container.
+        importFromBackgroundNode()
+        if let container = SharedInstance.container {
+          try? FileManager.default.removeItem(
+            at: BackgroundMessaging.paths(in: container).identity)
+        }
+      }
 
       #if DEBUG
       // Interop-test hook: when launched by `make mobile-verify`
@@ -1127,6 +1151,7 @@ final class StackController {
   func setLXMFAnnounce(_ enabled: Bool) {
     lxmfAnnounceEnabled = enabled
     UserDefaults.standard.set(enabled, forKey: Self.lxmfAnnounceKey)
+    pushMessagingConfig()
     if enabled { sendLXMFAnnounce() }
   }
 
@@ -1139,6 +1164,11 @@ final class StackController {
   /// Sends the LXMF announce and records when. `router` is for bring-up, before `lxmfRouter`
   /// is set.
   private func sendLXMFAnnounce(via router: LXMRouter? = nil) {
+    if inBackgroundNode {
+      lastLXMFAnnounce = Date()
+      Task { _ = await yggdrasilVPN.request(.announce) }
+      return
+    }
     guard let hash = lxmfDeliveryHash, let router = router ?? lxmfRouter,
       (try? router.announce(destinationHash: hash)) != nil
     else { return }
@@ -1167,6 +1197,7 @@ final class StackController {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     nodeDisplayName = trimmed
     UserDefaults.standard.set(trimmed, forKey: Self.nodeDisplayNameKey)
+    pushMessagingConfig()
 
     // Update the router's cached name so the next announce app data includes it.
     if let hash = lxmfDeliveryHash {
@@ -1219,18 +1250,19 @@ final class StackController {
   ///
   /// Pass a 32-character hex string to configure a node, or `nil` to clear.
   func setPropagationNode(_ hex: String?) {
-    guard let router = lxmfRouter else { return }
+    guard lxmfRouter != nil || inBackgroundNode else { return }
     if let hex, !hex.isEmpty {
       let clean = String(hex.filter { $0.isHexDigit }.prefix(32))
       guard clean.count == 32, let data = Data(hexString: clean) else { return }
-      router.setOutboundPropagationNode(data)
+      lxmfRouter?.setOutboundPropagationNode(data)
       propagationNodeHash = clean
       UserDefaults.standard.set(clean, forKey: Self.propagationNodeKey)
     } else {
-      router.setOutboundPropagationNode(nil)
+      lxmfRouter?.setOutboundPropagationNode(nil)
       propagationNodeHash = nil
       UserDefaults.standard.removeObject(forKey: Self.propagationNodeKey)
     }
+    pushMessagingConfig()
   }
 
   // MARK: - Propagation node sync
@@ -1241,13 +1273,28 @@ final class StackController {
   /// Safe to call repeatedly;
   /// no-ops if no node is configured or a sync is already running.
   func syncFromPropagationNode() {
-    guard let router = lxmfRouter, let identity,
-      router.outboundPropagationNode != nil
-    else { return }
     guard
       propagationSyncState == .idle
         || propagationSyncState == .done
         || propagationSyncState == .failed
+    else { return }
+    if inBackgroundNode {
+      guard propagationNodeHash != nil else { return }
+      let vpn = yggdrasilVPN
+      Task { _ = await vpn.request(.sync) }
+      startSyncPolling(
+        timeout: Self.syncPollTimeout,
+        read: {
+          guard let reply = await vpn.request(.syncState),
+            let state = reply.syncState.flatMap(PropagationTransferState.init(name:))
+          else { return nil }
+          return (state, reply.syncProgress ?? 0)
+        },
+        cancel: { Task { _ = await vpn.request(.cancelSync) } })
+      return
+    }
+    guard let router = lxmfRouter, let identity,
+      router.outboundPropagationNode != nil
     else { return }
     router.requestMessagesFromPropagationNode(identity: identity)
     Reticulum.log("StackController: propagation node sync requested", level: .notice)
@@ -1257,6 +1304,7 @@ final class StackController {
   /// Cancel an in-progress propagation sync.
   func cancelPropagationSync() {
     lxmfRouter?.cancelPropagationNodeRequests()
+    if inBackgroundNode { Task { _ = await yggdrasilVPN.request(.cancelSync) } }
     syncPollTask?.cancel()
     syncPollTask = nil
     propagationSyncState = .idle
@@ -1291,6 +1339,21 @@ final class StackController {
   /// a test can drive the loop against a router that never terminates without waiting out the
   /// production bound.
   func startSyncPolling(router: LXMRouter, timeout: TimeInterval) {
+    startSyncPolling(
+      timeout: timeout,
+      read: { (router.propagationTransferState, router.propagationTransferProgress) },
+      cancel: { router.cancelPropagationNodeRequests() })
+  }
+
+  /// The poll behind ``startSyncPolling(router:timeout:)``.
+  ///
+  /// It reads the state from `read`: the app's own router, or the background node's. A `nil`
+  /// read waits for the next one.
+  private func startSyncPolling(
+    timeout: TimeInterval,
+    read: @escaping () async -> (PropagationTransferState, Double)?,
+    cancel: @escaping () -> Void
+  ) {
     syncPollTask?.cancel()
     let deadline = Date().addingTimeInterval(timeout)
     syncPollTask = Task { [weak self] in
@@ -1299,18 +1362,18 @@ final class StackController {
         // Assign only on change: notifies on every assignment,
         // equal or not, so writing both unconditionally invalidated every
         // observing view twice a second for the whole sync.
-        let state = router.propagationTransferState
-        let progress = router.propagationTransferProgress
-        if self.propagationSyncState != state { self.propagationSyncState = state }
-        if self.propagationSyncProgress != progress { self.propagationSyncProgress = progress }
-        if state == .done || state == .failed {
-          self.syncPollTask = nil
-          return
+        if let (state, progress) = await read() {
+          if self.propagationSyncState != state { self.propagationSyncState = state }
+          if self.propagationSyncProgress != progress { self.propagationSyncProgress = progress }
+          if state == .done || state == .failed {
+            self.syncPollTask = nil
+            return
+          }
         }
         if Date() >= deadline {
           // The library never reached a terminal state. Stop its work as a user
           // cancel would, but report the truth: this sync did not complete.
-          router.cancelPropagationNodeRequests()
+          cancel()
           self.propagationSyncState = .failed
           self.syncPollTask = nil
           return
@@ -1373,6 +1436,72 @@ final class StackController {
     }
   }
 
+  // MARK: - Background node messaging (RI-09 phase 2)
+
+  /// The LXMF storage: the App Group's on iOS, moved there once from `old`.
+  nonisolated static func lxmfStorage(default old: URL) -> URL {
+    #if os(iOS)
+    if let container = SharedInstance.container {
+      return migrateStorage(from: old, to: BackgroundMessaging.paths(in: container).lxmf)
+    }
+    #endif
+    return old
+  }
+
+  /// Hands the background node the identity and settings, and imports what it holds.
+  private func attachMessaging(identity: Identity) {
+    guard let container = SharedInstance.container else { return }
+    let paths = BackgroundMessaging.paths(in: container)
+    do {
+      try FileManager.default.createDirectory(
+        at: paths.identity.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try identity.write(toFile: paths.identity)
+    } catch {
+      Reticulum.log(
+        "StackController: identity copy for the background node failed: \(error)", level: .error)
+    }
+    pushMessagingConfig()
+    if messagingObserver == nil {
+      let center = CFNotificationCenterGetDarwinNotifyCenter()
+      CFNotificationCenterAddObserver(
+        center, Unmanaged.passUnretained(self).toOpaque(),
+        { _, observer, _, _, _ in
+          guard let observer else { return }
+          let stack = Unmanaged<StackController>.fromOpaque(observer).takeUnretainedValue()
+          Task { @MainActor in stack.importFromBackgroundNode() }
+        }, BackgroundMessaging.changed as CFString, nil, .deliverImmediately)
+      messagingObserver = true
+    }
+    importFromBackgroundNode()
+  }
+
+  /// Writes the settings the background node's router runs with, and tells it to re-read them.
+  private func pushMessagingConfig() {
+    guard inBackgroundNode, let container = SharedInstance.container else { return }
+    let config = BackgroundMessaging.Config(
+      displayName: nodeDisplayName.isEmpty ? nil : nodeDisplayName,
+      stampValue: networkSettings.deliveryStampValue, announce: lxmfAnnounceEnabled,
+      announceInterval: AnnounceSchedule.interval, propagationNode: propagationNodeHash)
+    try? BackgroundMessaging.write(config, to: BackgroundMessaging.paths(in: container))
+    let vpn = yggdrasilVPN
+    Task { _ = await vpn.request(.reload) }
+  }
+
+  /// Imports the messages the background node received and the states of those it sent.
+  func importFromBackgroundNode() {
+    guard let container = SharedInstance.container,
+      let ingest = messageIngest, let context = modelContainer?.mainContext
+    else { return }
+    let paths = BackgroundMessaging.paths(in: container)
+    BackgroundMessaging.importInbox(paths) { messages in
+      for message in messages { ingest.enqueue(message) }
+      ingest.flushNow()
+    }
+    for (hash, state) in BackgroundMessaging.takeStates(paths) {
+      updateDeliveryState(messageHash: hash.hexString, state: state, context: context)
+    }
+  }
+
   // MARK: - Send
 
   /// Enqueue an outbound LXMF message and record it in SwiftData.
@@ -1384,6 +1513,10 @@ final class StackController {
   ) throws {
     // Throw rather than silently return: a bare `return` here made the
     // compose UI report success even though nothing was sent (stack not up).
+    if inBackgroundNode {
+      try sendThroughBackgroundNode(content: content, title: title, to: peerHash, context: context)
+      return
+    }
     guard let router = lxmfRouter, let identity = identity else {
       throw StackError.notRunning
     }
@@ -1453,6 +1586,42 @@ final class StackController {
     )
     context.insert(entity)
     try? context.save()
+  }
+
+  /// The background node sends; the bubble appears now and takes the message's hash when the
+  /// node answers, so its state updates find it.
+  private func sendThroughBackgroundNode(
+    content: String, title: String, to peerHash: Data, context: ModelContext
+  ) throws {
+    guard let identity else { throw StackError.notRunning }
+    // Checked here too, so the compose UI still says why, before the node is asked.
+    guard Identity.recall(destinationHash: peerHash) != nil else {
+      try? transport?.requestPath(for: peerHash)
+      throw SendError.unknownPeer
+    }
+    let provisional = "pending-\(UUID().uuidString)"
+    context.insert(
+      MessageEntity(
+        messageHash: provisional, conversationHash: peerHash.hexString,
+        senderHash: identity.hash.hexString, recipientHash: peerHash.hexString, title: title,
+        content: content, timestamp: Date(), isOutbound: true,
+        deliveryState: Int16(LXMessage.State.outbound.rawValue)))
+    try? context.save()
+    let container = context.container
+    let vpn = yggdrasilVPN
+    Task { @MainActor in
+      let reply = await vpn.request(.send(destination: peerHash, title: title, content: content))
+      let context = container.mainContext
+      let descriptor = FetchDescriptor<MessageEntity>(
+        predicate: #Predicate { $0.messageHash == provisional })
+      guard let entity = try? context.fetch(descriptor).first else { return }
+      if let hash = reply?.messageHash {
+        entity.messageHash = hash.hexString
+      } else {
+        entity.deliveryState = Int16(LXMessage.State.failed.rawValue)
+      }
+      try? context.save()
+    }
   }
 
   // MARK: - Private helpers

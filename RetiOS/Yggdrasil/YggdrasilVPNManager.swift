@@ -270,7 +270,22 @@ final class YggdrasilVPNManager {
     try? session.sendProviderMessage(Data("retry".utf8), responseHandler: nil)
   }
 
+  /// Asks the background node's LXMF router (RI-09 phase 2); `nil` when the tunnel doesn't
+  /// answer.
+  func request(_ request: BackgroundMessaging.Request) async -> BackgroundMessaging.Reply? {
+    guard let session = manager?.connection as? NETunnelProviderSession,
+      let message = try? JSONEncoder().encode(request)
+    else { return nil }
+    return await sendMessage(message, on: session).flatMap {
+      try? JSONDecoder().decode(BackgroundMessaging.Reply.self, from: $0)
+    }
+  }
+
   private func sendMessage(_ command: String, on session: NETunnelProviderSession) async -> Data? {
+    await sendMessage(Data(command.utf8), on: session)
+  }
+
+  private func sendMessage(_ message: Data, on session: NETunnelProviderSession) async -> Data? {
     await withCheckedContinuation { (cont: CheckedContinuation<Data?, Never>) in
       let responder = IPCResponder(cont)
       // NE gives no delivery guarantee: if the extension is jetsammed after
@@ -282,7 +297,7 @@ final class YggdrasilVPNManager {
         responder.finish(nil)
       }
       do {
-        try session.sendProviderMessage(Data(command.utf8)) { response in
+        try session.sendProviderMessage(message) { response in
           Task { @MainActor in responder.finish(response) }
         }
       } catch {

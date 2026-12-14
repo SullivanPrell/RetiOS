@@ -260,6 +260,9 @@ targets:
       # The shared instance the app attaches to over the App Group socket (RI-09).
       - package: ReticulumSwift
         product: ReticulumSwift
+      # The background node's LXMF router (RI-09 phase 2).
+      - package: LXMFSwift
+        product: LXMF
 
   RetiOSTests:
     type: bundle.unit-test

@@ -1,0 +1,227 @@
+//===----------------------------------------------------------------------===//
+// Copyright (c) 2026 RetiOS contributors.
+//
+// Licensed under the Reticulum License. See LICENSE in the repository root for
+// the full license text, and NOTICE for attribution of the upstream project
+// this file is derived from.
+//
+// SPDX-License-Identifier: LicenseRef-Reticulum
+//===----------------------------------------------------------------------===//
+
+import LXMF
+import ReticulumSwift
+import XCTest
+
+@testable import RetiOS
+
+/// The extension's router and the files the app reads (RI-09 phase 2).
+final class BackgroundMessagingTests: XCTestCase {
+  private var container: URL!
+  private var paths: BackgroundMessaging.Paths!
+
+  override func setUpWithError() throws {
+    container = FileManager.default.temporaryDirectory
+      .appendingPathComponent("bgmsg-\(UUID().uuidString)", isDirectory: true)
+    paths = BackgroundMessaging.paths(in: container)
+  }
+
+  override func tearDown() {
+    try? FileManager.default.removeItem(at: container)
+  }
+
+  private func writeIdentity() throws -> Identity {
+    let identity = Identity()
+    try FileManager.default.createDirectory(
+      at: paths.identity.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try identity.write(toFile: paths.identity)
+    return identity
+  }
+
+  /// Builds a message to a delivery destination, packed as it arrives.
+  private func message(from sender: Identity, to recipient: Identity, _ content: String) throws
+    -> LXMessage
+  {
+    let source = try Destination(
+      identity: sender, direction: .in, kind: .single, appName: "lxmf", aspects: ["delivery"])
+    let destination = try Destination(
+      identity: recipient, direction: .in, kind: .single, appName: "lxmf", aspects: ["delivery"])
+    let message = LXMessage(destination: destination, source: source, content: content, title: "")
+    try message.pack()
+    return try LXMessage.unpack(XCTUnwrap(message.packed))
+  }
+
+  func testTheRouterWaitsForTheIdentityCopy() throws {
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    XCTAssertFalse(node.reload())
+    XCTAssertNil(node.deliveryHash)
+
+    let identity = try writeIdentity()
+    XCTAssertTrue(node.reload())
+    XCTAssertEqual(
+      node.deliveryHash,
+      Destination.hash(identity: identity, appName: "lxmf", aspects: ["delivery"]))
+  }
+
+  func testTheRouterKeepsItsStateInTheContainer() throws {
+    _ = try writeIdentity()
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    XCTAssertTrue(node.reload())
+    XCTAssertEqual(node.router?.storagePath, paths.lxmf.path)
+  }
+
+  func testAReceivedMessageReachesTheAppThroughTheInbox() throws {
+    let me = try writeIdentity()
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    var banners: [(String, String, String)] = []
+    node.notify = { banners.append(($0, $1, $2)) }
+    XCTAssertTrue(node.reload())
+
+    let sender = Identity()
+    let incoming = try message(from: sender, to: me, "hello while closed")
+    node.router?.onMessageReceived?(incoming)
+    node.flushNotifications()
+
+    var imported: [LXMessage] = []
+    BackgroundMessaging.importInbox(paths) { imported.append(contentsOf: $0) }
+    XCTAssertEqual(imported.map(\.hash), [incoming.hash])
+    XCTAssertEqual(imported.first?.contentAsString, "hello while closed")
+    XCTAssertEqual(imported.first?.state, .delivered)
+    XCTAssertTrue(BackgroundMessaging.pending(in: paths.inbox).isEmpty, "imported files stay")
+
+    let senderHex = incoming.sourceHash.map { String(format: "%02x", $0) }.joined()
+    XCTAssertEqual(banners.count, 1)
+    XCTAssertEqual(banners.first?.1, "hello while closed")
+    XCTAssertEqual(banners.first?.2, senderHex)
+  }
+
+  func testABurstPostsOneSummaryBanner() throws {
+    let me = try writeIdentity()
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    var banners: [(String, String, String)] = []
+    node.notify = { banners.append(($0, $1, $2)) }
+    XCTAssertTrue(node.reload())
+    let sender = Identity()
+    for n in 0..<5 { node.router?.onMessageReceived?(try message(from: sender, to: me, "m\(n)")) }
+    node.flushNotifications()
+    XCTAssertEqual(banners.count, 1)
+    XCTAssertEqual(banners.first?.1, "5 new messages")
+  }
+
+  func testSendingToAnUnknownPeerAsksForItsPath() throws {
+    _ = try writeIdentity()
+    let node = BackgroundRouter(transport: Transport(), paths: paths, recall: { _ in nil })
+    XCTAssertTrue(node.reload())
+    let reply = node.handle(
+      .send(destination: Data(repeating: 7, count: 16), title: "", content: "hi"))
+    XCTAssertEqual(reply, .unknownPeer)
+  }
+
+  func testASendAnswersItsHashAndReportsEachState() throws {
+    _ = try writeIdentity()
+    let peer = Identity()
+    let peerHash = Destination.hash(identity: peer, appName: "lxmf", aspects: ["delivery"])
+    let node = BackgroundRouter(
+      transport: Transport(), paths: paths, recall: { $0 == peerHash ? peer : nil })
+    XCTAssertTrue(node.reload())
+
+    let reply = node.handle(.send(destination: peerHash, title: "t", content: "out"))
+    let hash = try XCTUnwrap(reply.messageHash)
+    XCTAssertNil(reply.error)
+    XCTAssertEqual(BackgroundMessaging.takeStates(paths)[hash], .outbound)
+    XCTAssertTrue(BackgroundMessaging.takeStates(paths).isEmpty, "taken states stay")
+  }
+
+  func testRequestsBeforeTheIdentityAnswerNotRunning() {
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    XCTAssertEqual(node.handle(.announce), .notRunning)
+  }
+
+  func testTheConfigNamesTheAnnounceAndSetsThePropagationNode() throws {
+    _ = try writeIdentity()
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    XCTAssertTrue(node.reload())
+    let pn = Data(repeating: 9, count: 16)
+    try BackgroundMessaging.write(
+      .init(displayName: "Pocket", propagationNode: pn.hexString), to: paths)
+    XCTAssertTrue(node.reload())
+
+    let hash = try XCTUnwrap(node.deliveryHash)
+    XCTAssertEqual(
+      displayNameFromAppData(node.router?.getAnnounceAppData(destinationHash: hash)), "Pocket")
+    XCTAssertEqual(node.router?.outboundPropagationNode, pn)
+  }
+
+  func testRequestsSurviveTheProviderMessageEncoding() throws {
+    let requests: [BackgroundMessaging.Request] = [
+      .send(destination: Data([1, 2]), title: "a", content: "b"), .reload, .announce, .sync,
+      .cancelSync, .syncState,
+    ]
+    for request in requests {
+      let data = try JSONEncoder().encode(request)
+      XCTAssertEqual(
+        try JSONDecoder().decode(BackgroundMessaging.Request.self, from: data), request)
+    }
+  }
+
+  func testTheSyncStateSurvivesTheReply() throws {
+    _ = try writeIdentity()
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    XCTAssertTrue(node.reload())
+    let reply = node.handle(.syncState)
+    XCTAssertEqual(reply.syncState.flatMap(PropagationTransferState.init(name:)), .idle)
+    XCTAssertEqual(
+      PropagationTransferState(name: "\(PropagationTransferState.receiving)"), .receiving)
+    XCTAssertNil(PropagationTransferState(name: "nonsense"))
+  }
+
+  func testTheLXMFFolderMovesIntoTheContainerOnce() throws {
+    let old = container.appendingPathComponent("documents/lxmf", isDirectory: true)
+    let new = container.appendingPathComponent("group/lxmf", isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: old.appendingPathComponent("ratchets"), withIntermediateDirectories: true)
+    XCTAssertEqual(StackController.migrateStorage(from: old, to: new), new)
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: new.appendingPathComponent("ratchets").path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+  }
+
+  // MARK: - Schedule
+
+  func testItAnnouncesOnceAGatewayIsUpAndAgainWhenOneReconnects() throws {
+    _ = try writeIdentity()
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    XCTAssertTrue(node.reload())
+    let start = Date()
+
+    XCTAssertEqual(node.due(online: [], now: start), [], "nothing to announce on")
+    XCTAssertEqual(node.due(online: ["Gateway"], now: start), [.announce])
+    XCTAssertEqual(node.due(online: ["Gateway"], now: start + 60), [])
+    XCTAssertEqual(node.due(online: [], now: start + 120), [])
+    XCTAssertEqual(node.due(online: ["Gateway"], now: start + 180), [.announce], "reconnected")
+    XCTAssertEqual(
+      node.due(online: ["Gateway"], now: start + 180 + 6 * 3_600), [.announce], "interval")
+  }
+
+  func testItSyncsOnTheHourOnlyWithAPropagationNode() throws {
+    _ = try writeIdentity()
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    XCTAssertTrue(node.reload())
+    let start = Date()
+    XCTAssertFalse(node.due(online: ["Gateway"], now: start).contains(.sync))
+
+    try BackgroundMessaging.write(
+      .init(propagationNode: Data(repeating: 9, count: 16).hexString), to: paths)
+    XCTAssertTrue(node.reload())
+    XCTAssertTrue(node.due(online: ["Gateway"], now: start + 1).contains(.sync))
+    XCTAssertFalse(node.due(online: ["Gateway"], now: start + 60).contains(.sync))
+    XCTAssertTrue(node.due(online: ["Gateway"], now: start + 3_602).contains(.sync))
+  }
+
+  func testAnnouncingCanBeTurnedOff() throws {
+    _ = try writeIdentity()
+    try BackgroundMessaging.write(.init(announce: false), to: paths)
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    XCTAssertTrue(node.reload())
+    XCTAssertEqual(node.due(online: ["Gateway"], now: Date()), [])
+  }
+}

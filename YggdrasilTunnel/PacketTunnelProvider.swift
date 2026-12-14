@@ -25,6 +25,7 @@ import Foundation
 //
 import NetworkExtension
 import ReticulumSwift
+import UserNotifications
 import Yggdrasil
 
 class PacketTunnelProvider: NEPacketTunnelProvider {
@@ -38,6 +39,10 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   /// start went.
   private var instance: InstanceConnection?
   private var instanceStatus = "not started"
+  /// The LXMF router that owns the user's delivery destination (RI-09 phase 2), and the timer
+  /// that runs its schedule.
+  private var messaging: BackgroundRouter?
+  private var schedule: DispatchSourceTimer?
 
   // MARK: - Tunnel lifecycle
 
@@ -124,6 +129,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     NSLog("YggdrasilTunnel: stopping (reason \(reason.rawValue))")
     if yggdrasilRunning { try? yggdrasil.stop() }
     yggdrasilRunning = false
+    schedule?.cancel()
+    schedule = nil
+    messaging = nil
     instance?.stop()
     instance = nil
     super.stopTunnel(with: reason, completionHandler: completionHandler)
@@ -135,6 +143,12 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     _ messageData: Data,
     completionHandler: ((Data?) -> Void)? = nil
   ) {
+    if let request = try? JSONDecoder().decode(BackgroundMessaging.Request.self, from: messageData)
+    {
+      let reply = messaging?.handle(request) ?? .notRunning
+      completionHandler?(try? JSONEncoder().encode(reply))
+      return
+    }
     let request = String(data: messageData, encoding: .utf8)
     if request == "instance" {
       completionHandler?(instanceStatus.data(using: .utf8))
@@ -180,6 +194,7 @@ extension PacketTunnelProvider {
         localSocketPath: paths.socketPath)
       instance = connection
       instanceStatus = "\(connection.role)"
+      startMessaging(on: connection.reticulum.transport, in: container)
       // Each start waits for its first dial, so keep them off the tunnel's start. One block
       // that can't be built doesn't stop the others.
       DispatchQueue.global(qos: .userInitiated).async {
@@ -197,6 +212,34 @@ extension PacketTunnelProvider {
       instanceStatus = "attach failed: \(error)"
     }
     NSLog("YggdrasilTunnel: shared instance \(instanceStatus) at \(paths.socketPath)")
+  }
+
+  /// Starts the LXMF router, which waits for the app's identity copy, and its schedule.
+  fileprivate func startMessaging(on transport: Transport, in container: URL) {
+    let node = BackgroundRouter(
+      transport: transport, paths: BackgroundMessaging.paths(in: container))
+    node.notify = { sender, preview, peerHash in
+      UNUserNotificationCenter.current().add(
+        BackgroundMessaging.messageNotification(
+          senderName: sender, preview: preview, peerHash: peerHash))
+    }
+    node.reload()
+    messaging = node
+    let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+    // Soon after start for the first announce, then each minute.
+    timer.schedule(deadline: .now() + 5, repeating: 60)
+    timer.setEventHandler { [weak node, weak transport] in
+      guard let node, let transport else { return }
+      let online = Set(
+        transport.interfaces.filter {
+          $0.isOnline && !($0 is PosixTCPServer) && !transport.isLocalClientInterface($0)
+        }.map(\.name))
+      for work in node.due(online: online, now: Date()) {
+        _ = node.handle(work == .announce ? .announce : .sync)
+      }
+    }
+    timer.resume()
+    schedule = timer
   }
 }
 
