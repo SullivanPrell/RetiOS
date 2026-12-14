@@ -1489,18 +1489,30 @@ final class StackController {
 
   /// Imports the messages the background node received and the states of those it sent.
   func importFromBackgroundNode() {
-    guard let container = SharedInstance.container,
-      let ingest = messageIngest, let context = modelContainer?.mainContext
-    else { return }
+    guard let container = SharedInstance.container, let ingest = messageIngest else { return }
     let paths = BackgroundMessaging.paths(in: container)
-    BackgroundMessaging.importInbox(paths) { messages in
-      for message in messages { ingest.enqueue(message) }
-      ingest.flushNow()
-    }
-    for (hash, state) in BackgroundMessaging.takeStates(paths) {
-      updateDeliveryState(messageHash: hash.hexString, state: state, context: context)
+    // Off the main thread: unpacking checks each signature, and recalling an unknown sender asks
+    // the instance over its RPC socket, synchronously. On main, a tap on a banner froze the app.
+    Self.importQueue.async { [weak self] in
+      BackgroundMessaging.importInbox(paths) { messages in
+        for message in messages { ingest.enqueue(message) }
+        ingest.flushNow()
+      }
+      let states = BackgroundMessaging.takeStates(paths)
+      guard !states.isEmpty else { return }
+      Task { @MainActor in
+        guard let self, let context = self.modelContainer?.mainContext else { return }
+        for (hash, state) in states {
+          self.updateDeliveryState(messageHash: hash.hexString, state: state, context: context)
+        }
+      }
     }
   }
+
+  /// Serializes imports, so a launch, a foreground and the node's signal don't read one file
+  /// twice.
+  private static let importQueue = DispatchQueue(
+    label: "dev.sprell.retios.background-import", qos: .userInitiated)
 
   // MARK: - Send
 
