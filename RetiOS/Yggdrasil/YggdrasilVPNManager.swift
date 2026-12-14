@@ -169,6 +169,10 @@ final class YggdrasilVPNManager {
     manager.protocolConfiguration = proto
     manager.localizedDescription = "RetiOS"
     manager.isEnabled = true
+    // iOS restarts the background node after a reboot, a jetsam kill or a network change
+    // (RI-09 step 5). A user who disconnects it in Settings turns this off.
+    manager.onDemandRules = sharedInstance ? [NEOnDemandRuleConnect()] : nil
+    manager.isOnDemandEnabled = sharedInstance
 
     do {
       try await manager.saveToPreferences()
@@ -184,15 +188,27 @@ final class YggdrasilVPNManager {
           try? await Task.sleep(nanoseconds: 100_000_000)
         }
       }
-      try manager.connection.startVPNTunnel()
+      // On demand may already have started it again, from the profile just saved.
+      if manager.connection.status == .disconnected { try manager.connection.startVPNTunnel() }
     } catch {
       self.lastError = error.localizedDescription
     }
   }
 
   /// Stop the tunnel but keep the profile (so it can be restarted).
+  ///
+  /// On demand goes off first, or iOS would start the tunnel again at once.
   func stopTunnel() {
-    manager?.connection.stopVPNTunnel()
+    guard let manager else { return }
+    guard manager.isOnDemandEnabled else {
+      manager.connection.stopVPNTunnel()
+      return
+    }
+    manager.isOnDemandEnabled = false
+    Task {
+      try? await manager.saveToPreferences()
+      manager.connection.stopVPNTunnel()
+    }
   }
 
   /// Stop and delete the VPN profile entirely.

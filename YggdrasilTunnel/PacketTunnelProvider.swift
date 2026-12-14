@@ -151,7 +151,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     }
     let request = String(data: messageData, encoding: .utf8)
     if request == "instance" {
-      completionHandler?(instanceStatus.data(using: .utf8))
+      // The footprint counts against the extension's limit, about 50 MiB (RI-09 step 7).
+      let footprint = Self.footprint().map { String(format: "; %.1f MB", Double($0) / 1e6) } ?? ""
+      completionHandler?((instanceStatus + footprint).data(using: .utf8))
       return
     }
     // The engine answers only once it runs.
@@ -178,6 +180,19 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 }
 
 extension PacketTunnelProvider {
+  /// This process's physical footprint, the figure jetsam compares with the limit.
+  fileprivate static func footprint() -> UInt64? {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(
+      MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    return result == KERN_SUCCESS ? info.phys_footprint : nil
+  }
+
   /// Starts the shared instance before the engine, so a bad Yggdrasil config can't stop it,
   /// then brings up the interfaces the app put in the profile.
   fileprivate func startSharedInstance(interfaces: [ReticulumConfig.InterfaceConfig]) {
