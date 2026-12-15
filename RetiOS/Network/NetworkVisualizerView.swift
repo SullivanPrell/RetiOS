@@ -80,7 +80,6 @@ struct NetworkVisualizerView: View {
     }
     .rnsScreenBackground()
     .onAppear {
-      refresh()
       // Reduce Motion keeps the active-link ring, still.
       guard !reduceMotion else { return }
       withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
@@ -89,8 +88,8 @@ struct NetworkVisualizerView: View {
     }
     .task {
       while !Task.isCancelled {
+        await refresh()
         try? await Task.sleep(for: .seconds(refreshInterval))
-        refresh()
       }
     }
     .sheet(item: $clusterDetail) { node in
@@ -514,8 +513,9 @@ struct NetworkVisualizerView: View {
 
   // MARK: Refresh
 
-  private func refresh() {
-    let live = stack.transport.map(NetworkGraph.build(transport:))
+  private func refresh() async {
+    let paths = await stack.pathTable()
+    let live = stack.transport.map { NetworkGraph.build(transport: $0, paths: paths) }
     // `-stackOffline YES` registers no interfaces, so the live graph is
     // empty and `scripts/mac-screens.sh` could only ever photograph the
     // empty state. The demo topology drives the exact same
@@ -740,7 +740,7 @@ extension NetworkGraph {
     let members: [Member]
   }
 
-  static func build(transport: Transport) -> NetworkGraph {
+  static func build(transport: Transport, paths: [RNPathTableEntry]) -> NetworkGraph {
     let activeDestHashes = Set(
       transport.links.values
         .filter { $0.status == .active }
@@ -748,26 +748,35 @@ extension NetworkGraph {
     )
 
     var membersByInterface: [String: [Member]] = [:]
-    for entry in transport.getPathTable() {
+    for entry in paths {
       let hex = entry.destinationHash.map { String(format: "%02x", $0) }.joined()
       membersByInterface[entry.interfaceName, default: []].append(
         Member(
           hashHex: hex,
           hops: entry.hops,
-          lastHeard: entry.lastHeard,
+          lastHeard: Date(timeIntervalSince1970: entry.timestamp),
           hasActiveLink: activeDestHashes.contains(hex))
       )
     }
 
-    return build(
-      interfaces: transport.interfaces.map { iface in
-        InterfaceInput(
-          name: iface.name,
-          type: ConnectionType(
-            interfaceTypeName: String(describing: type(of: iface)),
-            name: iface.name),
-          members: membersByInterface[iface.name] ?? [])
-      })
+    let own = transport.interfaces.map { iface in
+      InterfaceInput(
+        name: iface.name,
+        type: ConnectionType(
+          interfaceTypeName: String(describing: type(of: iface)),
+          name: iface.name),
+        // A path names its interface as `Type[name]`.
+        members: membersByInterface.removeValue(forKey: iface.displayName) ?? [])
+    }
+    // The background node's interfaces, which this app's transport doesn't hold.
+    let others = membersByInterface.sorted { $0.key < $1.key }.map { name, members in
+      InterfaceInput(
+        name: name,
+        type: ConnectionType(
+          interfaceTypeName: String(name.prefix { $0 != "[" }), name: name),
+        members: members)
+    }
+    return build(interfaces: own + others)
   }
 
   /// Builds the graph: the local node at center, a ring of interfaces around it, and

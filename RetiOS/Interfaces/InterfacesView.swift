@@ -155,7 +155,9 @@ struct InterfacesView: View {
       Text("Active")
     } footer: {
       Text(
-        "AutoInterface is always active. Added interfaces are restored automatically on next launch."
+        stack.inBackgroundNode
+          ? "The background node runs your saved interfaces. Nearby devices on your Wi-Fi aren't discovered automatically."
+          : "AutoInterface is always active. Added interfaces are restored automatically on next launch."
       )
     }
   }

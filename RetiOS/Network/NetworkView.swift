@@ -102,18 +102,16 @@ private struct PathTableView: View {
         }
       }
     }
-    .onAppear { refresh() }
     .task {
       while !Task.isCancelled {
+        await refresh()
         try? await Task.sleep(for: .seconds(refreshInterval))
-        refresh()
       }
     }
   }
 
-  private func refresh() {
-    guard let transport = stack.transport else { return }
-    paths = transport.getPathTable().map { entry in
+  private func refresh() async {
+    paths = await stack.pathTable().map { entry in
       let hashHex = entry.destinationHash.map { String(format: "%02x", $0) }.joined()
       return (hash: hashHex, hops: entry.hops, interface: entry.interfaceName)
     }
@@ -331,21 +329,20 @@ private struct NetworkToolsView: View {
     // Node Info counts were read once at render and never updated. Poll on
     // the same cadence as the Paths/Announces tabs so the figures stay live.
     .task {
-      refreshNodeInfo()
       while !Task.isCancelled {
+        await refreshNodeInfo()
         try? await Task.sleep(for: .seconds(infoRefreshInterval))
-        refreshNodeInfo()
       }
     }
   }
 
-  private func refreshNodeInfo() {
+  private func refreshNodeInfo() async {
     guard let transport = stack.transport else {
       if nodeInfo != nil { nodeInfo = nil }
       return
     }
     let next = NodeInfo(
-      paths: transport.getPathTable().count,
+      paths: await stack.pathTable().count,
       identities: transport.knownIdentities.count,
       interfaces: transport.interfaces.count
     )

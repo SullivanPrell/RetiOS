@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-Reticulum
 //===----------------------------------------------------------------------===//
 
+import ReticulumSwift
 import SwiftUI
 import XCTest
 
@@ -56,6 +57,26 @@ final class NetworkGraphTests: XCTestCase {
   }
 
   // MARK: - The bound
+
+  /// Paths attach to the interface they name, and a background node's interface gets a spoke.
+  func testPathsAttachToTheInterfaceTheyName() {
+    let transport = Transport()
+    let gateway = TCPClientInterface(name: "gw", host: "127.0.0.1", port: 1)
+    transport.register(interface: gateway)
+    let paths = [gateway.displayName, "BackboneInterface[node]"].enumerated().map { index, name in
+      RNPathTableEntry(
+        destinationHash: Data(repeating: UInt8(index), count: 16), timestamp: 0, via: nil, hops: 1,
+        expires: 0, interfaceName: name)
+    }
+
+    let graph = NetworkGraph.build(transport: transport, paths: paths)
+
+    XCTAssertEqual(graph.node("iface:gw")?.members.count, 1)
+    XCTAssertEqual(graph.node("iface:BackboneInterface[node]")?.members.count, 1)
+    guard case .interface(.backbone) = graph.node("iface:BackboneInterface[node]")?.kind else {
+      return XCTFail("the node's interface lost its type")
+    }
+  }
 
   /// The headline guarantee: node count is a function of interfaces and hop
   /// bands, never of how much of the mesh is known.

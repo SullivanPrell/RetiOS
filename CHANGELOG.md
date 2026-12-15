@@ -5,6 +5,19 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Changed
+
+- The background node no longer runs AutoInterface. iOS blocks its multicast on a signed build,
+  so it found no one and only used power.
+- The app doesn't ask iOS for background refreshes while the background node runs. The node
+  already syncs and posts banners.
+
+### Fixed
+
+- **The path count started at zero** each time the app opened, however long the background node
+  had run. Settings, Paths, Ping and the network map now show the node's paths.
+- The network map showed no destinations on TCP and Backbone interfaces.
+
 ## [0.15.0] - Reticulum keeps running while RetiOS is closed
 
 ### Added
