@@ -368,9 +368,9 @@ extension View {
   /// primary-action item here. With the default argument gone, screens
   /// without an action contribute nothing at all.
   @ViewBuilder
-  func rnsPinnedTitle(_ title: String) -> some View {
+  func rnsPinnedTitle(_ title: String, identityButton: Bool = true) -> some View {
     #if os(iOS)
-    rnsPinnedTitle(title) { EmptyView() }
+    rnsPinnedTitle(title, identityButton: identityButton) { EmptyView() }
     #else
     self.navigationTitle(title)
     #endif
@@ -379,6 +379,7 @@ extension View {
   @ViewBuilder
   func rnsPinnedTitle<Trailing: View>(
     _ title: String,
+    identityButton: Bool = true,
     @ViewBuilder trailing: () -> Trailing
   ) -> some View {
     #if os(iOS)
@@ -392,10 +393,13 @@ extension View {
         trailing()
           .font(.title2)
           .tint(Color.rnsAccent)
-        // The tab bar is full, so every tab root carries the way to Identity.
-        IdentityButton()
-          .font(.title2)
-          .tint(Color.rnsAccent)
+        // The tab bar is full, so every tab root carries the way to Identity, except one
+        // with its own Identity row.
+        if identityButton {
+          IdentityButton()
+            .font(.title2)
+            .tint(Color.rnsAccent)
+        }
       }
       .padding(.horizontal)
       .padding(.top, 8)

@@ -46,9 +46,9 @@ final class StackController {
   /// A user-added client interface whose config survives app restarts.
   struct SavedInterface: Codable, Identifiable {
     var id: String { name }
-    let name: String
-    let host: String
-    let port: UInt16
+    var name: String
+    var host: String
+    var port: UInt16
     var kind: SavedInterfaceKind = .tcp
 
     /// IFAC segment credentials, matching a config file's `network_name` and `passphrase`.
@@ -174,6 +174,17 @@ final class StackController {
   private(set) var i2pRestartRequired = false
   /// Saved Yggdrasil node preferences (system-VPN packet tunnel).
   private(set) var savedYggdrasilConfig: SavedYggdrasilConfig?
+  /// Whether the shared instance runs in the packet tunnel (RI-09).
+  ///
+  /// It keeps Reticulum running with the app closed. Separate from Yggdrasil: the two share
+  /// the one tunnel.
+  private(set) var backgroundNodeEnabled = UserDefaults.standard.bool(
+    forKey: StackController.backgroundNodeKey)
+  /// The tunnel's status as the Yggdrasil node's: a tunnel up only for the background node
+  /// isn't a running Yggdrasil node.
+  var yggdrasilStatus: YggdrasilVPNManager.Status {
+    savedYggdrasilConfig?.enabled == true ? yggdrasilVPN.status : .disconnected
+  }
   /// Drives the Yggdrasil packet-tunnel extension and exposes live node status.
   ///
   /// Observe this directly for address / peer updates.
@@ -196,6 +207,7 @@ final class StackController {
   nonisolated private static let savedInterfacesKey = "savedTCPInterfaces"
   private static let savedI2PConfigKey = "savedI2PConfig"
   private static let savedYggdrasilConfigKey = "savedYggdrasilConfig"
+  private static let backgroundNodeKey = "backgroundNodeEnabled"
   private static let propagationNodeKey = "propagationNodeHash"
   nonisolated private static let networkSettingsKey = "networkSettings"
 
@@ -309,6 +321,10 @@ final class StackController {
   /// Held so it
   /// outlives `bringUp`—the router's callback captures it.
   @ObservationIgnored private var messageIngest: LXMFMessageIngest?
+  /// Where imports from the background node are written.
+  @ObservationIgnored private var modelContainer: ModelContainer?
+  /// Whether the Darwin observer for the background node's writes is registered.
+  @ObservationIgnored private var messagingObserver: Bool?
   @ObservationIgnored private var notificationManager: NotificationManager?
   private static let lxmfAnnounceKey = "lxmfAnnounceEnabled"
   private static let nodeDisplayNameKey = "nodeDisplayName"
@@ -402,14 +418,18 @@ final class StackController {
     let offline = StackController.isOfflineUITestRun
     #if os(macOS)
     let useDaemon = offline ? false : await StackController.probeLocalDaemon()
+    let socketPath: String? = nil
     #else
     let useDaemon = false
+    let socketPath = offline ? nil : await backgroundNodeSocket()
     #endif
 
     let stack = Reticulum(configuration: .init(storagePath: storage))
     var clientInterface: LocalInterface?
     do {
-      if useDaemon { clientInterface = try StackController.attachToSharedInstance(stack) }
+      if useDaemon || socketPath != nil {
+        clientInterface = try StackController.attachToSharedInstance(stack, socketPath: socketPath)
+      }
       try stack.start()
       networkSettings.apply(to: stack)
 
@@ -431,6 +451,7 @@ final class StackController {
       } else if let localIf = clientInterface {
         stack.transport.register(interface: localIf)
         isClientMode = true
+        inBackgroundNode = socketPath != nil
         Reticulum.log(
           "StackController: connected to existing rnsd via LocalInterface", level: .notice)
       } else {
@@ -455,7 +476,7 @@ final class StackController {
         seedInteropInterfaceFromEnvironment()
         #endif
         var restored: [any Interface] = []
-        for saved in savedInterfaces {
+        for saved in savedInterfaces where !inBackgroundNode {
           let iface = Self.makeInterface(for: saved)
           stack.transport.register(interface: iface)
           restored.append(iface)
@@ -517,38 +538,49 @@ final class StackController {
         #if os(macOS) || os(iOS)
         loadSavedYggdrasilConfig()
         await yggdrasilVPN.refreshManager()
-        if let ygg = savedYggdrasilConfig, ygg.enabled {
-          await startYggdrasilNode()
+        if !wantsTunnel {
+          // The background node was switched off while this app ran through it.
+          if yggdrasilVPN.status.isActive { yggdrasilVPN.stopTunnel() }
+        } else if !yggdrasilVPN.status.isActive {
+          await startTunnel()
           Reticulum.log(
-            "StackController: (re)started Yggdrasil node with \(ygg.peers.count) peer(s)",
+            "StackController: (re)started the tunnel (Yggdrasil "
+              + "\(savedYggdrasilConfig?.enabled == true), background node "
+              + "\(backgroundNodeEnabled))",
             level: .notice)
         }
         #endif
       }  // !offline
 
-      let router = LXMRouter(transport: stack.transport)
-      let lxmfPath = storage.appendingPathComponent("lxmf").path
+      // In the App Group on iOS, so the background node's router keeps the ratchets peers
+      // already hold (RI-09 phase 2).
+      let lxmfPath = Self.lxmfStorage(default: storage.appendingPathComponent("lxmf")).path
       try? FileManager.default.createDirectory(atPath: lxmfPath, withIntermediateDirectories: true)
-      router.storagePath = lxmfPath
-      router.messagePath = lxmfPath
-
-      let nameForAnnounce = nodeDisplayName.isEmpty ? nil : nodeDisplayName
-      if let delivery = try? router.register(
-        identity: id, transport: stack.transport,
-        displayName: nameForAnnounce, stampValue: networkSettings.deliveryStampValue)
+      if let saved = UserDefaults.standard.string(forKey: Self.propagationNodeKey),
+        Data(hexString: saved) != nil
       {
-        lxmfDeliveryHash = delivery.hash
-        if lxmfAnnounceEnabled, !offline {
-          sendLXMFAnnounce(via: router)
-        }
+        propagationNodeHash = saved
       }
 
-      // Restore previously configured propagation node.
-      if let savedHex = UserDefaults.standard.string(forKey: Self.propagationNodeKey),
-        let data = Data(hexString: savedHex)
-      {
-        router.setOutboundPropagationNode(data)
-        propagationNodeHash = savedHex
+      // Through the background node, its router owns the delivery destination and this app
+      // runs none: two can't register one destination.
+      let router: LXMRouter? = inBackgroundNode ? nil : LXMRouter(transport: stack.transport)
+      if let router {
+        router.storagePath = lxmfPath
+        router.messagePath = lxmfPath
+        let nameForAnnounce = nodeDisplayName.isEmpty ? nil : nodeDisplayName
+        if let delivery = try? router.register(
+          identity: id, transport: stack.transport,
+          displayName: nameForAnnounce, stampValue: networkSettings.deliveryStampValue)
+        {
+          lxmfDeliveryHash = delivery.hash
+          if lxmfAnnounceEnabled, !offline {
+            sendLXMFAnnounce(via: router)
+          }
+        }
+        router.setOutboundPropagationNode(propagationNodeHash.flatMap { Data(hexString: $0) })
+      } else {
+        lxmfDeliveryHash = Destination.hash(identity: id, appName: "lxmf", aspects: ["delivery"])
       }
 
       // Wire inbound message receipt → coalesced SwiftData insert.
@@ -561,12 +593,14 @@ final class StackController {
       // LXMFMessageIngest buffers off-actor and writes one batch per
       // window, mirroring LXMFPeerAnnounceHandler.
       let myHex = id.hash.map { String(format: "%02x", $0) }.joined()
+      // The background node posts its own banners for what it receives.
       let ingest = LXMFMessageIngest(
         container: modelContext.container,
         myHash: myHex,
-        notificationManager: notificationManager)
+        notificationManager: router == nil ? nil : notificationManager)
       self.messageIngest = ingest
-      router.onMessageReceived = { message in
+      self.modelContainer = modelContext.container
+      router?.onMessageReceived = { message in
         ingest.enqueue(message)
       }
 
@@ -582,7 +616,19 @@ final class StackController {
       self.transport = stack.transport
       self.reticulum = stack
       self.isRunning = true
-      if !offline { startAnnounceTimer() }
+      // The background node announces on its own schedule.
+      if !offline, router != nil { startAnnounceTimer() }
+      if router == nil {
+        attachMessaging(identity: id)
+      } else {
+        // Back on the app's own router: collect what the node received before it stopped, and
+        // take the identity copy out of the shared container.
+        importFromBackgroundNode()
+        if let container = SharedInstance.container {
+          try? FileManager.default.removeItem(
+            at: BackgroundMessaging.paths(in: container).identity)
+        }
+      }
 
       #if DEBUG
       // Interop-test hook: when launched by `make mobile-verify`
@@ -614,10 +660,10 @@ final class StackController {
   /// Python decides the role in `__start_local_interface` (`Reticulum.py:399-458`) before
   /// `Transport.start` (`:353`), and `InstanceConnection.attach` does the same, so `start()`
   /// disables transport and skips the table restores. Register the interface after `start()`.
-  nonisolated static func attachToSharedInstance(_ stack: Reticulum, port: UInt16 = 37428) throws
-    -> LocalInterface
-  {
-    let localInterface = LocalInterface(port: port)
+  nonisolated static func attachToSharedInstance(
+    _ stack: Reticulum, port: UInt16 = 37428, socketPath: String? = nil
+  ) throws -> LocalInterface {
+    let localInterface = LocalInterface(port: port, socketPath: socketPath)
     try localInterface.start()
     stack.transport.isConnectedToSharedInstance = true
     return localInterface
@@ -688,10 +734,35 @@ final class StackController {
       name: name, host: normalizedHost, port: port, kind: kind,
       networkName: networkName, passphrase: passphrase,
       gravity: gravity, destinationCost: destinationCost, prCost: prCost)
+    save(saved)
+    startSaved(saved)
+  }
+
+  /// Replace the saved interface `name` with `edited`, which may change its type, address,
+  /// name or credentials, and restart it when the stack runs.
+  ///
+  /// A name another interface holds is refused before anything changes.
+  func updateInterface(named name: String, to edited: SavedInterface) throws {
+    if edited.name != name,
+      savedInterfaces.contains(where: { $0.name == edited.name })
+        || transport?.interfaces.contains(where: { $0.name == edited.name }) == true
+    {
+      throw StackError.duplicateName(edited.name)
+    }
+    removeInterface(named: name)
+    var saved = edited
+    saved.host = Self.normalizeHost(edited.host)
+    save(saved)
+    startSaved(saved)
+  }
+
+  /// Builds, registers and starts a saved interface on the running stack, if there is one.
+  private func startSaved(_ saved: SavedInterface) {
+    // The background node runs it, after the tunnel restarts.
+    guard let transport, !inBackgroundNode else { return }
     let iface = Self.makeInterface(for: saved)
     transport.register(interface: iface)
     interfacesRevision &+= 1
-    save(saved)
     // `start()` never throws for these kinds and waits for the initial dial.
     DispatchQueue.global(qos: .userInitiated).async { try? iface.start() }
   }
@@ -777,8 +848,26 @@ final class StackController {
     if let data = try? JSONEncoder().encode(config) {
       UserDefaults.standard.set(data, forKey: Self.savedYggdrasilConfigKey)
     }
-    if config.enabled {
-      await startYggdrasilNode()
+    await applyTunnel()
+  }
+
+  /// Turn the background node on or off, and start, restart or stop the tunnel to match.
+  ///
+  /// The app switches to or from attaching through the node the next time it opens. Until
+  /// then, a node this app runs through keeps running, or the app would lose the network.
+  func setBackgroundNode(enabled: Bool) async {
+    backgroundNodeEnabled = enabled
+    UserDefaults.standard.set(enabled, forKey: Self.backgroundNodeKey)
+    if inBackgroundNode && !enabled { return }
+    await applyTunnel()
+  }
+
+  private var wantsTunnel: Bool { savedYggdrasilConfig?.enabled == true || backgroundNodeEnabled }
+
+  /// Runs the tunnel while Yggdrasil or the background node wants it.
+  private func applyTunnel() async {
+    if wantsTunnel || inBackgroundNode {
+      await startTunnel()
     } else {
       yggdrasilVPN.stopTunnel()
     }
@@ -790,6 +879,7 @@ final class StackController {
     savedYggdrasilConfig = nil
     UserDefaults.standard.removeObject(forKey: Self.savedYggdrasilConfigKey)
     await yggdrasilVPN.removeTunnel()
+    await applyTunnel()
   }
 
   private func loadSavedYggdrasilConfig() {
@@ -801,7 +891,7 @@ final class StackController {
 
   /// Build the engine config from the saved preferences (preserving the
   /// existing node key when a profile already exists) and start the tunnel.
-  private func startYggdrasilNode() async {
+  private func startTunnel() async {
     let saved = savedYggdrasilConfig ?? SavedYggdrasilConfig()
 
     // Make sure NetworkExtension has actually been queried before deciding
@@ -834,7 +924,95 @@ final class StackController {
     config.peers = saved.peers
     config.nodeName = saved.nodeName.isEmpty ? nil : saved.nodeName
     config.setMulticastEnabled(saved.multicastEnabled)
-    await yggdrasilVPN.startTunnel(with: config)
+    await yggdrasilVPN.startTunnel(
+      with: config, yggdrasil: saved.enabled,
+      sharedInstance: backgroundNodeEnabled || inBackgroundNode,
+      // A node the app won't attach through runs nothing, so the two never both run
+      // AutoInterface or dial the same gateway.
+      interfaces: Self.backgroundNodeCarries(
+        savedInterfaces, i2pPeers: savedI2PConfig?.peers.count ?? 0)
+        ? Self.backgroundNodeInterfaces(savedInterfaces) : [])
+  }
+
+  // MARK: - Background node (RI-09)
+
+  /// Whether this app reaches the network through the background node's socket.
+  ///
+  /// When it does, the node runs the interfaces this app would. Decided at launch.
+  private(set) var inBackgroundNode = false
+
+  /// Restarts the tunnel once after a burst of interface edits, so the node runs the new set.
+  @ObservationIgnored private var tunnelRestart: Task<Void, Never>?
+
+  /// What the background node runs: AutoInterface and every saved gateway its own sockets
+  /// can reach.
+  nonisolated static func backgroundNodeInterfaces(_ saved: [SavedInterface])
+    -> [ReticulumConfig.InterfaceConfig]
+  {
+    let auto = ReticulumConfig.InterfaceConfig(
+      name: "AutoInterface", type: "AutoInterface", enabled: true, parameters: [:])
+    return [auto]
+      + saved.filter { $0.kind != .yggdrasil }.map { saved in
+        var block = saved.configBlock
+        block.parameters["target_host"] = saved.host
+        block.parameters["target_port"] = String(saved.port)
+        return block
+      }
+  }
+
+  /// Whether the background node carries every interface the app would run.
+  ///
+  /// The extension's own sockets bypass its tunnel, so it can't dial a Yggdrasil peer, and
+  /// I2P doesn't fit its memory (RI-09, "Limits found").
+  nonisolated static func backgroundNodeCarries(_ saved: [SavedInterface], i2pPeers: Int) -> Bool {
+    i2pPeers == 0 && !saved.contains { $0.kind == .yggdrasil }
+  }
+
+  /// The background node's socket once it answers, when this app should attach through it.
+  ///
+  /// Starts the tunnel when it isn't running, then waits up to five seconds for the node.
+  private func backgroundNodeSocket() async -> String? {
+    loadSavedInterfaces()
+    loadSavedI2PConfig()
+    guard backgroundNodeEnabled, let container = SharedInstance.container,
+      Self.backgroundNodeCarries(savedInterfaces, i2pPeers: savedI2PConfig?.peers.count ?? 0)
+    else { return nil }
+    loadSavedYggdrasilConfig()
+    await yggdrasilVPN.refreshManager()
+    if !yggdrasilVPN.status.isActive { await startTunnel() }
+    let path = SharedInstance.paths(in: container).socketPath
+    for _ in 0..<10 {
+      if await Task.detached(operation: { SharedInstance.probe(socketPath: path) }).value
+        == "connected"
+      {
+        return path
+      }
+      try? await Task.sleep(for: .milliseconds(500))
+    }
+    Reticulum.log(
+      "StackController: background node didn't answer; running embedded", level: .warning)
+    return nil
+  }
+
+  /// One interface's `rnstatus -A` block, from this app's stack or the background node's.
+  func statusBlock(named name: String) async -> String? {
+    if let block = transport?.rnstatusBlock(named: name) { return block }
+    guard inBackgroundNode, let container = SharedInstance.container,
+      let rpc = try? SharedInstance.controlClient(in: container)
+    else { return nil }
+    let stats = await Task.detached { try? rpc.interfaceStats() }.value
+    return stats.flatMap { Transport.rnstatusBlock(from: $0, named: name) }
+  }
+
+  /// Gives the background node the saved interfaces as they now stand.
+  private func backgroundNodeInterfacesChanged() {
+    guard wantsTunnel || inBackgroundNode else { return }
+    tunnelRestart?.cancel()
+    tunnelRestart = Task {
+      try? await Task.sleep(for: .milliseconds(300))
+      guard !Task.isCancelled else { return }
+      await applyTunnel()
+    }
   }
 
   enum StackError: LocalizedError {
@@ -947,6 +1125,7 @@ final class StackController {
 
   private func persistSavedInterfaces() {
     Self.persist(savedInterfaces, to: defaults)
+    backgroundNodeInterfacesChanged()
   }
 
   /// Writes the list with each passphrase in the Keychain.
@@ -972,6 +1151,7 @@ final class StackController {
   func setLXMFAnnounce(_ enabled: Bool) {
     lxmfAnnounceEnabled = enabled
     UserDefaults.standard.set(enabled, forKey: Self.lxmfAnnounceKey)
+    pushMessagingConfig()
     if enabled { sendLXMFAnnounce() }
   }
 
@@ -984,6 +1164,11 @@ final class StackController {
   /// Sends the LXMF announce and records when. `router` is for bring-up, before `lxmfRouter`
   /// is set.
   private func sendLXMFAnnounce(via router: LXMRouter? = nil) {
+    if inBackgroundNode {
+      lastLXMFAnnounce = Date()
+      Task { _ = await yggdrasilVPN.request(.announce) }
+      return
+    }
     guard let hash = lxmfDeliveryHash, let router = router ?? lxmfRouter,
       (try? router.announce(destinationHash: hash)) != nil
     else { return }
@@ -1012,6 +1197,7 @@ final class StackController {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     nodeDisplayName = trimmed
     UserDefaults.standard.set(trimmed, forKey: Self.nodeDisplayNameKey)
+    pushMessagingConfig()
 
     // Update the router's cached name so the next announce app data includes it.
     if let hash = lxmfDeliveryHash {
@@ -1064,18 +1250,19 @@ final class StackController {
   ///
   /// Pass a 32-character hex string to configure a node, or `nil` to clear.
   func setPropagationNode(_ hex: String?) {
-    guard let router = lxmfRouter else { return }
+    guard lxmfRouter != nil || inBackgroundNode else { return }
     if let hex, !hex.isEmpty {
       let clean = String(hex.filter { $0.isHexDigit }.prefix(32))
       guard clean.count == 32, let data = Data(hexString: clean) else { return }
-      router.setOutboundPropagationNode(data)
+      lxmfRouter?.setOutboundPropagationNode(data)
       propagationNodeHash = clean
       UserDefaults.standard.set(clean, forKey: Self.propagationNodeKey)
     } else {
-      router.setOutboundPropagationNode(nil)
+      lxmfRouter?.setOutboundPropagationNode(nil)
       propagationNodeHash = nil
       UserDefaults.standard.removeObject(forKey: Self.propagationNodeKey)
     }
+    pushMessagingConfig()
   }
 
   // MARK: - Propagation node sync
@@ -1086,13 +1273,28 @@ final class StackController {
   /// Safe to call repeatedly;
   /// no-ops if no node is configured or a sync is already running.
   func syncFromPropagationNode() {
-    guard let router = lxmfRouter, let identity,
-      router.outboundPropagationNode != nil
-    else { return }
     guard
       propagationSyncState == .idle
         || propagationSyncState == .done
         || propagationSyncState == .failed
+    else { return }
+    if inBackgroundNode {
+      guard propagationNodeHash != nil else { return }
+      let vpn = yggdrasilVPN
+      Task { _ = await vpn.request(.sync) }
+      startSyncPolling(
+        timeout: Self.syncPollTimeout,
+        read: {
+          guard let reply = await vpn.request(.syncState),
+            let state = reply.syncState.flatMap(PropagationTransferState.init(name:))
+          else { return nil }
+          return (state, reply.syncProgress ?? 0)
+        },
+        cancel: { Task { _ = await vpn.request(.cancelSync) } })
+      return
+    }
+    guard let router = lxmfRouter, let identity,
+      router.outboundPropagationNode != nil
     else { return }
     router.requestMessagesFromPropagationNode(identity: identity)
     Reticulum.log("StackController: propagation node sync requested", level: .notice)
@@ -1102,6 +1304,7 @@ final class StackController {
   /// Cancel an in-progress propagation sync.
   func cancelPropagationSync() {
     lxmfRouter?.cancelPropagationNodeRequests()
+    if inBackgroundNode { Task { _ = await yggdrasilVPN.request(.cancelSync) } }
     syncPollTask?.cancel()
     syncPollTask = nil
     propagationSyncState = .idle
@@ -1136,6 +1339,21 @@ final class StackController {
   /// a test can drive the loop against a router that never terminates without waiting out the
   /// production bound.
   func startSyncPolling(router: LXMRouter, timeout: TimeInterval) {
+    startSyncPolling(
+      timeout: timeout,
+      read: { (router.propagationTransferState, router.propagationTransferProgress) },
+      cancel: { router.cancelPropagationNodeRequests() })
+  }
+
+  /// The poll behind ``startSyncPolling(router:timeout:)``.
+  ///
+  /// It reads the state from `read`: the app's own router, or the background node's. A `nil`
+  /// read waits for the next one.
+  private func startSyncPolling(
+    timeout: TimeInterval,
+    read: @escaping () async -> (PropagationTransferState, Double)?,
+    cancel: @escaping () -> Void
+  ) {
     syncPollTask?.cancel()
     let deadline = Date().addingTimeInterval(timeout)
     syncPollTask = Task { [weak self] in
@@ -1144,18 +1362,18 @@ final class StackController {
         // Assign only on change: notifies on every assignment,
         // equal or not, so writing both unconditionally invalidated every
         // observing view twice a second for the whole sync.
-        let state = router.propagationTransferState
-        let progress = router.propagationTransferProgress
-        if self.propagationSyncState != state { self.propagationSyncState = state }
-        if self.propagationSyncProgress != progress { self.propagationSyncProgress = progress }
-        if state == .done || state == .failed {
-          self.syncPollTask = nil
-          return
+        if let (state, progress) = await read() {
+          if self.propagationSyncState != state { self.propagationSyncState = state }
+          if self.propagationSyncProgress != progress { self.propagationSyncProgress = progress }
+          if state == .done || state == .failed {
+            self.syncPollTask = nil
+            return
+          }
         }
         if Date() >= deadline {
           // The library never reached a terminal state. Stop its work as a user
           // cancel would, but report the truth: this sync did not complete.
-          router.cancelPropagationNodeRequests()
+          cancel()
           self.propagationSyncState = .failed
           self.syncPollTask = nil
           return
@@ -1218,6 +1436,84 @@ final class StackController {
     }
   }
 
+  // MARK: - Background node messaging (RI-09 phase 2)
+
+  /// The LXMF storage: the App Group's on iOS, moved there once from `old`.
+  nonisolated static func lxmfStorage(default old: URL) -> URL {
+    #if os(iOS)
+    if let container = SharedInstance.container {
+      return migrateStorage(from: old, to: BackgroundMessaging.paths(in: container).lxmf)
+    }
+    #endif
+    return old
+  }
+
+  /// Hands the background node the identity and settings, and imports what it holds.
+  private func attachMessaging(identity: Identity) {
+    guard let container = SharedInstance.container else { return }
+    let paths = BackgroundMessaging.paths(in: container)
+    do {
+      try FileManager.default.createDirectory(
+        at: paths.identity.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try identity.write(toFile: paths.identity)
+    } catch {
+      Reticulum.log(
+        "StackController: identity copy for the background node failed: \(error)", level: .error)
+    }
+    pushMessagingConfig()
+    if messagingObserver == nil {
+      let center = CFNotificationCenterGetDarwinNotifyCenter()
+      CFNotificationCenterAddObserver(
+        center, Unmanaged.passUnretained(self).toOpaque(),
+        { _, observer, _, _, _ in
+          guard let observer else { return }
+          let stack = Unmanaged<StackController>.fromOpaque(observer).takeUnretainedValue()
+          Task { @MainActor in stack.importFromBackgroundNode() }
+        }, BackgroundMessaging.changed as CFString, nil, .deliverImmediately)
+      messagingObserver = true
+    }
+    importFromBackgroundNode()
+  }
+
+  /// Writes the settings the background node's router runs with, and tells it to re-read them.
+  private func pushMessagingConfig() {
+    guard inBackgroundNode, let container = SharedInstance.container else { return }
+    let config = BackgroundMessaging.Config(
+      displayName: nodeDisplayName.isEmpty ? nil : nodeDisplayName,
+      stampValue: networkSettings.deliveryStampValue, announce: lxmfAnnounceEnabled,
+      announceInterval: AnnounceSchedule.interval, propagationNode: propagationNodeHash)
+    try? BackgroundMessaging.write(config, to: BackgroundMessaging.paths(in: container))
+    let vpn = yggdrasilVPN
+    Task { _ = await vpn.request(.reload) }
+  }
+
+  /// Imports the messages the background node received and the states of those it sent.
+  func importFromBackgroundNode() {
+    guard let container = SharedInstance.container, let ingest = messageIngest else { return }
+    let paths = BackgroundMessaging.paths(in: container)
+    // Off the main thread: unpacking checks each signature, and recalling an unknown sender asks
+    // the instance over its RPC socket, synchronously. On main, a tap on a banner froze the app.
+    Self.importQueue.async { [weak self] in
+      BackgroundMessaging.importInbox(paths) { messages in
+        for message in messages { ingest.enqueue(message) }
+        ingest.flushNow()
+      }
+      let states = BackgroundMessaging.takeStates(paths)
+      guard !states.isEmpty else { return }
+      Task { @MainActor in
+        guard let self, let context = self.modelContainer?.mainContext else { return }
+        for (hash, state) in states {
+          self.updateDeliveryState(messageHash: hash.hexString, state: state, context: context)
+        }
+      }
+    }
+  }
+
+  /// Serializes imports, so a launch, a foreground and the node's signal don't read one file
+  /// twice.
+  private static let importQueue = DispatchQueue(
+    label: "dev.sprell.retios.background-import", qos: .userInitiated)
+
   // MARK: - Send
 
   /// Enqueue an outbound LXMF message and record it in SwiftData.
@@ -1229,6 +1525,10 @@ final class StackController {
   ) throws {
     // Throw rather than silently return: a bare `return` here made the
     // compose UI report success even though nothing was sent (stack not up).
+    if inBackgroundNode {
+      try sendThroughBackgroundNode(content: content, title: title, to: peerHash, context: context)
+      return
+    }
     guard let router = lxmfRouter, let identity = identity else {
       throw StackError.notRunning
     }
@@ -1298,6 +1598,65 @@ final class StackController {
     )
     context.insert(entity)
     try? context.save()
+  }
+
+  /// Sends an undelivered message again after forgetting the peer's path and asking for a new
+  /// one, as LXMF does itself on a path that stopped working (`LXMRouter.py:3124-3135`).
+  ///
+  /// Cancels the original if it's still queued. The failed bubble is replaced only once the
+  /// new message is queued, so a resend that can't go out keeps the text.
+  func resendWithFreshPath(_ message: MessageEntity, context: ModelContext) async throws {
+    guard let peer = Data(hexString: message.recipientHash) else { return }
+    // A provisional `pending-…` hash names no queued message.
+    let cancelling = Data(hexString: message.messageHash)
+    if inBackgroundNode {
+      _ = await yggdrasilVPN.request(.dropPath(destination: peer, cancelling: cancelling))
+    } else {
+      if let cancelling { lxmfRouter?.cancelOutbound(messageID: cancelling) }
+      // shortcut: attached to a macOS rnsd this drops only the local path, as `Reticulum.dropPath`
+      // has no RPC route yet; route it through the instance once it does, as Python does.
+      transport?.dropPath(for: peer)
+      try? transport?.requestPath(for: peer)
+    }
+    try send(content: message.content, title: message.title, to: peer, context: context)
+    context.delete(message)
+    try? context.save()
+  }
+
+  /// The background node sends; the bubble appears now and takes the message's hash when the
+  /// node answers, so its state updates find it.
+  private func sendThroughBackgroundNode(
+    content: String, title: String, to peerHash: Data, context: ModelContext
+  ) throws {
+    guard let identity else { throw StackError.notRunning }
+    // Checked here too, so the compose UI still says why, before the node is asked.
+    guard Identity.recall(destinationHash: peerHash) != nil else {
+      try? transport?.requestPath(for: peerHash)
+      throw SendError.unknownPeer
+    }
+    let provisional = "pending-\(UUID().uuidString)"
+    context.insert(
+      MessageEntity(
+        messageHash: provisional, conversationHash: peerHash.hexString,
+        senderHash: identity.hash.hexString, recipientHash: peerHash.hexString, title: title,
+        content: content, timestamp: Date(), isOutbound: true,
+        deliveryState: Int16(LXMessage.State.outbound.rawValue)))
+    try? context.save()
+    let container = context.container
+    let vpn = yggdrasilVPN
+    Task { @MainActor in
+      let reply = await vpn.request(.send(destination: peerHash, title: title, content: content))
+      let context = container.mainContext
+      let descriptor = FetchDescriptor<MessageEntity>(
+        predicate: #Predicate { $0.messageHash == provisional })
+      guard let entity = try? context.fetch(descriptor).first else { return }
+      if let hash = reply?.messageHash {
+        entity.messageHash = hash.hexString
+      } else {
+        entity.deliveryState = Int16(LXMessage.State.failed.rawValue)
+      }
+      try? context.save()
+    }
   }
 
   // MARK: - Private helpers
@@ -1395,5 +1754,17 @@ enum IfacPassphraseStore {
     query[kSecValueData as String] = Data(passphrase.utf8)
     query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
     return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+  }
+}
+
+extension MessageEntity {
+  /// Whether "Resend with fresh path" applies: an outbound message no proof came back for.
+  ///
+  /// `.sent` is opportunistic and can't be proved, so it's done.
+  var canResendWithFreshPath: Bool {
+    guard isOutbound, let raw = UInt8(exactly: deliveryState),
+      let state = LXMessage.State(rawValue: raw)
+    else { return false }
+    return ![.delivered, .sent].contains(state)
   }
 }

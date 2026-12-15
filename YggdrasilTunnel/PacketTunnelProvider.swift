@@ -24,12 +24,25 @@ import Foundation
 //  from the VPN profile's providerConfiguration and hands it to the engine.
 //
 import NetworkExtension
+import ReticulumSwift
+import UserNotifications
 import Yggdrasil
 
 class PacketTunnelProvider: NEPacketTunnelProvider {
 
   /// The embedded yggdrasil-go node (gomobile-bound).
   private var yggdrasil = MobileYggdrasil()
+  /// Whether the engine started; it isn't queried otherwise.
+  private var yggdrasilRunning = false
+
+  /// The shared instance the app attaches to over the App Group socket (RI-09), and how its
+  /// start went.
+  private var instance: InstanceConnection?
+  private var instanceStatus = "not started"
+  /// The LXMF router that owns the user's delivery destination (RI-09 phase 2), and the timer
+  /// that runs its schedule.
+  private var messaging: BackgroundRouter?
+  private var schedule: DispatchSourceTimer?
 
   // MARK: - Tunnel lifecycle
 
@@ -37,10 +50,21 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     options: [String: NSObject]?,
     completionHandler: @escaping (Error?) -> Void
   ) {
-    guard let proto = protocolConfiguration as? NETunnelProviderProtocol,
-      let providerConfiguration = proto.providerConfiguration,
-      let configJSON = providerConfiguration["json"] as? Data
-    else {
+    let providerConfiguration = (protocolConfiguration as? NETunnelProviderProtocol)?
+      .providerConfiguration
+    let plan = SharedInstance.TunnelPlan(providerConfiguration: providerConfiguration)
+    if plan.sharedInstance {
+      startSharedInstance(
+        interfaces: SharedInstance.interfaces(providerConfiguration: providerConfiguration))
+    }
+    guard plan.yggdrasil else {
+      // The background node alone: a tunnel with no addresses or routes carries no traffic.
+      setTunnelNetworkSettings(NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")) {
+        completionHandler($0)
+      }
+      return
+    }
+    guard let configJSON = providerConfiguration?["json"] as? Data else {
       NSLog("YggdrasilTunnel: missing provider configuration JSON")
       completionHandler(YggdrasilTunnelError.missingConfiguration)
       return
@@ -88,6 +112,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
       }
       do {
         try self.yggdrasil.takeOverTUN(fd)
+        self.yggdrasilRunning = true
         NSLog("YggdrasilTunnel: started")
         completionHandler(nil)
       } catch {
@@ -102,7 +127,13 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     completionHandler: @escaping () -> Void
   ) {
     NSLog("YggdrasilTunnel: stopping (reason \(reason.rawValue))")
-    try? yggdrasil.stop()
+    if yggdrasilRunning { try? yggdrasil.stop() }
+    yggdrasilRunning = false
+    schedule?.cancel()
+    schedule = nil
+    messaging = nil
+    instance?.stop()
+    instance = nil
     super.stopTunnel(with: reason, completionHandler: completionHandler)
   }
 
@@ -112,7 +143,24 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     _ messageData: Data,
     completionHandler: ((Data?) -> Void)? = nil
   ) {
+    if let request = try? JSONDecoder().decode(BackgroundMessaging.Request.self, from: messageData)
+    {
+      let reply = messaging?.handle(request) ?? .notRunning
+      completionHandler?(try? JSONEncoder().encode(reply))
+      return
+    }
     let request = String(data: messageData, encoding: .utf8)
+    if request == "instance" {
+      // The footprint counts against the extension's limit, about 50 MiB (RI-09 step 7).
+      let footprint = Self.footprint().map { String(format: "; %.1f MB", Double($0) / 1e6) } ?? ""
+      completionHandler?((instanceStatus + footprint).data(using: .utf8))
+      return
+    }
+    // The engine answers only once it runs.
+    guard yggdrasilRunning else {
+      completionHandler?(nil)
+      return
+    }
     switch request {
     case "address":
       completionHandler?(yggdrasil.getAddressString().data(using: .utf8))
@@ -128,6 +176,88 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     default:
       completionHandler?(nil)
     }
+  }
+}
+
+extension PacketTunnelProvider {
+  /// This process's physical footprint, the figure jetsam compares with the limit.
+  fileprivate static func footprint() -> UInt64? {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(
+      MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    return result == KERN_SUCCESS ? info.phys_footprint : nil
+  }
+
+  /// Starts the shared instance before the engine, so a bad Yggdrasil config can't stop it,
+  /// then brings up the interfaces the app put in the profile.
+  fileprivate func startSharedInstance(interfaces: [ReticulumConfig.InterfaceConfig]) {
+    guard instance == nil else { return }
+    guard let container = SharedInstance.container else {
+      instanceStatus = "no App Group container"
+      NSLog("YggdrasilTunnel: shared instance: \(instanceStatus)")
+      return
+    }
+    let paths = SharedInstance.paths(in: container)
+    do {
+      let connection = try InstanceConnection.attach(
+        configDirectory: paths.configDirectory, synthesizeInterfaces: false,
+        localSocketPath: paths.socketPath)
+      instance = connection
+      instanceStatus = "\(connection.role)"
+      startMessaging(on: connection.reticulum.transport, in: container)
+      // Each start waits for its first dial, so keep them off the tunnel's start. One block
+      // that can't be built doesn't stop the others.
+      DispatchQueue.global(qos: .userInitiated).async {
+        for block in interfaces {
+          var config = ReticulumConfig.parse("")
+          config.interfaces = [block]
+          do {
+            try connection.reticulum.synthesizeInterfaces(from: config)
+          } catch {
+            NSLog("YggdrasilTunnel: interface \(block.name) failed: \(error)")
+          }
+        }
+      }
+    } catch {
+      instanceStatus = "attach failed: \(error)"
+    }
+    NSLog("YggdrasilTunnel: shared instance \(instanceStatus) at \(paths.socketPath)")
+  }
+
+  /// Starts the LXMF router, which waits for the app's identity copy, and its schedule.
+  fileprivate func startMessaging(on transport: Transport, in container: URL) {
+    let node = BackgroundRouter(
+      transport: transport, paths: BackgroundMessaging.paths(in: container))
+    node.notify = { sender, preview, peerHash in
+      UNUserNotificationCenter.current().add(
+        BackgroundMessaging.messageNotification(
+          senderName: sender, preview: preview, peerHash: peerHash))
+    }
+    node.missedCall = {
+      UNUserNotificationCenter.current().add(BackgroundMessaging.missedCallNotification())
+    }
+    node.reload()
+    messaging = node
+    let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+    // Soon after start for the first announce, then each minute.
+    timer.schedule(deadline: .now() + 5, repeating: 60)
+    timer.setEventHandler { [weak node, weak transport] in
+      guard let node, let transport else { return }
+      let online = Set(
+        transport.interfaces.filter {
+          $0.isOnline && !($0 is PosixTCPServer) && !transport.isLocalClientInterface($0)
+        }.map(\.name))
+      for work in node.due(online: online, now: Date()) {
+        _ = node.handle(work == .announce ? .announce : .sync)
+      }
+    }
+    timer.resume()
+    schedule = timer
   }
 }
 

@@ -229,6 +229,7 @@ struct RetiOSApp: App {
           #endif
           guard phase == .active else { return }
           nomadNet.reconnectHubs()
+          stack.importFromBackgroundNode()
         }
     }
     #if os(iOS)

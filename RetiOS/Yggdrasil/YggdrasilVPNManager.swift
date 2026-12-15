@@ -22,6 +22,7 @@ import Combine
 import Foundation
 import NetworkExtension
 import Observation
+import ReticulumSwift
 
 /// A single Yggdrasil peer as reported by the engine's GetPeersJSON.
 struct YggdrasilPeerInfo: Identifiable {
@@ -70,6 +71,8 @@ final class YggdrasilVPNManager {
   private(set) var publicKey: String?
   private(set) var peers: [YggdrasilPeerInfo] = []
   private(set) var lastError: String?
+  /// The extension's shared-instance state and whether the app reached it (RI-09, debug only).
+  private(set) var instanceProbe: String?
   /// True once the VPN profile has been located (or created).
   private(set) var isConfigured: Bool = false
   /// True once a `NETunnelProviderManager.loadAllFromPreferences()` has
@@ -141,8 +144,14 @@ final class YggdrasilVPNManager {
 
   // MARK: - Apply / start / stop
 
-  /// Create or update the VPN profile with `config`, then start the tunnel.
-  func startTunnel(with config: YggdrasilConfig) async {
+  /// Create or update the VPN profile, then start the tunnel, or restart it when it runs: the
+  /// extension reads the profile only at start.
+  ///
+  /// `config` is saved even when `yggdrasil` is off, because it holds the node key.
+  func startTunnel(
+    with config: YggdrasilConfig, yggdrasil: Bool, sharedInstance: Bool,
+    interfaces: [ReticulumConfig.InterfaceConfig] = []
+  ) async {
     lastError = nil
     guard let json = config.jsonData() else {
       lastError = "Could not serialize Yggdrasil configuration."
@@ -152,12 +161,18 @@ final class YggdrasilVPNManager {
     let manager = self.manager ?? NETunnelProviderManager()
     let proto = NETunnelProviderProtocol()
     proto.providerBundleIdentifier = Self.extensionBundleID
-    proto.providerConfiguration = ["json": json]
-    proto.serverAddress = "Yggdrasil"
-    proto.username = config.publicKeyHex ?? "yggdrasil"
+    proto.providerConfiguration = SharedInstance.providerConfiguration(
+      json: json, yggdrasil: yggdrasil, sharedInstance: sharedInstance, interfaces: interfaces)
+    let plan = SharedInstance.TunnelPlan(yggdrasil: yggdrasil, sharedInstance: sharedInstance)
+    proto.serverAddress = plan.serverLabel
+    proto.username = plan.account(yggdrasilKey: config.publicKeyHex)
     manager.protocolConfiguration = proto
-    manager.localizedDescription = "Yggdrasil (RetiOS)"
+    manager.localizedDescription = "RetiOS"
     manager.isEnabled = true
+    // iOS restarts the background node after a reboot, a jetsam kill or a network change
+    // (RI-09 step 5). A user who disconnects it in Settings turns this off.
+    manager.onDemandRules = sharedInstance ? [NEOnDemandRuleConnect()] : nil
+    manager.isOnDemandEnabled = sharedInstance
 
     do {
       try await manager.saveToPreferences()
@@ -167,15 +182,33 @@ final class YggdrasilVPNManager {
       self.manager = manager
       self.isConfigured = true
       self.publicKey = config.publicKeyHex
-      try manager.connection.startVPNTunnel()
+      if manager.connection.status != .disconnected && manager.connection.status != .invalid {
+        manager.connection.stopVPNTunnel()
+        for _ in 0..<50 where manager.connection.status != .disconnected {
+          try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+      }
+      // On demand may already have started it again, from the profile just saved.
+      if manager.connection.status == .disconnected { try manager.connection.startVPNTunnel() }
     } catch {
       self.lastError = error.localizedDescription
     }
   }
 
   /// Stop the tunnel but keep the profile (so it can be restarted).
+  ///
+  /// On demand goes off first, or iOS would start the tunnel again at once.
   func stopTunnel() {
-    manager?.connection.stopVPNTunnel()
+    guard let manager else { return }
+    guard manager.isOnDemandEnabled else {
+      manager.connection.stopVPNTunnel()
+      return
+    }
+    manager.isOnDemandEnabled = false
+    Task {
+      try? await manager.saveToPreferences()
+      manager.connection.stopVPNTunnel()
+    }
   }
 
   /// Stop and delete the VPN profile entirely.
@@ -235,6 +268,16 @@ final class YggdrasilVPNManager {
     {
       peers = arr.compactMap(YggdrasilPeerInfo.init(json:))
     }
+    #if DEBUG
+    let extensionSide = await sendMessage("instance", on: session).flatMap {
+      String(data: $0, encoding: .utf8)
+    }
+    let appSide = await Task.detached { () -> String in
+      guard let container = SharedInstance.container else { return "no App Group container" }
+      return SharedInstance.probe(socketPath: SharedInstance.paths(in: container).socketPath)
+    }.value
+    instanceProbe = "extension: \(extensionSide ?? "no reply"); app: \(appSide)"
+    #endif
   }
 
   /// Ask the extension to dial its peers immediately.
@@ -243,7 +286,22 @@ final class YggdrasilVPNManager {
     try? session.sendProviderMessage(Data("retry".utf8), responseHandler: nil)
   }
 
+  /// Asks the background node's LXMF router (RI-09 phase 2); `nil` when the tunnel doesn't
+  /// answer.
+  func request(_ request: BackgroundMessaging.Request) async -> BackgroundMessaging.Reply? {
+    guard let session = manager?.connection as? NETunnelProviderSession,
+      let message = try? JSONEncoder().encode(request)
+    else { return nil }
+    return await sendMessage(message, on: session).flatMap {
+      try? JSONDecoder().decode(BackgroundMessaging.Reply.self, from: $0)
+    }
+  }
+
   private func sendMessage(_ command: String, on session: NETunnelProviderSession) async -> Data? {
+    await sendMessage(Data(command.utf8), on: session)
+  }
+
+  private func sendMessage(_ message: Data, on session: NETunnelProviderSession) async -> Data? {
     await withCheckedContinuation { (cont: CheckedContinuation<Data?, Never>) in
       let responder = IPCResponder(cont)
       // NE gives no delivery guarantee: if the extension is jetsammed after
@@ -255,7 +313,7 @@ final class YggdrasilVPNManager {
         responder.finish(nil)
       }
       do {
-        try session.sendProviderMessage(Data(command.utf8)) { response in
+        try session.sendProviderMessage(message) { response in
           Task { @MainActor in responder.finish(response) }
         }
       } catch {
@@ -283,5 +341,6 @@ final class YggdrasilVPNManager {
     nodeAddress = nil
     nodeSubnet = nil
     peers = []
+    instanceProbe = nil
   }
 }

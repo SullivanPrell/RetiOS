@@ -47,10 +47,9 @@ struct SettingsView: View {
   @ViewBuilder
   private var sections: some View {
     nodeSection
-    #if os(iOS)
-    interfacesSection
-    #endif
-    networkSection
+    connectivitySection
+    messagingSection
+    advancedSection
     debugSection
     aboutSection
   }
@@ -60,7 +59,8 @@ struct SettingsView: View {
       .rnsScreenBackground()
       // Flush pinned title (no large-title dead space)—matches the other
       // tabs. Replaces `.navigationTitle`.
-      .rnsPinnedTitle("Settings")
+      // Settings lists Identity & Addresses itself.
+      .rnsPinnedTitle("Settings", identityButton: false)
       .task {
         // Initial load + periodic refresh every 5 s.
         while !Task.isCancelled {
@@ -94,8 +94,11 @@ struct SettingsView: View {
 
       #if os(macOS)
       LabeledContent("Mode") {
-        Text(stack.isClientMode ? "Daemon client" : "Embedded")
-          .foregroundStyle(.secondary)
+        Text(
+          stack.inBackgroundNode
+            ? "Background node" : stack.isClientMode ? "Daemon client" : "Embedded"
+        )
+        .foregroundStyle(.secondary)
       }
       #endif
 
@@ -119,29 +122,34 @@ struct SettingsView: View {
     }
   }
 
-  // Shown on iPhone only—iPad and macOS reach Interfaces via the sidebar.
-  private var interfacesSection: some View {
-    Section("Interfaces") {
+  /// How this device reaches the network.
+  private var connectivitySection: some View {
+    Section("Connectivity") {
+      // iPhone only: iPad and macOS reach Interfaces through the sidebar.
+      #if os(iOS)
       NavigationLink(destination: InterfacesView()) {
         Label("Interfaces", systemImage: "antenna.radiowaves.left.and.right")
+      }
+      #endif
+
+      NavigationLink(destination: BackgroundNodeView()) {
+        LabeledContent {
+          Text(stack.backgroundNodeEnabled ? "On" : "Off")
+            .foregroundStyle(.secondary)
+        } label: {
+          Label("Background Node", systemImage: "moon.circle")
+        }
+      }
+
+      LabeledContent("Known paths") {
+        Text(stack.isRunning ? "\(cachedPathCount)" : "—")
+          .foregroundStyle(.secondary)
       }
     }
   }
 
-  private var networkSection: some View {
-    Section("Network") {
-      // Lives here (rather than its own tab bar item) so the iPhone
-      // tab bar stays at 5 tabs—see `TabRootView`'s comment for why
-      // a sixth tab silently breaks navigation chrome via iOS's
-      // automatic "More" tab folding.
-      NavigationLink(destination: ToolsView()) {
-        Label("RNS Tools", systemImage: "wrench.and.screwdriver.fill")
-      }
-
-      NavigationLink(destination: StampSettingsView()) {
-        Label("Stamps & Gravity", systemImage: "seal")
-      }
-
+  private var messagingSection: some View {
+    Section("Messaging") {
       NavigationLink(destination: PropagationNodeView()) {
         LabeledContent("Propagation node") {
           if let hex = stack.propagationNodeHash {
@@ -154,10 +162,21 @@ struct SettingsView: View {
           }
         }
       }
+    }
+  }
 
-      LabeledContent("Known paths") {
-        Text(stack.isRunning ? "\(cachedPathCount)" : "—")
-          .foregroundStyle(.secondary)
+  private var advancedSection: some View {
+    Section("Advanced") {
+      NavigationLink(destination: StampSettingsView()) {
+        Label("Stamps & Gravity", systemImage: "seal")
+      }
+
+      // Lives here (rather than its own tab bar item) so the iPhone
+      // tab bar stays at 5 tabs—see `TabRootView`'s comment for why
+      // a sixth tab silently breaks navigation chrome via iOS's
+      // automatic "More" tab folding.
+      NavigationLink(destination: ToolsView()) {
+        Label("RNS Tools", systemImage: "wrench.and.screwdriver.fill")
       }
     }
   }

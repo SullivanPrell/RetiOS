@@ -132,6 +132,9 @@ final class LXMFMessageIngest: @unchecked Sendable {
     }
   }
 
+  /// Writes what's buffered now, before returning.
+  func flushNow() { queue.sync { flush() } }
+
   /// Drains the buffer and writes the whole batch in one transaction.
   ///
   /// Runs on `queue`, against the background context—never the main actor.

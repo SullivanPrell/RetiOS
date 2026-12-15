@@ -18,6 +18,7 @@ struct InterfacesView: View {
   @State private var showAddSheet = false
   @State private var showDirectorySheet = false
   @State private var showYggdrasilSheet = false
+  @State private var editing: StackController.SavedInterface?
   @State private var showYggdrasilNodeSheet = false
   @State private var showI2PSheet = false
 
@@ -45,15 +46,19 @@ struct InterfacesView: View {
         }
       }
       .sheet(isPresented: $showAddSheet) {
-        AddInterfaceSheet(mode: .tcp)
+        InterfaceEditorSheet()
           .environment(stack)
       }
       .sheet(isPresented: $showDirectorySheet) {
         InterfaceDirectorySheet()
           .environment(stack)
       }
+      .sheet(item: $editing) { saved in
+        InterfaceEditorSheet(editing: saved)
+          .environment(stack)
+      }
       .sheet(isPresented: $showYggdrasilSheet) {
-        AddInterfaceSheet(mode: .yggdrasil)
+        InterfaceEditorSheet(kind: .yggdrasil)
           .environment(stack)
       }
       .sheet(isPresented: $showYggdrasilNodeSheet) {
@@ -68,6 +73,53 @@ struct InterfacesView: View {
 
   // MARK: Active interfaces
 
+  /// A row that opens the interface's page, with Edit and Remove for a saved one.
+  @ViewBuilder
+  private func interfaceLink(name: String, @ViewBuilder label: () -> some View) -> some View {
+    let editable = stack.savedInterfaces.first(where: { $0.name == name })
+    let isSaved = editable != nil || stack.savedI2PConfig?.name == name
+    NavigationLink {
+      InterfaceDetailView(name: name)
+    } label: {
+      label()
+    }
+    // allowsFullSwipe:false so a full swipe can't silently
+    // tear down an interface; the revealed button (and the
+    // context menu) require a deliberate tap.
+    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+      if isSaved {
+        Button(role: .destructive) {
+          stack.removeInterface(named: name)
+        } label: {
+          Label("Remove", systemImage: "trash")
+        }
+      }
+      if let editable {
+        Button {
+          editing = editable
+        } label: {
+          Label("Edit", systemImage: "pencil")
+        }
+      }
+    }
+    .contextMenu {
+      if let editable {
+        Button {
+          editing = editable
+        } label: {
+          Label("Edit Interface…", systemImage: "pencil")
+        }
+      }
+      if isSaved {
+        Button(role: .destructive) {
+          stack.removeInterface(named: name)
+        } label: {
+          Label("Remove Interface", systemImage: "trash")
+        }
+      }
+    }
+  }
+
   private var activeSection: some View {
     Section {
       if stack.isRunning, let transport = stack.transport {
@@ -81,33 +133,13 @@ struct InterfacesView: View {
         // added/removed (offsets shift), corrupting remove animations
         // and swipe/context-menu state.
         ForEach(transport.interfaces, id: \.name) { iface in
-          let isSaved =
-            stack.savedInterfaces.contains(where: { $0.name == iface.name })
-            || stack.savedI2PConfig?.name == iface.name
-          NavigationLink {
-            InterfaceDetailView(name: iface.name)
-          } label: {
-            InterfaceRow(interface: iface)
-          }
-          // allowsFullSwipe:false so a full swipe can't silently
-          // tear down an interface; the revealed button (and the
-          // context menu) require a deliberate tap.
-          .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if isSaved {
-              Button(role: .destructive) {
-                stack.removeInterface(named: iface.name)
-              } label: {
-                Label("Remove", systemImage: "trash")
-              }
-            }
-          }
-          .contextMenu {
-            if isSaved {
-              Button(role: .destructive) {
-                stack.removeInterface(named: iface.name)
-              } label: {
-                Label("Remove Interface", systemImage: "trash")
-              }
+          interfaceLink(name: iface.name) { InterfaceRow(interface: iface) }
+        }
+        // The background node runs the saved gateways, so this app has no live object for them.
+        if stack.inBackgroundNode {
+          ForEach(stack.savedInterfaces, id: \.name) { saved in
+            interfaceLink(name: saved.name) {
+              LabeledContent(saved.name, value: "In background node")
             }
           }
         }
@@ -179,7 +211,7 @@ struct InterfacesView: View {
         HStack {
           Label("Yggdrasil Node", systemImage: "globe.europe.africa")
           Spacer()
-          switch stack.yggdrasilVPN.status {
+          switch stack.yggdrasilStatus {
           case .connected:
             Image(systemName: "checkmark.circle.fill")
               .foregroundStyle(Color.rnsSuccess)
@@ -235,7 +267,7 @@ struct InterfacesView: View {
         showAddSheet = true
       } label: {
         HStack {
-          Label("Add TCP / IPv6 Gateway…", systemImage: "network.badge.shield.half.filled")
+          Label("Add Interface…", systemImage: "plus.circle")
           Spacer()
         }
         .contentShape(Rectangle())
@@ -245,7 +277,7 @@ struct InterfacesView: View {
       Text("Add Interface")
     } footer: {
       Text(
-        "The public directory lists community-run gateways at directory.rns.recipes — pick one to connect with one tap. IPv4 and IPv6 addresses are both supported."
+        "The public directory lists community-run gateways at directory.rns.recipes — pick one to connect with one tap. Add Interface connects to a TCP gateway, Backbone gateway or Yggdrasil peer by address. Swipe a saved interface to edit it."
       )
     }
     .buttonStyle(.plain)
@@ -316,114 +348,156 @@ private struct InterfaceRow: View {
 
 // MARK: - Interface detail
 
-/// The interface's `rnstatus -A` block, refreshed every two seconds.
+/// The interface's `rnstatus -A` fields as a grouped list, refreshed every two seconds.
 private struct InterfaceDetailView: View {
   @Environment(StackController.self) private var stack
   let name: String
+  @State private var editing: StackController.SavedInterface?
+  @State private var block: String?
+  @State private var loaded = false
 
   var body: some View {
-    TimelineView(.periodic(from: .now, by: 2)) { _ in
-      ScrollView([.vertical, .horizontal]) {
-        Text(
-          stack.transport?.rnstatusBlock(named: name) ?? "This interface is no longer registered."
-        )
-        .font(.footnote.monospaced())
-        .textSelection(.enabled)
-        .padding()
+    Group {
+      rnsSettingsContainer {
+        if let block {
+          ForEach(InterfaceStatusRows.sections(from: block), id: \.title) { section in
+            Section(section.title) {
+              ForEach(section.rows, id: \.self) { row in
+                LabeledContent(row.label) {
+                  Text(row.value)
+                    .multilineTextAlignment(.trailing)
+                    .textSelection(.enabled)
+                }
+              }
+            }
+          }
+        } else if loaded {
+          Text("This interface is no longer registered.")
+            .foregroundStyle(.secondary)
+        } else {
+          ProgressView()
+        }
       }
-      .defaultScrollAnchor(.topLeading)
     }
     .rnsScreenBackground()
+    // The background node's stats come over RPC, so they're read off the main thread.
+    .task {
+      while !Task.isCancelled {
+        block = await stack.statusBlock(named: name)
+        loaded = true
+        try? await Task.sleep(for: .seconds(2))
+      }
+    }
     .navigationTitle(name)
     .rnsInlineNavigationTitle()
+    .toolbar {
+      if let saved = stack.savedInterfaces.first(where: { $0.name == name }) {
+        ToolbarItem(placement: .primaryAction) {
+          Button("Edit") { editing = saved }
+        }
+      }
+    }
+    .sheet(item: $editing) { saved in
+      InterfaceEditorSheet(editing: saved)
+        .environment(stack)
+    }
   }
 }
 
-// MARK: - Add interface sheet (TCP / Yggdrasil)
+// MARK: - Interface editor (add or edit a host-and-port interface)
 
-struct AddInterfaceSheet: View {
-  enum Mode {
-    case tcp, yggdrasil
+extension StackController.SavedInterfaceKind: CaseIterable {
+  static var allCases: [Self] { [.tcp, .backbone, .yggdrasil] }
 
-    var defaultName: String {
-      switch self {
-      case .tcp: return "TCP Gateway"
-      case .yggdrasil: return "Yggdrasil Peer"
-      }
-    }
-
-    var hostPlaceholder: String {
-      switch self {
-      case .tcp: return "hostname or IP (IPv4 or IPv6)"
-      case .yggdrasil: return "200:xxxx:xxxx:xxxx::1"
-      }
-    }
-
-    var title: String {
-      switch self {
-      case .tcp: return "Add TCP Gateway"
-      case .yggdrasil: return "Add Yggdrasil Peer"
-      }
-    }
-
-    var sectionHeader: String {
-      switch self {
-      case .tcp: return "TCP Gateway"
-      case .yggdrasil: return "Yggdrasil Peer"
-      }
-    }
-
-    var footerText: String {
-      switch self {
-      case .tcp:
-        return
-          "Connects RetiOS to a remote Reticulum node over TCP. Both IPv4 addresses and IPv6 addresses (with or without brackets) are accepted."
-      case .yggdrasil:
-        return
-          "Enter the Yggdrasil IPv6 address of a peer node (starts with 200:). Reticulum routes normally over the Yggdrasil IPv6 mesh."
-      }
-    }
-
-    var savedKind: StackController.SavedInterfaceKind {
-      switch self {
-      case .tcp: return .tcp
-      case .yggdrasil: return .yggdrasil
-      }
+  var displayName: String {
+    switch self {
+    case .tcp: return "TCP Gateway"
+    case .backbone: return "Backbone Gateway"
+    case .yggdrasil: return "Yggdrasil Peer"
     }
   }
 
-  let mode: Mode
+  var hostPlaceholder: String {
+    switch self {
+    case .tcp, .backbone: return "hostname or IP (IPv4 or IPv6)"
+    case .yggdrasil: return "200:xxxx:xxxx:xxxx::1"
+    }
+  }
+
+  var footerText: String {
+    switch self {
+    case .tcp:
+      return
+        "Connects to a remote Reticulum node over TCP. IPv4 and IPv6 addresses (with or without brackets) are accepted."
+    case .backbone:
+      return
+        "Connects to a remote node's BackboneInterface, which carries larger frames than a TCP gateway."
+    case .yggdrasil:
+      return
+        "Enter the Yggdrasil IPv6 address of a peer node (starts with 200:). Reticulum routes over the Yggdrasil IPv6 mesh."
+    }
+  }
+}
+
+struct InterfaceEditorSheet: View {
+  /// The saved interface being edited, or `nil` to add one.
+  let original: StackController.SavedInterface?
 
   @Environment(StackController.self) private var stack
   @Environment(\.dismiss) private var dismiss
 
-  @State private var host = ""
+  @State private var kind: StackController.SavedInterfaceKind
+  @State private var host: String
   @State private var port: String
   @State private var name: String
-  @State private var networkName = ""
-  @State private var passphrase = ""
+  @State private var networkName: String
+  @State private var passphrase: String
   @State private var gravity: Int?
   @State private var destinationCost: Double?
   @State private var prCost: Double?
   @State private var errorMessage: String?
   @FocusState private var portFocused: Bool
 
-  init(mode: Mode) {
-    self.mode = mode
-    _name = State(initialValue: mode.defaultName)
+  /// Adds an interface, starting from `kind`.
+  init(kind: StackController.SavedInterfaceKind = .tcp) {
+    original = nil
+    _kind = State(initialValue: kind)
+    _host = State(initialValue: "")
     _port = State(initialValue: "4242")
+    _name = State(initialValue: "")
+    _networkName = State(initialValue: "")
+    _passphrase = State(initialValue: "")
   }
 
-  private var canAdd: Bool {
-    !host.trimmingCharacters(in: .whitespaces).isEmpty && stack.isRunning
+  /// Edits `saved`, including its type.
+  init(editing saved: StackController.SavedInterface) {
+    original = saved
+    _kind = State(initialValue: saved.kind)
+    _host = State(initialValue: saved.host)
+    _port = State(initialValue: String(saved.port))
+    _name = State(initialValue: saved.name)
+    _networkName = State(initialValue: saved.networkName ?? "")
+    _passphrase = State(initialValue: saved.passphrase ?? "")
+    _gravity = State(initialValue: saved.gravity)
+    _destinationCost = State(initialValue: saved.destinationCost)
+    _prCost = State(initialValue: saved.prCost)
+  }
+
+  private var canSave: Bool {
+    !host.trimmingCharacters(in: .whitespaces).isEmpty && (original != nil || stack.isRunning)
   }
 
   var body: some View {
     NavigationStack {
       Form {
         Section {
-          TextField("Name", text: $name)
-          TextField("Host", text: $host, prompt: Text(mode.hostPlaceholder))
+          Picker("Type", selection: $kind) {
+            ForEach(StackController.SavedInterfaceKind.allCases, id: \.self) {
+              Text($0.displayName).tag($0)
+            }
+          }
+          TextField("Name", text: $name, prompt: Text(kind.displayName))
+          TextField("Host", text: $host, prompt: Text(kind.hostPlaceholder))
             .autocorrectionDisabled()
             .rnsNoAutocapitalization()
             #if os(iOS)
@@ -434,14 +508,12 @@ struct AddInterfaceSheet: View {
           .keyboardType(.numberPad)
             #endif
             .focused($portFocused)
-        } header: {
-          Text(mode.sectionHeader)
         } footer: {
-          if !stack.isRunning {
+          if original == nil && !stack.isRunning {
             Text("Waiting for Reticulum stack to start…")
               .foregroundStyle(Color.rnsWarning)
           } else {
-            Text(mode.footerText)
+            Text(kind.footerText)
           }
         }
 
@@ -515,15 +587,15 @@ struct AddInterfaceSheet: View {
       .formStyle(.grouped)
       .rnsScreenBackground()
       .scrollDismissesKeyboard(.interactively)
-      .navigationTitle(mode.title)
+      .navigationTitle(original == nil ? "Add Interface" : "Edit Interface")
       .rnsInlineNavigationTitle()
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") { dismiss() }
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Add") { addInterface() }
-            .disabled(!canAdd)
+          Button(original == nil ? "Add" : "Save") { save() }
+            .disabled(!canSave)
         }
         // iOS-only keyboard-accessory "Done"; see IdentityView note.
         #if os(iOS)
@@ -536,23 +608,28 @@ struct AddInterfaceSheet: View {
     }
   }
 
-  private func addInterface() {
-    let trimName =
-      name.trimmingCharacters(in: .whitespaces).isEmpty
-      ? mode.defaultName
-      : name.trimmingCharacters(in: .whitespaces)
+  private func save() {
+    let trimName = name.trimmingCharacters(in: .whitespaces)
     guard let portNum = UInt16(port), portNum > 0 else {
       errorMessage = "Port must be a number between 1 and 65535."
       return
     }
     let trimNetwork = networkName.trimmingCharacters(in: .whitespaces)
     let trimPassphrase = passphrase.trimmingCharacters(in: .whitespaces)
+    let edited = StackController.SavedInterface(
+      name: trimName.isEmpty ? kind.displayName : trimName, host: host, port: portNum,
+      kind: kind, networkName: trimNetwork.isEmpty ? nil : trimNetwork,
+      passphrase: trimPassphrase.isEmpty ? nil : trimPassphrase,
+      gravity: gravity, destinationCost: destinationCost, prCost: prCost)
     do {
-      try stack.addAndSaveInterface(
-        name: trimName, host: host, port: portNum, kind: mode.savedKind,
-        networkName: trimNetwork.isEmpty ? nil : trimNetwork,
-        passphrase: trimPassphrase.isEmpty ? nil : trimPassphrase,
-        gravity: gravity, destinationCost: destinationCost, prCost: prCost)
+      if let original {
+        try stack.updateInterface(named: original.name, to: edited)
+      } else {
+        try stack.addAndSaveInterface(
+          name: edited.name, host: edited.host, port: edited.port, kind: edited.kind,
+          networkName: edited.networkName, passphrase: edited.passphrase,
+          gravity: edited.gravity, destinationCost: edited.destinationCost, prCost: edited.prCost)
+      }
       dismiss()
     } catch {
       errorMessage = error.localizedDescription
@@ -757,7 +834,7 @@ struct YggdrasilNodeSheet: View {
       LabeledContent("Status") {
         HStack(spacing: 6) {
           Circle().fill(statusColor).frame(width: 8, height: 8)
-          Text(vpn.status.rawValue.capitalized)
+          Text(stack.yggdrasilStatus.rawValue.capitalized)
         }
       }
       if let addr = vpn.nodeAddress {
@@ -775,7 +852,7 @@ struct YggdrasilNodeSheet: View {
           Text("\(vpn.peers.filter { $0.up }.count) up / \(vpn.peers.count)")
         }
       }
-      if vpn.status == .connected {
+      if stack.yggdrasilStatus == .connected {
         Button("Retry peers now") { vpn.retryPeers() }
           .font(.caption)
       }
@@ -836,7 +913,7 @@ struct YggdrasilNodeSheet: View {
   // MARK: Derived
 
   private var statusColor: Color {
-    switch vpn.status {
+    switch stack.yggdrasilStatus {
     case .connected: return .rnsSuccess
     case .connecting, .reasserting: return .rnsWarning
     default: return .rnsTextMuted

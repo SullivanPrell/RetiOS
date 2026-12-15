@@ -249,27 +249,38 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
   ///
   /// Shows call banners too: the in-app ringing UI lives only on the Calls tab,
   /// and nothing switches to it, so the banner is the only cue elsewhere.
+  ///
+  /// The completion-handler form, called back on the main actor: the `async` form's bridge calls
+  /// UIKit's handler from a background thread, and UIKit asserts on it.
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter,
-    willPresent notification: UNNotification
-  ) async -> UNNotificationPresentationOptions {
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler:
+      @escaping @Sendable (UNNotificationPresentationOptions)
+      -> Void
+  ) {
     let peerHash =
       notification.request.content.userInfo[NotificationManager.UserInfoKey.peerHash] as? String
-    return await presentationOptions(peerHash: peerHash)
+    Task { @MainActor in completionHandler(self.presentationOptions(peerHash: peerHash)) }
   }
 
   /// Called when the user taps a notification or an action button.
+  ///
+  /// The completion-handler form, for the reason `willPresent` gives: tapping a banner crashed
+  /// the app in `-[UIApplication _performBlockAfterCATransactionCommitSynchronizes:]`.
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter,
-    didReceive response: UNNotificationResponse
-  ) async {
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+  ) {
     let content = response.notification.request.content
     let category = content.categoryIdentifier
     let actionId = response.actionIdentifier
     let peerHash = content.userInfo[NotificationManager.UserInfoKey.peerHash] as? String
     let callerHash = content.userInfo[NotificationManager.UserInfoKey.callerHash] as? String
 
-    await MainActor.run {
+    Task { @MainActor in
+      defer { completionHandler() }
       switch (category, actionId) {
 
       case (NotifCategory.call, NotifAction.acceptCall):

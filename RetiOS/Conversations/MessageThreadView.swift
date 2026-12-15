@@ -42,7 +42,8 @@ struct MessageThreadView: View {
     ScrollView {
       LazyVStack(spacing: 8) {
         ForEach(messages) { msg in
-          MessageBubble(message: msg)
+          MessageBubble(
+            message: msg, onResend: msg.canResendWithFreshPath ? { resend(msg) } : nil)
         }
       }
       .padding(.horizontal)
@@ -229,6 +230,19 @@ struct MessageThreadView: View {
     if dirty { try? context.save() }
   }
 
+  private func resend(_ message: MessageEntity) {
+    Task {
+      do {
+        try await stack.resendWithFreshPath(message, context: context)
+        errorMessage = nil
+        sentTick += 1
+      } catch {
+        errorMessage = error.localizedDescription
+        failTick += 1
+      }
+    }
+  }
+
   // `text` is trimmed and non-empty—ComposeBar guarantees this before calling.
   /// Returns whether the message was queued, so the bar keeps the draft when it wasn't.
   private func sendMessage(_ text: String) -> Bool {
@@ -364,6 +378,8 @@ private func deliveryIcon(state: Int16) -> some View {
 
 private struct MessageBubble: View {
   let message: MessageEntity
+  /// Set for an outbound message that didn't deliver.
+  var onResend: (() -> Void)?
 
   /// Lazily decode LXMF attachments from the stored packed bytes.
   private var attachments: MessageAttachments? {
@@ -406,6 +422,11 @@ private struct MessageBubble: View {
                   rnsCopyToPasteboard(message.content)
                 } label: {
                   Label("Copy", systemImage: "doc.on.doc")
+                }
+              }
+              if let onResend {
+                Button(action: onResend) {
+                  Label("Resend with Fresh Path", systemImage: "arrow.clockwise")
                 }
               }
             }
