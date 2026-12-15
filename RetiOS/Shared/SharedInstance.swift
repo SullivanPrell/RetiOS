@@ -86,14 +86,16 @@ enum SharedInstance {
   }
 
   /// The interfaces a profile asks the background node to run.
+  ///
+  /// 0.15.0 also put AutoInterface in the profile, and a tunnel that stays up keeps its old one.
   static func interfaces(providerConfiguration: [String: Any]?)
     -> [ReticulumConfig.InterfaceConfig]
   {
     let blocks = providerConfiguration?["interfaces"] as? [[String: Any]] ?? []
     return blocks.compactMap { block in
-      guard let name = block["name"] as? String, let type = block["type"] as? String else {
-        return nil
-      }
+      guard let name = block["name"] as? String, let type = block["type"] as? String,
+        type != "AutoInterface"
+      else { return nil }
       return ReticulumConfig.InterfaceConfig(
         name: name, type: type, enabled: true,
         parameters: block["parameters"] as? [String: String] ?? [:])

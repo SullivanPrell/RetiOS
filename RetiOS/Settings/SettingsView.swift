@@ -23,7 +23,7 @@ struct SettingsView: View {
   ]
 
   // Cached stats—refreshed on appear and every 5 s rather than computed in body.
-  // Calling transport.getPathTable() inline blocks the main thread for O(n) work
+  // Reading the path table inline blocks the main thread for O(n) work
   // on every re-render, causing visible hitches when typing in forms.
   @State private var cachedPathCount: Int = 0
 
@@ -64,17 +64,16 @@ struct SettingsView: View {
       .task {
         // Initial load + periodic refresh every 5 s.
         while !Task.isCancelled {
-          refreshCachedStats()
+          await refreshCachedStats()
           try? await Task.sleep(nanoseconds: 5_000_000_000)
         }
       }
   }
 
-  private func refreshCachedStats() {
-    guard let transport = stack.transport else { return }
+  private func refreshCachedStats() async {
     // Assign only on change—writing @State unconditionally re-rendered the
     // whole Settings list every 5 s even when the path count was identical.
-    let count = transport.getPathTable().count
+    let count = await stack.pathTable().count
     if cachedPathCount != count { cachedPathCount = count }
   }
 

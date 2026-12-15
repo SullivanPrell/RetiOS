@@ -84,7 +84,7 @@ final class SharedInstanceTests: XCTestCase {
 
   // MARK: - The background node's interfaces (RI-09 step 3)
 
-  func testBackgroundNodeRunsAutoAndEveryGatewayItCanDial() {
+  func testBackgroundNodeRunsEveryGatewayItCanDial() {
     let saved: [StackController.SavedInterface] = [
       .init(name: "gw", host: "example.net", port: 4242, passphrase: "a#b"),
       .init(name: "bb", host: "2001:db8::1", port: 4243, kind: .backbone),
@@ -92,13 +92,12 @@ final class SharedInstanceTests: XCTestCase {
     ]
     let blocks = StackController.backgroundNodeInterfaces(saved)
 
-    XCTAssertEqual(blocks.map(\.name), ["AutoInterface", "gw", "bb"])
-    XCTAssertEqual(
-      blocks.map(\.type), ["AutoInterface", "TCPClientInterface", "BackboneInterface"])
-    XCTAssertEqual(blocks[1]["target_host"], "example.net")
-    XCTAssertEqual(blocks[1].int("target_port"), 4242)
-    XCTAssertEqual(blocks[1]["passphrase"], "a#b")
-    XCTAssertEqual(blocks[2]["target_host"], "2001:db8::1")
+    XCTAssertEqual(blocks.map(\.name), ["gw", "bb"])
+    XCTAssertEqual(blocks.map(\.type), ["TCPClientInterface", "BackboneInterface"])
+    XCTAssertEqual(blocks[0]["target_host"], "example.net")
+    XCTAssertEqual(blocks[0].int("target_port"), 4242)
+    XCTAssertEqual(blocks[0]["passphrase"], "a#b")
+    XCTAssertEqual(blocks[1]["target_host"], "2001:db8::1")
   }
 
   func testProfileCarriesTheInterfacesUnchanged() {
@@ -116,6 +115,53 @@ final class SharedInstanceTests: XCTestCase {
     XCTAssertEqual(read.first?.parameters, blocks[0].parameters)
     XCTAssertEqual(read.first?.enabled, true)
     XCTAssertEqual(SharedInstance.interfaces(providerConfiguration: nil).count, 0)
+  }
+
+  /// A tunnel that stays up keeps its old profile, and 0.15.0 put AutoInterface in it.
+  func testAnOldProfilesAutoInterfaceIsSkipped() {
+    let blocks = ["AutoInterface", "TCPClientInterface"].map {
+      ReticulumConfig.InterfaceConfig(name: $0, type: $0, enabled: true, parameters: [:])
+    }
+    let profile = SharedInstance.providerConfiguration(
+      json: Data(), yggdrasil: false, sharedInstance: true, interfaces: blocks)
+    XCTAssertEqual(
+      SharedInstance.interfaces(providerConfiguration: profile).map(\.type),
+      ["TCPClientInterface"])
+  }
+
+  /// An app that just attached has an empty table of its own, and lists the node's paths.
+  func testPathsComeFromTheBackgroundNode() async throws {
+    let container = URL(fileURLWithPath: "/tmp/rt-\(UUID().uuidString.prefix(8))")
+    defer { try? FileManager.default.removeItem(at: container) }
+    let paths = SharedInstance.paths(in: container)
+    try FileManager.default.createDirectory(
+      at: paths.configDirectory, withIntermediateDirectories: true)
+    let node = try InstanceConnection.attach(
+      configDirectory: paths.configDirectory, synthesizeInterfaces: false,
+      localSocketPath: paths.socketPath)
+    defer { node.stop() }
+    node.reticulum.transport.stamps.enforced = false
+    let peer = Transport()
+    peer.stamps.stampDestinations = false  // A Debug build takes seconds to grind one.
+    let link = LocalInterface(name: "peer", socketPath: paths.socketPath)
+    peer.register(interface: link)
+    try link.start()
+    defer { link.stop() }
+    let destination = try Destination(
+      identity: Identity(), direction: .in, kind: .single, appName: "test", aspects: ["path"])
+    peer.register(destination: destination)
+    try peer.announce(destination: destination)
+    let deadline = Date().addingTimeInterval(5)
+    while node.reticulum.transport.getPathTable().isEmpty, Date() < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+
+    let app = Transport()
+    let rpc = try SharedInstance.controlClient(in: container)
+    let nodePaths = await StackController.pathTable(of: app, node: rpc)
+    XCTAssertEqual(nodePaths.map(\.destinationHash), [destination.hash])
+    let ownPaths = await StackController.pathTable(of: app, node: nil)
+    XCTAssertEqual(ownPaths.count, 0)
   }
 
   func testTheAppAttachesOnlyWhenTheNodeCarriesEveryInterface() {

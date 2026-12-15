@@ -225,7 +225,7 @@ struct RetiOSApp: App {
         .onChange(of: scenePhase) { _, phase in
           guard !StackController.isOfflineUITestRun else { return }
           #if os(iOS)
-          if phase == .background { StackController.scheduleBackgroundRefresh() }
+          if phase == .background { stack.scheduleBackgroundRefresh() }
           #endif
           guard phase == .active else { return }
           nomadNet.reconnectHubs()

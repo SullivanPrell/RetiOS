@@ -927,8 +927,8 @@ final class StackController {
     await yggdrasilVPN.startTunnel(
       with: config, yggdrasil: saved.enabled,
       sharedInstance: backgroundNodeEnabled || inBackgroundNode,
-      // A node the app won't attach through runs nothing, so the two never both run
-      // AutoInterface or dial the same gateway.
+      // A node the app won't attach through runs nothing, so the two never both dial the
+      // same gateway.
       interfaces: Self.backgroundNodeCarries(
         savedInterfaces, i2pPeers: savedI2PConfig?.peers.count ?? 0)
         ? Self.backgroundNodeInterfaces(savedInterfaces) : [])
@@ -944,20 +944,19 @@ final class StackController {
   /// Restarts the tunnel once after a burst of interface edits, so the node runs the new set.
   @ObservationIgnored private var tunnelRestart: Task<Void, Never>?
 
-  /// What the background node runs: AutoInterface and every saved gateway its own sockets
-  /// can reach.
+  /// What the background node runs: every saved gateway its own sockets can reach.
+  ///
+  /// shortcut: no AutoInterface, whose beacons iOS drops without the multicast entitlement while
+  /// they wake the phone every 1.6 s; add it back when `YggdrasilTunnel.entitlements` has it.
   nonisolated static func backgroundNodeInterfaces(_ saved: [SavedInterface])
     -> [ReticulumConfig.InterfaceConfig]
   {
-    let auto = ReticulumConfig.InterfaceConfig(
-      name: "AutoInterface", type: "AutoInterface", enabled: true, parameters: [:])
-    return [auto]
-      + saved.filter { $0.kind != .yggdrasil }.map { saved in
-        var block = saved.configBlock
-        block.parameters["target_host"] = saved.host
-        block.parameters["target_port"] = String(saved.port)
-        return block
-      }
+    saved.filter { $0.kind != .yggdrasil }.map { saved in
+      var block = saved.configBlock
+      block.parameters["target_host"] = saved.host
+      block.parameters["target_port"] = String(saved.port)
+      return block
+    }
   }
 
   /// Whether the background node carries every interface the app would run.
@@ -1002,6 +1001,27 @@ final class StackController {
     else { return nil }
     let stats = await Task.detached { try? rpc.interfaceStats() }.value
     return stats.flatMap { Transport.rnstatusBlock(from: $0, named: name) }
+  }
+
+  /// Every known path: the background node's when this app runs through it, else its own.
+  ///
+  /// The app's own table starts empty at each launch, however long the node has run.
+  func pathTable() async -> [RNPathTableEntry] {
+    guard let transport else { return [] }
+    let node =
+      inBackgroundNode
+      ? SharedInstance.container.flatMap { try? SharedInstance.controlClient(in: $0) } : nil
+    return await Self.pathTable(of: transport, node: node)
+  }
+
+  /// `nonisolated` and `async`, so the blocking read runs off the main thread.
+  nonisolated static func pathTable(of transport: Transport, node: RPCClient?) async
+    -> sending [RNPathTableEntry]
+  {
+    if let rows = try? node?.pathTable(), let paths = RNPathTableEntry.decodeTable(rows) {
+      return paths
+    }
+    return transport.getPathTable().map { RNPathTableEntry($0, resolvingNamesWith: nil) }
   }
 
   /// Gives the background node the saved interfaces as they now stand.
@@ -1402,8 +1422,15 @@ final class StackController {
   static let backgroundRefreshTaskID = "dev.sprell.retios.refresh"
 
   /// Ask iOS for the next background refresh. iOS picks the actual time.
-  static func scheduleBackgroundRefresh() {
-    let request = BGAppRefreshTaskRequest(identifier: backgroundRefreshTaskID)
+  ///
+  /// The background node syncs and posts banners itself, so an app running through it asks for
+  /// none.
+  func scheduleBackgroundRefresh() {
+    guard !inBackgroundNode else {
+      BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundRefreshTaskID)
+      return
+    }
+    let request = BGAppRefreshTaskRequest(identifier: Self.backgroundRefreshTaskID)
     request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
     do {
       try BGTaskScheduler.shared.submit(request)
@@ -1421,8 +1448,10 @@ final class StackController {
     async
   {
     guard !Self.isOfflineUITestRun else { return }
-    Self.scheduleBackgroundRefresh()
+    scheduleBackgroundRefresh()
     await bringUp(modelContext: container.mainContext, notificationManager: notificationManager)
+    // A cold launch learns only now that the node is running.
+    guard !inBackgroundNode else { return scheduleBackgroundRefresh() }
     syncFromPropagationNode()
     // iOS allows about 30 s per refresh.
     await waitForSyncPoll(budget: 25)
