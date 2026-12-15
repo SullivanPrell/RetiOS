@@ -5,6 +5,39 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+## [0.15.0] - Reticulum keeps running while RetiOS is closed
+
+### Added
+
+- **A background node.** Settings ▸ Background Node runs Reticulum in the app's network
+  extension, so your interfaces stay connected and peers keep a path to you after iOS suspends
+  or closes the app. The app attaches to it as a local client when it opens. iOS runs one VPN at
+  a time, so the node shares that slot with the Yggdrasil node. iOS restarts it after a reboot,
+  a crash or a network change.
+- **Messages arrive while RetiOS is closed.** With the background node on, it receives LXMF
+  messages, posts the banner, announces your address and syncs from your propagation node
+  hourly. The app picks up what arrived when it opens.
+- **A missed-call banner** when someone calls while the app is closed. It doesn't name the
+  caller.
+- **Resend with Fresh Path.** Long-press a sent message that wasn't confirmed delivered. The
+  app drops the peer's path, asks for a new one, and sends the message again.
+- **Saved interfaces can be edited**, type included, from their row or their page. One Add
+  Interface sheet adds every kind, and an interface's page lists its stats as labelled rows.
+
+### Changed
+
+- Settings is grouped by task: This Node, Connectivity, Messaging, Advanced, Debug and About.
+- The VPN entry in iOS Settings names what the tunnel runs.
+- The app builds on ReticulumSwift 1.41.0.
+
+### Fixed
+
+- **Tapping a notification banner froze the app, then closed it.** The app now imports
+  messages off the main thread and calls the notification handlers on the main thread.
+- **The app's connection to the background node didn't come back** after the node restarted,
+  for example when Wi-Fi dropped. It now redials, then announces your addresses to the node
+  again (ReticulumSwift 1.41.0).
+
 ## [0.14.0] - RRC gets its own tab, and Identity shows every address
 
 ### Added
