@@ -288,4 +288,51 @@ final class BackgroundMessagingTests: XCTestCase {
     XCTAssertTrue(node.reload())
     XCTAssertEqual(node.due(online: ["Gateway"], now: Date()), [])
   }
+
+  // MARK: - Sleep
+
+  func testSleepHangsUpTheGatewayAndWakeRedialsIt() throws {
+    let port = UInt16.random(in: 20_000...60_000)
+    let hub = PosixTCPServer(name: "Hub", port: port)
+    try hub.start()
+    defer { hub.stop() }
+    let transport = Transport()
+    let socket = "/tmp/rt-\(UUID().uuidString.prefix(8)).sock"
+    let appSocket = PosixTCPServer(name: "Shared Instance", socketPath: socket)
+    transport.register(interface: appSocket)
+    try appSocket.start()
+    let gateway = TCPClientInterface(name: "Gateway", host: "127.0.0.1", port: port)
+    transport.register(interface: gateway)
+    try gateway.start()
+    defer {
+      gateway.stop()
+      appSocket.stop()
+    }
+    let node = BackgroundRouter(transport: transport, paths: paths)
+    XCTAssertEqual(node.onlineGateways, ["Gateway"])
+
+    node.sleep()
+    XCTAssertEqual(node.onlineGateways, [])
+    XCTAssertTrue(transport.interfaces.contains { $0 === gateway }, "its paths need it registered")
+    XCTAssertEqual(SharedInstance.probe(socketPath: socket), "connected", "the app's socket stays")
+
+    node.wake()
+    XCTAssertEqual(node.onlineGateways, ["Gateway"])
+  }
+
+  func testAWakeAnnouncesAndSyncsUnlessItSyncedMinutesAgo() throws {
+    _ = try writeIdentity()
+    try BackgroundMessaging.write(
+      .init(propagationNode: Data(repeating: 9, count: 16).hexString), to: paths)
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    XCTAssertTrue(node.reload())
+    let start = Date()
+    XCTAssertEqual(node.due(online: ["Gateway"], now: start), [.announce, .sync])
+
+    node.sleep()
+    node.wake()
+    XCTAssertEqual(node.due(online: ["Gateway"], now: start + 60), [.announce], "synced just now")
+    XCTAssertEqual(node.due(online: ["Gateway"], now: start + 301), [.sync])
+    XCTAssertEqual(node.due(online: ["Gateway"], now: start + 700), [], "back to the hour")
+  }
 }

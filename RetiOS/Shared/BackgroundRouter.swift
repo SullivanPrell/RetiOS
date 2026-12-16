@@ -25,6 +25,9 @@ final class BackgroundRouter: @unchecked Sendable {
   /// How often the node syncs from the propagation node while the app is closed.
   static let syncInterval: TimeInterval = 3_600
 
+  /// The least time between syncs when the phone keeps waking: each one opens a stamped link.
+  static let wakeSyncInterval: TimeInterval = 300
+
   private let transport: Transport
   private let paths: BackgroundMessaging.Paths
   private let recall: @Sendable (Data) -> Identity?
@@ -40,6 +43,8 @@ final class BackgroundRouter: @unchecked Sendable {
   private var lastAnnounce: Date?
   private var lastSync: Date?
   private var lastOnline: Set<String> = []
+  private var syncOnWake = false
+  private var storedSleeps = 0
   private var unannounced: [(sender: String, preview: String, peerHash: String)] = []
   private var flushScheduled = false
 
@@ -246,13 +251,47 @@ final class BackgroundRouter: @unchecked Sendable {
     }
   }
 
+  // MARK: - Sleep
+
+  /// How many times the node has slept, for the debug row.
+  var sleeps: Int { lock.withLock { storedSleeps } }
+
+  /// The interfaces the node dials: not the app's socket or the app's own connection.
+  private var gateways: [any Interface] {
+    transport.interfaces.filter {
+      !($0 is PosixTCPServer) && !transport.isLocalClientInterface($0)
+    }
+  }
+
+  /// The gateways that are connected now.
+  var onlineGateways: Set<String> { Set(gateways.filter(\.isOnline).map(\.name)) }
+
+  /// Hangs up the gateways, whose traffic would wake the phone again.
+  ///
+  /// They stay registered, so the paths learned through them survive.
+  func sleep() {
+    for gateway in gateways { gateway.stop() }
+    lock.withLock {
+      lastOnline = []
+      syncOnWake = true
+      storedSleeps += 1
+    }
+  }
+
+  /// Redials the gateways, waiting for each first dial to connect or fail.
+  func wake() {
+    let gateways = gateways
+    DispatchQueue.concurrentPerform(iterations: gateways.count) { try? gateways[$0].start() }
+  }
+
   // MARK: - Schedule
 
   /// What's due, given the names of the interfaces online now; records it as done.
   ///
   /// It announces once an interface is up to carry the announce, again whenever one comes
   /// back (a backbone forgets paths through a connection that dropped), and on the interval.
-  /// It syncs on `syncInterval` when a propagation node is set.
+  /// It syncs on `syncInterval` when a propagation node is set, and after a sleep once
+  /// `wakeSyncInterval` has passed.
   func due(online: Set<String>, now: Date) -> [Work] {
     lock.withLock {
       guard storedRouter != nil else { return [] }
@@ -264,10 +303,12 @@ final class BackgroundRouter: @unchecked Sendable {
         work.append(.announce)
         lastAnnounce = now
       }
-      let syncDue = lastSync.map { now.timeIntervalSince($0) >= Self.syncInterval }
+      let interval = syncOnWake ? Self.wakeSyncInterval : Self.syncInterval
+      let syncDue = lastSync.map { now.timeIntervalSince($0) >= interval }
       if config.propagationNode != nil, !online.isEmpty, syncDue ?? true {
         work.append(.sync)
         lastSync = now
+        syncOnWake = false
       }
       return work
     }
