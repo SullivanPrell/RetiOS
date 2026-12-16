@@ -43,6 +43,10 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   /// that runs its schedule.
   private var messaging: BackgroundRouter?
   private var schedule: DispatchSourceTimer?
+  /// Builds, hangs up and redials the gateways in order, so a short wake can't leave one
+  /// connected through the next sleep.
+  private let gatewayQueue = DispatchQueue(
+    label: "dev.sprell.retios.gateways", qos: .userInitiated)
 
   // MARK: - Tunnel lifecycle
 
@@ -137,6 +141,28 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     super.stopTunnel(with: reason, completionHandler: completionHandler)
   }
 
+  // MARK: - Sleep
+
+  /// Hangs up the gateways, whose mesh traffic keeps the phone awake (RI-09).
+  ///
+  /// Yggdrasil's peers stay connected.
+  override func sleep(completionHandler: @escaping () -> Void) {
+    let messaging = messaging
+    gatewayQueue.async {
+      messaging?.sleep()
+      completionHandler()
+    }
+  }
+
+  override func wake() {
+    let (messaging, schedule) = (messaging, schedule)
+    gatewayQueue.async {
+      messaging?.wake()
+      // Announce and sync now: a short wake can end before the next minute's turn.
+      schedule?.schedule(deadline: .now(), repeating: 60)
+    }
+  }
+
   // MARK: - Status IPC (app ⇄ extension)
 
   override func handleAppMessage(
@@ -153,7 +179,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     if request == "instance" {
       // The footprint counts against the extension's limit, about 50 MiB (RI-09 step 7).
       let footprint = Self.footprint().map { String(format: "; %.1f MB", Double($0) / 1e6) } ?? ""
-      completionHandler?((instanceStatus + footprint).data(using: .utf8))
+      let sleeps = "; slept \(messaging?.sleeps ?? 0)x"
+      completionHandler?((instanceStatus + footprint + sleeps).data(using: .utf8))
       return
     }
     // The engine answers only once it runs.
@@ -212,7 +239,7 @@ extension PacketTunnelProvider {
       startMessaging(on: connection.reticulum.transport, in: container)
       // Each start waits for its first dial, so keep them off the tunnel's start. One block
       // that can't be built doesn't stop the others.
-      DispatchQueue.global(qos: .userInitiated).async {
+      gatewayQueue.async {
         for block in interfaces {
           var config = ReticulumConfig.parse("")
           config.interfaces = [block]
@@ -246,13 +273,9 @@ extension PacketTunnelProvider {
     let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
     // Soon after start for the first announce, then each minute.
     timer.schedule(deadline: .now() + 5, repeating: 60)
-    timer.setEventHandler { [weak node, weak transport] in
-      guard let node, let transport else { return }
-      let online = Set(
-        transport.interfaces.filter {
-          $0.isOnline && !($0 is PosixTCPServer) && !transport.isLocalClientInterface($0)
-        }.map(\.name))
-      for work in node.due(online: online, now: Date()) {
+    timer.setEventHandler { [weak node] in
+      guard let node else { return }
+      for work in node.due(online: node.onlineGateways, now: Date()) {
         _ = node.handle(work == .announce ? .announce : .sync)
       }
     }

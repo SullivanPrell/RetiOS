@@ -5,6 +5,12 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Changed
+
+- **The background node disconnects while your phone sleeps**, to save battery. It reconnects,
+  announces your address and syncs from your propagation node when the phone wakes. Messages can
+  arrive late, and calls made while it sleeps are missed without a banner.
+
 ## [0.15.1] - less battery in the background
 
 ### Changed
