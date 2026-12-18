@@ -1516,6 +1516,13 @@ final class StackController {
     Task { _ = await vpn.request(.reload) }
   }
 
+  /// Tells the background node the phone is awake, so gateways it hung up for a sleep redial.
+  func wakeBackgroundNode() {
+    guard inBackgroundNode else { return }
+    let vpn = yggdrasilVPN
+    Task { _ = await vpn.request(.wake) }
+  }
+
   /// Imports the messages the background node received and the states of those it sent.
   func importFromBackgroundNode() {
     guard let container = SharedInstance.container, let ingest = messageIngest else { return }

@@ -76,6 +76,8 @@ enum BackgroundMessaging {
     /// Cancel `cancelling` if it's still queued, forget the node's path to `destination`, and
     /// ask for a new one.
     case dropPath(destination: Data, cancelling: Data?)
+    /// Redial the gateways if they're asleep: the app is on screen, so the phone is awake.
+    case wake
   }
 
   struct Reply: Codable, Equatable {

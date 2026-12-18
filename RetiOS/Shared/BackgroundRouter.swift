@@ -44,6 +44,7 @@ final class BackgroundRouter: @unchecked Sendable {
   private var lastSync: Date?
   private var lastOnline: Set<String> = []
   private var syncOnWake = false
+  private var asleep = false
   private var storedSleeps = 0
   private var unannounced: [(sender: String, preview: String, peerHash: String)] = []
   private var flushScheduled = false
@@ -170,7 +171,8 @@ final class BackgroundRouter: @unchecked Sendable {
       if let cancelling { router.cancelOutbound(messageID: cancelling) }
       transport.dropPath(for: destination)
       try? transport.requestPath(for: destination)
-    case .reload:
+    case .reload, .wake:
+      // `.wake` waits for dials, so the extension runs it on its gateway queue.
       break
     }
     return .init()
@@ -274,14 +276,24 @@ final class BackgroundRouter: @unchecked Sendable {
     lock.withLock {
       lastOnline = []
       syncOnWake = true
+      asleep = true
       storedSleeps += 1
     }
   }
 
-  /// Redials the gateways, waiting for each first dial to connect or fail.
-  func wake() {
+  /// Redials the gateways after a sleep, waiting for each first dial to connect or fail.
+  ///
+  /// - Returns: Whether it redialed: a start on a connected gateway would replace its connection.
+  @discardableResult
+  func wake() -> Bool {
+    let slept = lock.withLock {
+      defer { asleep = false }
+      return asleep
+    }
+    guard slept else { return false }
     let gateways = gateways
     DispatchQueue.concurrentPerform(iterations: gateways.count) { try? gateways[$0].start() }
+    return true
   }
 
   // MARK: - Schedule

@@ -316,8 +316,18 @@ final class BackgroundMessagingTests: XCTestCase {
     XCTAssertTrue(transport.interfaces.contains { $0 === gateway }, "its paths need it registered")
     XCTAssertEqual(SharedInstance.probe(socketPath: socket), "connected", "the app's socket stays")
 
-    node.wake()
+    XCTAssertTrue(node.wake())
     XCTAssertEqual(node.onlineGateways, ["Gateway"])
+  }
+
+  /// The app wakes the node each time it opens, awake or not: redialing then would drop a live
+  /// connection.
+  func testWakeRedialsOnlyAfterASleep() {
+    let node = BackgroundRouter(transport: Transport(), paths: paths)
+    XCTAssertFalse(node.wake(), "never slept")
+    node.sleep()
+    XCTAssertTrue(node.wake())
+    XCTAssertFalse(node.wake(), "already awake")
   }
 
   func testAWakeAnnouncesAndSyncsUnlessItSyncedMinutesAgo() throws {
