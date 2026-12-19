@@ -5,6 +5,11 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Added
+
+- **Contact pages.** Tap a contact in Messages ▸ Contacts to see its identity hash and each
+  address it has announced, and to set an alias. The page's Message row opens the thread.
+
 ### Changed
 
 - **The background node disconnects while your phone sleeps**, to save battery. It reconnects,
