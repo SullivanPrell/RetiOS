@@ -13,11 +13,9 @@ import SwiftUI
 
 // MARK: - ToolsView
 //
-// Top-level "RNS Tools" menu item—four sub-pages via a segmented control:
-//   Paths—the live transport path table
-//   Announces—raw announce log from the transport
-//   Ping—path ping / node info
-//   Visualizer—live network graph (nodes, edges, connection types)
+// Top-level "RNS Tools" menu item—two sub-pages via a segmented control:
+//   Paths—the live transport path table; a row opens that path's detail
+//   Lookup—rnpath: request a path and watch it resolve
 
 struct ToolsView: View {
   @Environment(StackController.self) private var stack
@@ -25,20 +23,16 @@ struct ToolsView: View {
 
   enum Tab: String, CaseIterable {
     case paths = "Paths"
-    case announces = "Announces"
-    case ping = "Ping"
-    case visualizer = "Visualizer"
+    case lookup = "Lookup"
 
     /// Which segment this screen starts on.
     ///
     /// Normally Paths. A DEBUG build additionally honours
     /// `-startSection <raw>`, mirroring `AppTab.launchSelection`'s
     /// `-startTab`. Without it `scripts/mac-screens.sh` could only ever
-    /// photograph the Paths segment—the Ping and Visualizer panes, both of
-    /// which had reported visual defects, were unreachable by any harness in
-    /// the repo, so there was no way to check a fix without a manual build
-    /// and click-through. Case-insensitive because the raw values are
-    /// display strings ("Ping") while every other launch argument in the app
+    /// photograph the Paths segment, so the Lookup pane was unreachable by
+    /// any harness in the repo. Case-insensitive because the raw values are
+    /// display strings ("Lookup") while every other launch argument in the app
     /// is lowercase. Never compiled into Release.
     static var launchSelection: Tab {
       #if DEBUG
@@ -58,9 +52,7 @@ struct ToolsView: View {
     Group {
       switch selection {
       case .paths: PathTableView()
-      case .announces: AnnouncesView()
-      case .ping: NetworkToolsView()
-      case .visualizer: NetworkVisualizerView()
+      case .lookup: NetworkToolsView()
       }
     }
     .environment(stack)
@@ -86,7 +78,9 @@ private struct PathTableView: View {
         emptyState
       } else {
         List(paths, id: \.hash) { path in
-          PathRow(hash: path.hash, hops: path.hops, interfaceName: path.interface)
+          NavigationLink(destination: PathDetailView(hashHex: path.hash)) {
+            PathRow(hash: path.hash, hops: path.hops, interfaceName: path.interface)
+          }
         }
         .rnsContentListStyle()
         .rnsScreenBackground()
@@ -156,7 +150,7 @@ private struct PathRow: View {
     }
     .padding(.vertical, 2)
     // The hash is shown truncated; let people copy the full value (for example, to
-    // paste into the Ping field). Copying the full hash, not the ellipsis form.
+    // paste into the Lookup field). Copying the full hash, not the ellipsis form.
     .contextMenu {
       Button {
         rnsCopyToPasteboard(hash)
@@ -167,84 +161,18 @@ private struct PathRow: View {
   }
 }
 
-// MARK: - Announces log
-
-private struct AnnouncesView: View {
-  @Environment(StackController.self) private var stack
-  @State private var knownIdentities: [String] = []
-  private let refreshInterval: TimeInterval = 5
-
-  var body: some View {
-    Group {
-      if knownIdentities.isEmpty {
-        RNSEmptyState(
-          title: "No announces yet",
-          systemImage: "antenna.radiowaves.left.and.right",
-          description: "Node announces appear here as they arrive across the mesh."
-        )
-      } else {
-        List {
-          ForEach(knownIdentities, id: \.self) { entry in
-            HStack {
-              Image(systemName: "dot.radiowaves.left.and.right")
-                .foregroundStyle(Color.rnsAccent)
-                .frame(width: 24)
-              Text(entry.truncatedHash)
-                .font(.caption.monospaced())
-              Spacer()
-            }
-            .padding(.vertical, 1)
-            .contextMenu {
-              Button {
-                rnsCopyToPasteboard(entry)
-              } label: {
-                Label("Copy Hash", systemImage: "doc.on.doc")
-              }
-            }
-          }
-        }
-        .rnsContentListStyle()
-        .rnsScreenBackground()
-        // safeAreaInset (not overlay) so the last row isn't hidden
-        // behind the translucent count bar.
-        .safeAreaInset(edge: .bottom) {
-          countBar
-        }
-      }
-    }
-    .onAppear { refresh() }
-    .task {
-      while !Task.isCancelled {
-        try? await Task.sleep(for: .seconds(refreshInterval))
-        refresh()
-      }
-    }
-  }
-
-  private func refresh() {
-    guard let transport = stack.transport else { return }
-    knownIdentities = transport.knownIdentities.keys
-      .map { key in key.map { String(format: "%02x", $0) }.joined() }
-      .sorted()
-  }
-
-  private var countBar: some View {
-    Text("\(knownIdentities.count) known identit\(knownIdentities.count == 1 ? "y" : "ies")")
-      .font(.caption2)
-      .foregroundStyle(.secondary)
-      .padding(.vertical, 6)
-      .frame(maxWidth: .infinity)
-      .background(.ultraThinMaterial)
-  }
-}
-
 // MARK: - Network tools
 
 private struct NetworkToolsView: View {
   @Environment(StackController.self) private var stack
-  @State private var pingTarget = ""
-  @State private var pingResult: PingOutcome?
-  @State private var isPinging = false
+  @State private var lookupTarget = ""
+  @State private var events: [PathLookup.Event] = []
+  @State private var lookup: Task<Void, Never>?
+  @State private var lookupStarted = Date()
+  @State private var lookupTimeout: TimeInterval = 0
+  @State private var requestInterfaces: [String] = []
+  @State private var foundEntry: RNPathTableEntry?
+  @State private var foundHex = ""
   @State private var nodeInfo: NodeInfo?
 
   /// `Equatable` so `refreshNodeInfo` can assign only on change.
@@ -261,42 +189,6 @@ private struct NetworkToolsView: View {
     let interfaces: Int
   }
 
-  /// The outcome of a ping, as data rather than a "✓"-prefixed string.
-  ///
-  /// The result row used to pick its color with `result.hasPrefix("✓")`,
-  /// which put the success/failure signal inside the presentation string—any
-  /// wording change silently flipped the color.
-  private enum PingOutcome {
-    case reachable(String)
-    case unreachable(String)
-
-    var message: String {
-      switch self {
-      case .reachable(let text), .unreachable(let text): return text
-      }
-    }
-    var symbol: String {
-      switch self {
-      case .reachable: return "checkmark.circle.fill"
-      case .unreachable: return "xmark.octagon.fill"
-      }
-    }
-    var tint: Color {
-      switch self {
-      case .reachable: return .rnsSuccess
-      case .unreachable: return .rnsError
-      }
-    }
-    /// The result lands up to 3 s after the tap, so VoiceOver names the state
-    /// explicitly rather than reading the message alone.
-    var accessibilityPrefix: String {
-      switch self {
-      case .reachable: return "Reachable"
-      case .unreachable: return "Unreachable"
-      }
-    }
-  }
-
   private let infoRefreshInterval: TimeInterval = 3
 
   var body: some View {
@@ -308,7 +200,7 @@ private struct NetworkToolsView: View {
     //     right-aligned it (wearing the field's monospaced font, since
     //     `.font` is an environment value), and pushed the Section header
     //     and footer into the value column as loose prose;
-    //   • non-scrolling means the ping result and the Node Info rows simply
+    //   • non-scrolling means the lookup steps and the Node Info rows simply
     //     fall out of reach in a short window, with no scrollbar.
     // `rnsSettingsContainer` gives macOS `Form` + `.formStyle(.grouped)`—scrolling,
     // grouped rows with leading labels and trailing controls—and
@@ -322,7 +214,11 @@ private struct NetworkToolsView: View {
     // what happens when that is lost ("pop-up opens collapsed with no
     // options").
     rnsSettingsContainer {
-      pingSection
+      lookupSection
+      if let foundEntry {
+        PathHeaderSection(hashHex: foundHex)
+        PathEntrySections(entry: foundEntry)
+      }
       infoSection
     }
     .rnsScreenBackground()
@@ -349,10 +245,10 @@ private struct NetworkToolsView: View {
     if nodeInfo != next { nodeInfo = next }
   }
 
-  private var hexCount: Int { pingTarget.filter(\.isHexDigit).count }
-  private var canPing: Bool { hexCount == 32 && stack.isRunning && !isPinging }
+  private var hexCount: Int { lookupTarget.filter(\.isHexDigit).count }
+  private var canLookUp: Bool { hexCount == 32 && stack.isRunning && lookup == nil }
 
-  private var pingSection: some View {
+  private var lookupSection: some View {
     Section {
       // `RNSHashField`, not `TextField(_:text:).rnsHashFieldStyle()`: the
       // first argument of that initializer is a *label*, and a Form on
@@ -364,26 +260,29 @@ private struct NetworkToolsView: View {
         "Destination",
         prompt: "32 hex characters",
         compactPrompt: "Destination hash (32 hex chars)",
-        text: $pingTarget
+        text: $lookupTarget
       )
-      .onChange(of: pingTarget) { _, new in
+      .onChange(of: lookupTarget) { _, new in
         // Assign only when the filter actually changed something—writing
         // the binding on every keystroke schedules a
         // redundant update pass.
         let filtered = String(new.filter(\.isHexDigit).prefix(32))
-        if filtered != new { pingTarget = filtered }
-        if pingResult != nil { pingResult = nil }
+        if filtered != new { lookupTarget = filtered }
+        if lookup == nil, !events.isEmpty {
+          events = []
+          foundEntry = nil
+        }
       }
       // Gives the Done key on iOS something to do, and matches the
       // Return behaviour of the default-action button below.
       // Previously `.submitLabel(.done)` from `rnsHashFieldStyle()`
       // labelled a key that was inert.
-      .onSubmit { if canPing { Task { await ping() } } }
+      .onSubmit { if canLookUp { lookUp() } }
 
       // Live progress toward 32. The placeholder disappears the moment
       // typing starts (HIG ▸ Text fields), so this is what tells people
       // how far they have to go while pasting or correcting.
-      if !pingTarget.isEmpty && hexCount != 32 {
+      if !lookupTarget.isEmpty && hexCount != 32 {
         Text("\(hexCount)/32 hex characters")
           .font(.caption)
           .foregroundStyle(.secondary)
@@ -391,24 +290,21 @@ private struct NetworkToolsView: View {
       }
 
       Button {
-        Task { await ping() }
+        lookUp()
       } label: {
-        HStack(spacing: 6) {
-          if isPinging { ProgressView().controlSize(.small) }
-          Text(isPinging ? "Pinging…" : "Ping")
-        }
-        // The frame belongs on the *label*, inside the style. Outside
-        // `.buttonStyle` it does not stretch the bezel—the style body
-        // is `label.padding().background(…)`, and `.background` sizes to
-        // its content, so a wider proposal just centers a content-sized
-        // capsule in a box of inert space. Clicking the row anywhere but
-        // the capsule would do nothing.
-        .frame(maxWidth: .infinity, minHeight: 44)
+        Text("Look Up")
+          // The frame belongs on the *label*, inside the style. Outside
+          // `.buttonStyle` it does not stretch the bezel—the style body
+          // is `label.padding().background(…)`, and `.background` sizes to
+          // its content, so a wider proposal just centers a content-sized
+          // capsule in a box of inert space. Clicking the row anywhere but
+          // the capsule would do nothing.
+          .frame(maxWidth: .infinity, minHeight: 44)
       }
       // HIG ▸ Buttons: "use a button that has a prominent visual style for
       // the most likely action in a view", and a primary button that
       // responds to Return "makes it easy for people to quickly confirm
-      // their choice". Ping is the only action on this pane.
+      // their choice". Look Up is the only action on this pane.
       //
       // This also changes iOS, where an unstyled Button fills the row and
       // a bordered-prominent one would otherwise collapse to a
@@ -417,32 +313,17 @@ private struct NetworkToolsView: View {
       .buttonStyle(.borderedProminent)
       .tint(.rnsAccentFill)
       .keyboardShortcut(.defaultAction)
-      .disabled(!canPing)
+      .disabled(!canLookUp)
 
-      if let outcome = pingResult {
-        Label {
-          Text(outcome.message)
-            .font(.callout.monospaced())
-            .foregroundStyle(outcome.tint)
-            // The failure message is a full sentence; let it wrap
-            // rather than truncate when the window is narrow.
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-        } icon: {
-          // Decorative—the state is carried by the accessibility
-          // label below, matching PathRow's treatment of its hop glyph.
-          Image(systemName: outcome.symbol)
-            .foregroundStyle(outcome.tint)
-            .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(outcome.accessibilityPrefix))
-        .accessibilityValue(Text(outcome.message))
+      ForEach(Array(events.enumerated()), id: \.offset) { _, event in
+        stepRow(event)
       }
     } header: {
-      Text("Path Ping")
+      Text("Path Lookup")
     } footer: {
-      Text("Sends an RNS path request and reports whether a route exists.")
+      Text(
+        "Asks the network for a route, as rnpath does. Reticulum reports only the hop count, "
+          + "next hop and interface, never the relays in between.")
     }
   }
 
@@ -470,32 +351,63 @@ private struct NetworkToolsView: View {
     .monospacedDigit()
   }
 
-  @MainActor
-  private func ping() async {
-    let hex = String(pingTarget.filter(\.isHexDigit).prefix(32))
-    guard let hashData = Data(hexString: hex),
-      let transport = stack.transport
-    else {
-      pingResult = .unreachable("Invalid hash")
-      return
-    }
-    isPinging = true
-    defer { isPinging = false }
-
-    if transport.hasPath(to: hashData) {
-      let hops =
-        transport.getPathTable()
-        .first { $0.destinationHash == hashData }
-        .map { "\($0.hops) hop\($0.hops == 1 ? "" : "s")" } ?? "path known"
-      pingResult = .reachable("Path exists (\(hops))")
-    } else {
-      try? transport.requestPath(for: hashData)
-      try? await Task.sleep(for: .seconds(3))
-      if transport.hasPath(to: hashData) {
-        pingResult = .reachable("Path found after request")
-      } else {
-        pingResult = .unreachable("No path found (destination may be offline)")
+  @ViewBuilder
+  private func stepRow(_ event: PathLookup.Event) -> some View {
+    switch event {
+    case .alreadyKnown:
+      Label("Path already known", systemImage: "checkmark.circle")
+    case .requested:
+      VStack(alignment: .leading, spacing: 6) {
+        Label(
+          requestInterfaces.isEmpty
+            ? "Path request sent"
+            : "Path request sent on \(requestInterfaces.formatted())",
+          systemImage: "paperplane")
+        if lookup != nil {
+          ProgressView(
+            timerInterval: lookupStarted...lookupStarted.addingTimeInterval(lookupTimeout),
+            countsDown: false
+          ) {
+            Text("Waiting for an answer…").font(.caption).foregroundStyle(.secondary)
+          }
+        }
       }
+    case .found(let hops):
+      Label(
+        hops.map { "Path found, \($0) hop\($0 == 1 ? "" : "s") away" } ?? "Path found",
+        systemImage: "checkmark.circle.fill"
+      )
+      .foregroundStyle(Color.rnsSuccess)
+    case .timedOut:
+      Label(
+        "No answer after \(Int(lookupTimeout)) s. The destination may be offline.",
+        systemImage: "xmark.octagon.fill"
+      )
+      .foregroundStyle(Color.rnsError)
+    }
+  }
+
+  private func lookUp() {
+    let hex = String(lookupTarget.filter(\.isHexDigit).prefix(32))
+    guard let hash = Data(hexString: hex), let transport = stack.transport else { return }
+    lookup?.cancel()
+    events = []
+    foundEntry = nil
+    foundHex = hex
+    requestInterfaces = transport.interfaces.filter(\.isOnline).map(\.name)
+    lookupTimeout = PathLookup.timeout(for: stack)
+    lookupStarted = Date()
+    lookup = Task {
+      await PathLookup.run(
+        hash, resolver: TransportPathResolver(transport: transport), timeout: lookupTimeout
+      ) { event in
+        if !Task.isCancelled { events.append(event) }
+      }
+      guard !Task.isCancelled else { return }
+      if case .found = events.last {
+        foundEntry = await stack.pathTable().first { $0.destinationHash == hash }
+      }
+      lookup = nil
     }
   }
 }

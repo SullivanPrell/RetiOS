@@ -70,8 +70,8 @@ struct ChannelRoomView: View {
           }
         }
       }
+      .rrcHubStatus(hub)
       .toolbar {
-        ToolbarItem(placement: .rnsTrailing) { RRCStatusBadge(hub: hub) }
         ToolbarItem(placement: .rnsTrailing) {
           Button {
             showMembers.toggle()
