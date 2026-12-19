@@ -54,11 +54,12 @@ struct ConversationsView: View {
       .rnsPinnedTitle("Messages") {
         headerActionButton
       }
-      // ConversationListContent, ContactsContent and LXMFPeersContent all push
-      // String (peerHash) values; this single destination handles navigation for all.
+      // ConversationListContent and LXMFPeersContent push String (peerHash) values to a
+      // thread; ContactsContent pushes ContactPage, whose Message row pushes the thread.
       .navigationDestination(for: String.self) { hash in
         MessageThreadView(peerHash: hash)
       }
+      .navigationDestination(for: ContactPage.self) { ContactDetailView(hash: $0.hash) }
       .sheet(isPresented: $showCompose) {
         ComposeView()
           .environment(stack)
@@ -520,7 +521,7 @@ private struct ContactsContent: View {
       )
     } else {
       List(filtered) { contact in
-        NavigationLink(value: contact.destinationHash) {
+        NavigationLink(value: ContactPage(hash: contact.destinationHash)) {
           ContactRow(contact: contact)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
