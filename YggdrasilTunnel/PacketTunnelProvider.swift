@@ -154,10 +154,11 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     }
   }
 
+  /// Also run when the app opens, which can come before iOS calls this, or without it.
   override func wake() {
     let (messaging, schedule) = (messaging, schedule)
     gatewayQueue.async {
-      messaging?.wake()
+      guard messaging?.wake() == true else { return }
       // Announce and sync now: a short wake can end before the next minute's turn.
       schedule?.schedule(deadline: .now(), repeating: 60)
     }
@@ -171,6 +172,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   ) {
     if let request = try? JSONDecoder().decode(BackgroundMessaging.Request.self, from: messageData)
     {
+      if request == .wake { wake() }
       let reply = messaging?.handle(request) ?? .notRunning
       completionHandler?(try? JSONEncoder().encode(reply))
       return

@@ -11,6 +11,12 @@ and `MARKETING_VERSION` in `project.yml`.
   announces your address and syncs from your propagation node when the phone wakes. Messages can
   arrive late, and calls made while it sleeps are missed without a banner.
 
+### Fixed
+
+- **Messages waited until you sent one** after the phone slept, often in Low Power Mode, even
+  with the app open. Opening the app now reconnects the background node and announces your
+  address.
+
 ## [0.15.1] - less battery in the background
 
 ### Changed
