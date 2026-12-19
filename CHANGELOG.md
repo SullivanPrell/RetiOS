@@ -5,6 +5,8 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+## [0.16.0] - contact pages, and a background node that sleeps with the phone
+
 ### Added
 
 - **Contact pages.** Tap a contact in Messages ▸ Contacts to see its identity hash and each
