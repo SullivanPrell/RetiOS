@@ -5,6 +5,26 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Added
+
+- **Path detail.** Click a row in Tools ▸ Paths to see its hops, next hop, interface, when it was
+  last heard, used and expires, and the stamp value and link cost its announce carried.
+- **Path lookup.** Tools ▸ Lookup replaces Ping and runs rnpath's lookup: it requests the path,
+  names the interfaces the request went out on, shows the wait against rnpath's timeout, then
+  shows the path's detail or says no answer came.
+
+### Changed
+
+- On the Mac, an RRC hub's connection state is the window subtitle instead of a label in the
+  toolbar.
+- Hubs joined by hash show a short hash until they send their name, then take that name. They
+  used to show the full hash in angle brackets and never pick up the name.
+- Mac lists no longer stripe their rows, so a short list no longer fills the window with bands.
+
+### Removed
+
+- Tools ▸ Announces (the Peers tabs list announces with names) and Tools ▸ Visualizer.
+
 ## [0.16.0] - contact pages, and a background node that sleeps with the phone
 
 ### Added

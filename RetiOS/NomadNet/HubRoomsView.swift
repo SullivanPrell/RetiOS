@@ -101,8 +101,8 @@ struct HubRoomsView: View {
     }
     .navigationTitle(channelName)
     .rnsInlineNavigationTitle()
+    .rrcHubStatus(hub)
     .toolbar {
-      ToolbarItem(placement: .rnsTrailing) { RRCStatusBadge(hub: hub) }
       #if os(macOS)
       // iOS refreshes by pulling the list down (`.refreshable` below).
       ToolbarItem(placement: .rnsTrailing) {
@@ -202,7 +202,19 @@ private struct JoinedRoomRow: View {
 
 // MARK: - RRCStatusBadge
 
-/// The hub's connection state: a colored dot and its status text.
+extension View {
+  /// The hub's connection state: the window subtitle on macOS, where a status label inside the
+  /// toolbar's button group read as a control (HIG ▸ Toolbars); a dot in the bar on iOS.
+  func rrcHubStatus(_ hub: RRCHub?) -> some View {
+    #if os(macOS)
+    navigationSubtitle(hub?.statusText ?? "")
+    #else
+    toolbar { ToolbarItem(placement: .rnsTrailing) { RRCStatusBadge(hub: hub) } }
+    #endif
+  }
+}
+
+/// The hub's connection state as a colored dot (iOS); VoiceOver reads the status text.
 struct RRCStatusBadge: View {
   let hub: RRCHub?
 
@@ -212,12 +224,6 @@ struct RRCStatusBadge: View {
         Circle()
           .fill(color(hub.status))
           .frame(width: 7, height: 7)
-        #if os(macOS)
-        // On iPhone the text truncated beside a long hub title; the screens' empty states say it.
-        Text(hub.statusText)
-          .font(.caption2)
-          .foregroundStyle(.secondary)
-        #endif
       }
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(hub.statusText)
