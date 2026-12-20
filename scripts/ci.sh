@@ -66,10 +66,13 @@ step "build (iOS Simulator, arm64) — identical flags to CI"
 # ARCHS=arm64: the bundled xcframeworks (CI2PD, codec2, opus) ship an arm64
 # iOS-simulator slice only, so a generic simulator destination must not also try
 # to build x86_64. CODE_SIGNING_ALLOWED=NO: simulator builds need no signing.
+# -skipPackagePluginValidation: SwiftTerm's build plugin only writes its version info,
+# and a script can't answer Xcode's Trust prompt.
 xcodebuild build \
   -project RetiOS.xcodeproj -scheme RetiOS \
   -destination 'generic/platform=iOS Simulator' \
   -clonedSourcePackagesDirPath "$SPM_DIR" \
+  -skipPackagePluginValidation \
   ARCHS=arm64 \
   CODE_SIGNING_ALLOWED=NO \
   "$@"

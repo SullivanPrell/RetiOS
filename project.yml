@@ -22,7 +22,7 @@ options:
 packages:
   ReticulumSwift:
     url: https://github.com/SullivanPrell/ReticulumSwift.git
-    from: 1.41.1
+    from: 1.42.0
   LXMFSwift:
     url: https://github.com/SullivanPrell/LXMFSwift.git
     from: 1.20.2
@@ -51,6 +51,13 @@ packages:
   Runestone:
     url: https://github.com/simonbs/Runestone.git
     from: 0.5.2
+
+  # Terminal emulator for the Tools ▸ Shell (rnsh) screen. Linked for iOS only
+  # (destinationFilters below): the Mac runs one command and shows plain text,
+  # so it needs no emulator. Every use site is behind `#if os(iOS)`.
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    from: 1.99.6
 
 targets:
   RetiOS:
@@ -202,6 +209,10 @@ targets:
       # not just in a spike; re-verify if XcodeGen is upgraded.
       - package: Runestone
         product: Runestone
+        destinationFilters: [iOS]
+      # iOS ONLY, like Runestone: the Shell screen's terminal (see packages).
+      - package: SwiftTerm
+        product: SwiftTerm
         destinationFilters: [iOS]
       # The Yggdrasil engine (gomobile-built). The app links it for config/keygen
       # (MobileGenerateConfigJSON); the extension runs the node. Rebuild with

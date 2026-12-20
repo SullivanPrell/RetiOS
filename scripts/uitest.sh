@@ -39,10 +39,13 @@ scripts/generate.sh
 # generic destination — but pin the arch, matching scripts/ci.sh, so the build
 # doesn't try to produce a slice the vendored xcframeworks don't carry.
 step "run RetiOSUITests (iOS Simulator)"
+# -skipPackagePluginValidation: SwiftTerm's build plugin only writes its version info,
+# and a script can't answer Xcode's Trust prompt.
 xcodebuild test \
   -project RetiOS.xcodeproj \
   -scheme RetiOS \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -skipPackagePluginValidation \
   -only-testing:RetiOSUITests \
   ARCHS=arm64 \
   | tee /tmp/retios-uitest.log \
