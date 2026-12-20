@@ -5,6 +5,8 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+## [0.17.0] - path detail, path lookup and a remote shell
+
 ### Added
 
 - **Path detail.** Click a row in Tools ▸ Paths to see its hops, next hop, interface, when it was
