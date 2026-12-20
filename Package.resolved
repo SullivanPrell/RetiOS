@@ -1,5 +1,5 @@
 {
-  "originHash" : "a6bac9c60004ff1de87bd130f4cc127196a3cd3c82fab0797c5e58a57235a4b7",
+  "originHash" : "2d99f64e5470b52815d0c082d74d44e3f25a516277514b18c5e48a02866d8bb7",
   "pins" : [
     {
       "identity" : "h",
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SullivanPrell/ReticulumSwift.git",
       "state" : {
-        "revision" : "28a9e1909781150bb6d6e00a948d847e8731f021",
-        "version" : "1.41.1"
+        "revision" : "59dae6e5b67c708ba362d44b1685844548d10864",
+        "version" : "1.42.0"
       }
     },
     {

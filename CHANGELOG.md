@@ -16,7 +16,7 @@ and `MARKETING_VERSION` in `project.yml`.
   open a full-screen terminal (SwiftTerm) with a Disconnect bar above it; the Mac runs one
   command and shows its output as text. The app's identity hash sits beside the destination
   field with a copy button, since the server has to allow it with `rnsh -l -a`. Needs
-  ReticulumSwift's new `RNSHClient`.
+  ReticulumSwift 1.42.0 (`RNSHClient`).
 
 ### Changed
 
