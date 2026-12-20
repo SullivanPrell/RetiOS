@@ -55,7 +55,7 @@ the packages it builds on are experimental too.
 | RRC | Join RRC chat hubs by hash or from the hubs the mesh announces, and chat in their rooms. |
 | Identity | Your identity, LXMF and LXST addresses with QR codes, when each last announced, Announce Now, and the announce interval (5 minutes to 6 months). |
 | Interfaces | Add, configure, and monitor interfaces: TCP, I2P, RNode, Yggdrasil, BLE mesh. |
-| Tools | Path table with per-path detail, path lookup (rnpath), and a remote shell (rnsh client). |
+| Tools | Path table with per-path detail, path lookup (rnpath), and, on iPhone and iPad, a remote shell (rnsh client). |
 | Settings | Propagation-node sync, network settings, and live logs. |
 
 The layout adapts to the device. iPhone shows five tabs (Messages, Calls,
