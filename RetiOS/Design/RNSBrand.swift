@@ -876,19 +876,10 @@ extension View {
   @ViewBuilder
   func rnsContentListStyle() -> some View {
     #if os(macOS)
-    // Alternating row backgrounds are the Mac idiom for a scannable list of
-    // records—Finder's list view, Mail's message list, Xcode's issue
-    // navigator. The banding is what separates one row from the next, and
-    // the *only* filled row is the selected one.
-    //
-    // Two earlier attempts were wrong in opposite directions. `.bordered`
-    // boxes the whole list, which collides with the grouped `Form` boxes on
-    // the settings screens. Giving every row its own rounded card fixed the
-    // "unselected row is the same color as the page" complaint, but it
-    // transplanted the iOS inset-grouped idiom onto macOS: a column of
-    // heavy grey slabs running edge to edge, which is not what the HIG
-    // describes and read worse than the problem it solved.
-    self.listStyle(.inset(alternatesRowBackgrounds: true))
+    // No alternating backgrounds: banding suits a multi-column table, and below a short list it
+    // fills the empty window with stripes that read as loading placeholders. These are
+    // one-column content lists, like Mail's, so the inset style's separators do the job.
+    self.listStyle(.inset)
     #else
     self.listStyle(.plain)
     #endif

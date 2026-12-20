@@ -39,5 +39,8 @@ final class ChannelEntity {
 
   var shortHash: String { String(channelHash.prefix(8)) }
 
-  var displayName: String { name.isEmpty ? "<\(shortHash)>" : name }
+  /// No name yet: empty, or the `prettyhexrep` placeholder `RRCHub.name` defaults to.
+  var isUnnamed: Bool { name.isEmpty || name == "<\(channelHash)>" }
+
+  var displayName: String { isUnnamed ? "<\(shortHash)>" : name }
 }

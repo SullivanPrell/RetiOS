@@ -518,7 +518,7 @@ final class NomadNetController {
     guard let hub, let name = hub.hubName, !name.isEmpty, let ctx = modelContext else { return }
     let hex = hub.hubHash.hexString
     let desc = FetchDescriptor<ChannelEntity>(predicate: #Predicate { $0.channelHash == hex })
-    guard let channel = (try? ctx.fetch(desc))?.first, channel.name.isEmpty else { return }
+    guard let channel = (try? ctx.fetch(desc))?.first, channel.isUnnamed else { return }
     channel.name = name
     try? ctx.save()
   }
