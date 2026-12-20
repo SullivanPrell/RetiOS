@@ -52,10 +52,13 @@ xcodebuild -resolvePackageDependencies \
   -clonedSourcePackagesDirPath "$SPM_DIR"
 
 step "verify the app builds against the new versions (iOS Simulator, arm64)"
+# -skipPackagePluginValidation: SwiftTerm's build plugin only writes its version info,
+# and a script can't answer Xcode's Trust prompt.
 xcodebuild build \
   -project RetiOS.xcodeproj -scheme RetiOS \
   -destination 'generic/platform=iOS Simulator' \
   -clonedSourcePackagesDirPath "$SPM_DIR" \
+  -skipPackagePluginValidation \
   ARCHS=arm64 \
   CODE_SIGNING_ALLOWED=NO
 
