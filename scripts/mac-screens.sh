@@ -51,7 +51,7 @@ BIN="$APP/Contents/MacOS/RetiOS"
 # (Runestone is UIKit-only), so `NomadSection` has no `.pages` case on macOS.
 # Asking for it would silently photograph Browse instead of failing, which is
 # worse than not asking.
-SCREENS=(messages calls nomadNet map interfaces tools tools:lookup tools:shell)
+SCREENS=(messages calls nomadNet map interfaces tools tools:lookup)
 
 step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$1"; }
 

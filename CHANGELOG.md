@@ -12,9 +12,9 @@ and `MARKETING_VERSION` in `project.yml`.
 - **Path lookup.** Tools ▸ Lookup replaces Ping and runs rnpath's lookup: it requests the path,
   names the interfaces the request went out on, shows the wait against rnpath's timeout, then
   shows the path's detail or says no answer came.
-- **Remote shell (rnsh).** Tools ▸ Shell connects to a server running `rnsh -l`. iPhone and iPad
-  open a full-screen terminal (SwiftTerm) with a Disconnect bar above it; the Mac runs one
-  command and shows its output as text. The app's identity hash sits beside the destination
+- **Remote shell (rnsh), iPhone and iPad.** Tools ▸ Shell connects to a server running
+  `rnsh -l` and opens a full-screen terminal (SwiftTerm) with a Disconnect bar above it. The Mac
+  app has no Shell tab. The app's identity hash sits beside the destination
   field with a copy button, since the server has to allow it with `rnsh -l -a`. Needs
   ReticulumSwift 1.42.0 (`RNSHClient`).
 

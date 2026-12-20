@@ -8,51 +8,34 @@
 // SPDX-License-Identifier: LicenseRef-Reticulum
 //===----------------------------------------------------------------------===//
 
+// iPhone and iPad only: the Mac app has no Shell tab.
+#if os(iOS)
 import ReticulumSwift
+import SwiftTerm
 import SwiftUI
 
-#if os(iOS)
-import SwiftTerm
-#endif
-
-/// Tools ▸ Shell: an rnsh client. iPhone and iPad get a terminal; the Mac runs one command
-/// and shows its output as text.
+/// Tools ▸ Shell: an rnsh client with a full-screen terminal.
 struct ShellView: View {
   @Environment(StackController.self) private var stack
   @AppStorage("rnshDestination") private var destination = ""
-  @AppStorage("rnshCommand") private var command = ""
   @State private var shell = ShellConnection()
-  #if os(iOS)
   @State private var showTerminal = false
-  #endif
 
   var body: some View {
     rnsSettingsContainer {
       connectSection
-      #if os(macOS)
-      if !shell.output.isEmpty { outputSection }
-      #endif
     }
     .rnsScreenBackground()
-    #if os(iOS)
     .fullScreenCover(isPresented: $showTerminal) {
       ShellTerminalScreen(shell: shell, title: "<\(destination.prefix(8))>")
     }
-    #else
-    .onDisappear { shell.disconnect() }
-    #endif
   }
 
   private var identityHex: String? { stack.identity?.hash.hexString }
   private var hexCount: Int { destination.filter(\.isHexDigit).count }
 
   private var canConnect: Bool {
-    #if os(macOS)
-    let hasCommand = !command.trimmingCharacters(in: .whitespaces).isEmpty
-    #else
-    let hasCommand = true
-    #endif
-    return hexCount == 32 && hasCommand && stack.isRunning && identityHex != nil && !shell.isActive
+    hexCount == 32 && stack.isRunning && identityHex != nil && !shell.isActive
   }
 
   private var connectSection: some View {
@@ -69,13 +52,6 @@ struct ShellView: View {
       }
       .onSubmit { if canConnect { connect() } }
 
-      #if os(macOS)
-      TextField("Command", text: $command, prompt: Text("uptime"))
-        .font(.body.monospaced())
-        .autocorrectionDisabled()
-        .onSubmit { if canConnect { connect() } }
-      #endif
-
       if let identityHex { identityRow(identityHex) }
 
       if shell.isActive {
@@ -91,7 +67,7 @@ struct ShellView: View {
         Button {
           connect()
         } label: {
-          Text(connectTitle).frame(maxWidth: .infinity, minHeight: 44)
+          Text("Connect").frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.borderedProminent)
         .tint(.rnsAccentFill)
@@ -113,12 +89,6 @@ struct ShellView: View {
       Text(footer)
     }
   }
-
-  #if os(macOS)
-  private let connectTitle = "Run"
-  #else
-  private let connectTitle = "Connect"
-  #endif
 
   private var footer: String {
     let id = identityHex ?? "<your identity>"
@@ -151,37 +121,14 @@ struct ShellView: View {
     }
   }
 
-  #if os(macOS)
-  private var outputSection: some View {
-    Section("Output") {
-      ScrollView {
-        Text(shell.output)
-          .font(.body.monospaced())
-          .textSelection(.enabled)
-          .frame(maxWidth: .infinity, alignment: .leading)
-      }
-      .defaultScrollAnchor(.bottom)
-      .frame(minHeight: 160, maxHeight: 420)
-    }
-  }
-  #endif
-
   private func connect() {
     guard let hash = Data(hexString: destination), let transport = stack.transport,
       let identity = stack.identity
     else { return }
-    #if os(macOS)
-    // `dumb` keeps color and cursor codes out of the plain-text output.
     shell.connect(
       transport: transport, identity: identity, destination: hash,
-      cmdline: ShellCommandLine.split(command), term: "dumb",
       timeout: PathLookup.timeout(for: stack))
-    #else
-    shell.connect(
-      transport: transport, identity: identity, destination: hash, cmdline: nil,
-      term: "xterm-256color", timeout: PathLookup.timeout(for: stack))
     showTerminal = true
-    #endif
   }
 }
 
@@ -199,8 +146,6 @@ final class ShellConnection {
   }
 
   private(set) var phase: Phase = .idle
-  /// Everything the session printed, as plain text (the Mac's view of it).
-  private(set) var output = ""
 
   /// Where terminal bytes go; output that arrives before it's set waits.
   @ObservationIgnored var terminalSink: ((Data) -> Void)? {
@@ -215,7 +160,6 @@ final class ShellConnection {
   @ObservationIgnored private var size = (rows: 24, cols: 80)
   /// Events from an earlier connection are ignored.
   @ObservationIgnored private var generation = 0
-  private static let outputLimit = 100_000
 
   var isActive: Bool {
     switch phase {
@@ -225,18 +169,17 @@ final class ShellConnection {
   }
 
   func connect(
-    transport: Transport, identity: Identity, destination: Data, cmdline: [String]?, term: String,
-    timeout: TimeInterval
+    transport: Transport, identity: Identity, destination: Data, timeout: TimeInterval
   ) {
     session?.disconnect()
     session = nil
     generation += 1
     let current = generation
     phase = .connecting("Requesting a path…")
-    output = ""
     pending = Data()
+    // The server's default shell.
     let command = RNSHClientSession.Command(
-      cmdline: cmdline, term: term, rows: size.rows, cols: size.cols)
+      cmdline: nil, term: "xterm-256color", rows: size.rows, cols: size.cols)
     let deliver: @Sendable (@escaping @MainActor @Sendable (ShellConnection) -> Void) -> Void = {
       [weak self] work in
       // `main.async`, not a Task: events must reach the view in the order they arrived.
@@ -321,47 +264,11 @@ final class ShellConnection {
 
   private func show(_ data: Data) {
     if let terminalSink { terminalSink(data) } else { pending.append(data) }
-    // shortcut: a UTF-8 character split across two chunks shows as U+FFFD; buffer the
-    // partial bytes if that turns up in practice.
-    output += String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\r", with: "")
-    if output.utf8.count > Self.outputLimit {
-      output = String(output.suffix(Self.outputLimit / 2))
-    }
   }
 }
 
-// MARK: - Command line
+// MARK: - Terminal
 
-/// Splits a typed command into the argument vector rnsh sends: the server runs it without a shell.
-enum ShellCommandLine {
-  static func split(_ line: String) -> [String] {
-    var arguments: [String] = []
-    var current = ""
-    var quote: Character?
-    var inArgument = false
-    for character in line {
-      if let open = quote {
-        if character == open { quote = nil } else { current.append(character) }
-      } else if character == "'" || character == "\"" {
-        quote = character
-        inArgument = true
-      } else if character.isWhitespace {
-        if inArgument { arguments.append(current) }
-        current = ""
-        inArgument = false
-      } else {
-        current.append(character)
-        inArgument = true
-      }
-    }
-    if inArgument { arguments.append(current) }
-    return arguments
-  }
-}
-
-// MARK: - Terminal (iPhone and iPad)
-
-#if os(iOS)
 /// The full-screen terminal, with a bar above it that keeps Disconnect out of the typing area.
 private struct ShellTerminalScreen: View {
   let shell: ShellConnection
