@@ -36,9 +36,9 @@ enum SharedInstance {
   }
 
   /// Connects to the instance at `socketPath` and hangs up: "connected", or why it couldn't.
-  static func probe(socketPath: String) -> String {
+  static func probe(socketPath: String, timeout: TimeInterval = 1) -> String {
     let client = LocalInterface(name: "Probe", socketPath: socketPath)
-    client.connectTimeout = 1
+    client.connectTimeout = timeout
     defer { client.stop() }
     do {
       try client.start()

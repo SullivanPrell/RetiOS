@@ -314,7 +314,9 @@ final class BackgroundMessagingTests: XCTestCase {
     node.sleep()
     XCTAssertEqual(node.onlineGateways, [])
     XCTAssertTrue(transport.interfaces.contains { $0 === gateway }, "its paths need it registered")
-    XCTAssertEqual(SharedInstance.probe(socketPath: socket), "connected", "the app's socket stays")
+    // A loaded CI runner once took over a second to accept; a closed socket never connects.
+    XCTAssertEqual(
+      SharedInstance.probe(socketPath: socket, timeout: 10), "connected", "the app's socket stays")
 
     XCTAssertTrue(node.wake())
     XCTAssertEqual(node.onlineGateways, ["Gateway"])
