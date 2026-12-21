@@ -5,6 +5,36 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Added
+
+- **Photos and files in messages.** The paperclip in a conversation's compose bar attaches a
+  photo or a file. Photos go as JPEG, scaled to 1280 px on the long side, in `FIELD_IMAGE`; files
+  go in `FIELD_FILE_ATTACHMENTS`, with names packed as `str` as Python peers write them. The bar
+  won't send more than a recipient's default 1000 KB limit (`LXMRouter.py:73`, `:2319`). Sent
+  bubbles show what they carried, and a resend keeps the attachments. Messages sent through the
+  background node carry them too.
+- **Identity backup.** Identity ▸ Backup exports the identity as Python's identity file, the
+  private key bytes `Identity.to_file` writes (`Identity.py:1016-1028`), and imports one. An
+  imported identity takes over at the next launch, and the old identity's ratchets are dropped.
+- **Serve your pages (iPhone and iPad).** Pages ▸ Serve These Pages hosts the Pages folder as a
+  NomadNet node while RetiOS is open: each page at `/page/<path>`, NomadNet's placeholder when
+  there's no `index.mu`, and a `.allowed` list honored (`Node.py:65-158`, `:288-316`). The
+  node announces its name 6 s after starting, then on the announce interval. Executable pages,
+  `/file/` and `/media` aren't served.
+
+### Changed
+
+- An `rrc@` link opens the room it names in the RRC tab, or the hub's rooms when it names none.
+  It used to stop at the hub list.
+- The Discovered hub list keeps the 100 newest hubs across launches. It used to start empty.
+
+### Fixed
+
+- Micron form fields inside a table or a loaded partial are submitted, as NomadNet walks every
+  widget on the page (`Browser.py:403-445`). They used to be drawn and not sent.
+- A message whose save failed is retried on a timer, from 0.4 s doubling to 60 s. It used to wait
+  for the next received message.
+
 ## [0.17.0] - path detail, path lookup and a remote shell
 
 ### Added
