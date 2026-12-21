@@ -74,11 +74,13 @@ final class LXMFMessageIngestTests: XCTestCase {
     let context = ModelContext(container)
     let all = FetchDescriptor<MessageEntity>()
     var polls = 0
-    while try context.fetchCount(all) == 0, polls < 300 {
+    // 120 s: three flushes on a CI simulator that took 14 s for one (run 2026-12-21).
+    while try context.fetchCount(all) == 0, polls < 1200 {
       try await Task.sleep(for: .milliseconds(100))
       polls += 1
     }
-    XCTAssertEqual(try context.fetchCount(all), 1)
+    // Two saves means the retry after the second failure never ran; three or more that it ran.
+    XCTAssertEqual(try context.fetchCount(all), 1, "saves attempted: \(failures.calls)")
     XCTAssertFalse(failures.take(), "both failures were retried")
     withExtendedLifetime(ingest) {}
   }
@@ -88,10 +90,14 @@ final class LXMFMessageIngestTests: XCTestCase {
 private final class Counter: @unchecked Sendable {
   private let lock = NSLock()
   private var left: Int
+  private var taken = 0
   init(_ count: Int) { left = count }
+  /// How many times `take()` was called.
+  var calls: Int { lock.withLock { taken } }
   /// Whether a count was left, taking one.
   func take() -> Bool {
     lock.withLock {
+      taken += 1
       guard left > 0 else { return false }
       left -= 1
       return true
