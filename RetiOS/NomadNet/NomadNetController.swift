@@ -90,6 +90,59 @@ final class NomadNetController {
   // turn out too sparse to refill it.
   private(set) var discoveredHubs: [DiscoveredHub] = []
 
+  // MARK: Page serving
+
+  /// UserDefaults key for Pages ▸ Serve These Pages; off by default.
+  static let servePagesKey = "servePages"
+
+  /// The `nomadnetwork.node` address while the Pages folder is served.
+  private(set) var pageServerHash: Data?
+  @ObservationIgnored private var pageServer: NomadNodeServer?
+  @ObservationIgnored private var pageServerAnnouncer: Task<Void, Never>?
+  @ObservationIgnored private var nodeName = ""
+  @ObservationIgnored private var transport: Transport?
+  @ObservationIgnored private var identity: Identity?
+
+  /// Starts, refreshes or stops the page server to match the setting and `pages`.
+  ///
+  /// Announces 6 s after starting, as Python's `Node` does (`Node.py:50-57`), then on the app's
+  /// announce interval.
+  func syncPageServer(pages: [MicronPage], name: String) {
+    nodeName = name
+    guard UserDefaults.standard.bool(forKey: Self.servePagesKey), let transport, let identity
+    else {
+      pageServerAnnouncer?.cancel()
+      pageServer?.stop()
+      pageServer = nil
+      pageServerHash = nil
+      return
+    }
+    if pageServer == nil {
+      guard let server = try? NomadNodeServer(identity: identity, transport: transport) else {
+        return
+      }
+      pageServer = server
+      pageServerHash = server.destination.hash
+      if !StackController.isOfflineUITestRun { startPageServerAnnouncer() }
+    }
+    pageServer?.serve(pages: pages)
+  }
+
+  private func startPageServerAnnouncer() {
+    pageServerAnnouncer = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(NNNode.startAnnounceDelay))
+      var last: Date?
+      while !Task.isCancelled {
+        guard let self, let server = self.pageServer else { return }
+        if AnnounceSchedule.isDue(last: last, interval: AnnounceSchedule.interval) {
+          server.announce(name: self.nodeName)
+          last = Date()
+        }
+        try? await Task.sleep(for: AnnounceSchedule.tick)
+      }
+    }
+  }
+
   // MARK: Private
 
   @ObservationIgnored private var browser: ReticulumNomadNetBrowser?
@@ -115,6 +168,8 @@ final class NomadNetController {
     modelContext: ModelContext
   ) {
     self.modelContext = modelContext
+    self.transport = transport
+    self.identity = identity
 
     // Adapter feeds RRCHub with Reticulum transport + Identity.
     let storagePath = URL.documentsDirectory
