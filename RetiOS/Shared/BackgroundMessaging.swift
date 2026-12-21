@@ -66,7 +66,8 @@ enum BackgroundMessaging {
 
   /// What the app asks of the extension.
   enum Request: Codable, Equatable {
-    case send(destination: Data, title: String, content: String)
+    case send(
+      destination: Data, title: String, content: String, attachments: MessageAttachments? = nil)
     /// Re-read the identity copy and the config.
     case reload
     case announce
@@ -82,6 +83,9 @@ enum BackgroundMessaging {
 
   struct Reply: Codable, Equatable {
     var messageHash: Data?
+    /// The sent message's packed bytes, when it carries attachments, so the app's bubble can show
+    /// them.
+    var packed: Data?
     var error: String?
     var syncState: String?
     var syncProgress: Double?

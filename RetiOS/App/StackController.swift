@@ -1556,13 +1556,14 @@ final class StackController {
   ///
   /// Fails if the peer's identity has not been seen yet (no announce received).
   func send(
-    content: String, title: String = "", to peerHash: Data,
-    context: ModelContext
+    content: String, title: String = "", attachments: MessageAttachments? = nil,
+    to peerHash: Data, context: ModelContext
   ) throws {
     // Throw rather than silently return: a bare `return` here made the
     // compose UI report success even though nothing was sent (stack not up).
     if inBackgroundNode {
-      try sendThroughBackgroundNode(content: content, title: title, to: peerHash, context: context)
+      try sendThroughBackgroundNode(
+        content: content, title: title, attachments: attachments, to: peerHash, context: context)
       return
     }
     guard let router = lxmfRouter, let identity = identity else {
@@ -1588,7 +1589,7 @@ final class StackController {
       kind: .single, appName: "lxmf", aspects: ["delivery"])
     let msg = LXMessage(
       destination: dest, source: source,
-      content: content, title: title)
+      content: content, title: title, fields: attachments?.fields ?? [:])
 
     // Every transition, not just the terminal one.
     //
@@ -1632,6 +1633,10 @@ final class StackController {
       isOutbound: true,
       deliveryState: Int16(LXMessage.State.outbound.rawValue)
     )
+    if attachments != nil {
+      entity.hasAttachments = true
+      entity.packedMessage = msg.packed
+    }
     context.insert(entity)
     try? context.save()
   }
@@ -1654,7 +1659,10 @@ final class StackController {
       transport?.dropPath(for: peer)
       try? transport?.requestPath(for: peer)
     }
-    try send(content: message.content, title: message.title, to: peer, context: context)
+    let attachments = message.packedMessage.flatMap(MessageAttachments.decode(from:))
+    try send(
+      content: message.content, title: message.title, attachments: attachments, to: peer,
+      context: context)
     context.delete(message)
     try? context.save()
   }
@@ -1662,7 +1670,8 @@ final class StackController {
   /// The background node sends; the bubble appears now and takes the message's hash when the
   /// node answers, so its state updates find it.
   private func sendThroughBackgroundNode(
-    content: String, title: String, to peerHash: Data, context: ModelContext
+    content: String, title: String, attachments: MessageAttachments?, to peerHash: Data,
+    context: ModelContext
   ) throws {
     guard let identity else { throw StackError.notRunning }
     // Checked here too, so the compose UI still says why, before the node is asked.
@@ -1681,13 +1690,18 @@ final class StackController {
     let container = context.container
     let vpn = yggdrasilVPN
     Task { @MainActor in
-      let reply = await vpn.request(.send(destination: peerHash, title: title, content: content))
+      let reply = await vpn.request(
+        .send(destination: peerHash, title: title, content: content, attachments: attachments))
       let context = container.mainContext
       let descriptor = FetchDescriptor<MessageEntity>(
         predicate: #Predicate { $0.messageHash == provisional })
       guard let entity = try? context.fetch(descriptor).first else { return }
       if let hash = reply?.messageHash {
         entity.messageHash = hash.hexString
+        if let packed = reply?.packed {
+          entity.hasAttachments = true
+          entity.packedMessage = packed
+        }
       } else {
         entity.deliveryState = Int16(LXMessage.State.failed.rawValue)
       }

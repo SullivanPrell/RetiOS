@@ -153,8 +153,10 @@ final class BackgroundRouter: @unchecked Sendable {
       return .notRunning
     }
     switch request {
-    case .send(let destination, let title, let content):
-      return send(to: destination, title: title, content: content, from: identity, via: router)
+    case .send(let destination, let title, let content, let attachments):
+      return send(
+        to: destination, title: title, content: content, attachments: attachments,
+        from: identity, via: router)
     case .announce:
       try? router.announce(destinationHash: hash)
       lock.withLock { lastAnnounce = Date() }
@@ -179,8 +181,8 @@ final class BackgroundRouter: @unchecked Sendable {
   }
 
   private func send(
-    to destinationHash: Data, title: String, content: String, from identity: Identity,
-    via router: LXMRouter
+    to destinationHash: Data, title: String, content: String,
+    attachments: MessageAttachments?, from identity: Identity, via router: LXMRouter
   ) -> BackgroundMessaging.Reply {
     // As the app's own send: ask for the peer's path and fail this attempt.
     guard let peer = recall(destinationHash) else {
@@ -194,7 +196,8 @@ final class BackgroundRouter: @unchecked Sendable {
       let destination = try Destination(
         identity: peer, direction: .in, kind: .single, appName: "lxmf", aspects: ["delivery"])
       let message = LXMessage(
-        destination: destination, source: source, content: content, title: title)
+        destination: destination, source: source, content: content, title: title,
+        fields: attachments?.fields ?? [:])
       let states = paths.states
       message.onStateChange = { message in
         guard let hash = message.hash else { return }
@@ -203,7 +206,7 @@ final class BackgroundRouter: @unchecked Sendable {
         BackgroundMessaging.postChanged()
       }
       try router.send(message)
-      return .init(messageHash: message.hash)
+      return .init(messageHash: message.hash, packed: attachments == nil ? nil : message.packed)
     } catch {
       return .init(error: "\(error)")
     }
