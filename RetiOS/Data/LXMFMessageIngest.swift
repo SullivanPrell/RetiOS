@@ -80,14 +80,23 @@ final class LXMFMessageIngest: @unchecked Sendable {
   private let lock = NSLock()
   private var pending: [Incoming] = []
   private var flushScheduled = false
+  /// The wait before retrying a failed save: doubles each failure up to `maxRetryDelay`.
+  private var retryDelay: TimeInterval = 0
+  private let maxRetryDelay: TimeInterval = 60
 
   /// Coalescing window.
   ///
   /// Short enough that a single live message still lands
   /// promptly, long enough that a backlog burst collapses into one write.
   private let flushInterval: TimeInterval = 0.4
+  /// Writes the ingest context; a parameter so a test can make it fail.
+  private let save: (ModelContext) throws -> Void
 
-  init(container: ModelContainer, myHash: String, notificationManager: NotificationManager?) {
+  init(
+    container: ModelContainer, myHash: String, notificationManager: NotificationManager?,
+    save: @escaping (ModelContext) throws -> Void = { try $0.save() }
+  ) {
+    self.save = save
     self.container = container
     self.myHash = myHash
     self.notificationManager = notificationManager
@@ -183,20 +192,27 @@ final class LXMFMessageIngest: @unchecked Sendable {
     // ONE save for the batch—this is the invalidation that re-runs the
     // on-screen @Query views, so it must happen once, not N times.
     do {
-      try context.save()
+      try save(context)
     } catch {
       // The network doesn't resend these, so keep them and stay silent
       // rather than announce messages that no store holds.
-      // shortcut: the next enqueue is the only retry; add a backoff timer if saves fail transiently.
       Reticulum.log(
         "LXMFMessageIngest: save failed, keeping \(inserted.count) message(s) for retry: \(error)",
         level: .error)
       context.rollback()
       lock.lock()
       pending.insert(contentsOf: inserted, at: 0)
+      retryDelay = min(max(retryDelay * 2, flushInterval), maxRetryDelay)
+      let delay = retryDelay
+      let needSchedule = !flushScheduled
+      flushScheduled = true
       lock.unlock()
+      if needSchedule {
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.flush() }
+      }
       return
     }
+    lock.withLock { retryDelay = 0 }
 
     notify(inserted, context: context)
   }

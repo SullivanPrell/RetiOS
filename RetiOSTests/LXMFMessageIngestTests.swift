@@ -47,4 +47,54 @@ final class LXMFMessageIngestTests: XCTestCase {
     // The flush holds `ingest` weakly, and Swift may free a local after its last use.
     withExtendedLifetime(ingest) {}
   }
+
+  /// A save that fails is retried on its own, not only when the next message arrives.
+  func testAFailedSaveIsRetriedWithoutAnotherMessage() async throws {
+    struct Transient: Error {}
+    let container = try ModelContainer(
+      for: MessageEntity.self, PeerEntity.self, NomadNodeEntity.self,
+      ChannelEntity.self, ChannelMessageEntity.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let source = try Destination(
+      identity: Identity(), direction: .in, kind: .single, appName: "lxmf", aspects: ["delivery"])
+    let local = try Destination(
+      identity: Identity(), direction: .in, kind: .single, appName: "lxmf", aspects: ["delivery"])
+    let message = LXMessage(destination: local, source: source, content: "hello")
+    try message.pack()
+
+    let failures = Counter(2)
+    let ingest = LXMFMessageIngest(
+      container: container, myHash: local.hash.hexString, notificationManager: nil,
+      save: { context in
+        if failures.take() { throw Transient() }
+        try context.save()
+      })
+    ingest.enqueue(message)
+
+    let context = ModelContext(container)
+    let all = FetchDescriptor<MessageEntity>()
+    var polls = 0
+    while try context.fetchCount(all) == 0, polls < 300 {
+      try await Task.sleep(for: .milliseconds(100))
+      polls += 1
+    }
+    XCTAssertEqual(try context.fetchCount(all), 1)
+    XCTAssertFalse(failures.take(), "both failures were retried")
+    withExtendedLifetime(ingest) {}
+  }
+}
+
+/// Counts down across threads.
+private final class Counter: @unchecked Sendable {
+  private let lock = NSLock()
+  private var left: Int
+  init(_ count: Int) { left = count }
+  /// Whether a count was left, taking one.
+  func take() -> Bool {
+    lock.withLock {
+      guard left > 0 else { return false }
+      left -= 1
+      return true
+    }
+  }
 }
