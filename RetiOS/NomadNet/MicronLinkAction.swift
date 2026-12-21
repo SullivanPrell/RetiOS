@@ -43,6 +43,21 @@ struct MicronForm: Equatable {
     }
   }
 
+  /// The page in widget order, each loaded partial's nodes in place of the partial, as
+  /// `Browser.handle_link` walks them (Browser.py:403-445).
+  static func nodes(_ page: [MicronNode], partials: [Int: [MicronNode]]) -> [MicronNode] {
+    page.indices.flatMap { partials[$0] ?? [page[$0]] }
+  }
+
+  /// Puts the fields in `nodes` back to their markup defaults, as NomadNet draws a partial's
+  /// widgets afresh each time it loads.
+  mutating func resetFields(in nodes: [MicronNode]) {
+    let fresh = MicronForm(defaultsFrom: nodes)
+    let names = Set(Self.fields(in: nodes).map(\.name))
+    for name in names { values[name] = fresh.values[name] }
+    checked = checked.filter { !names.contains($0.name) }.union(fresh.checked)
+  }
+
   /// The `field_` values a link with data items `names` sends, gathered as
   /// `Browser.handle_link` walks the page (Browser.py:403-445).
   ///
@@ -67,14 +82,15 @@ struct MicronForm: Equatable {
     return out
   }
 
-  // shortcut: reads `.line` and `.heading` rows only, so a field inside a table is not
-  // submitted; walk the table's parsed rows when one turns up.
+  /// The fields in `nodes`, a table's from the rows it draws (MicronParser.py:291-311).
   static func fields(in nodes: [MicronNode]) -> [MicronField] {
     nodes.flatMap { node -> [MicronField] in
       let spans: [MicronSpan]
       switch node {
       case .line(let s, _, _): spans = s
       case .heading(_, let s, _, _): spans = s
+      case .table(let rows, let alignment, let maxWidth):
+        return fields(in: MicronTable.nodes(rows: rows, alignment: alignment, maxWidth: maxWidth))
       default: spans = []
       }
       return spans.compactMap {

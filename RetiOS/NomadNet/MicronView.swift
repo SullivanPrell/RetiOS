@@ -93,6 +93,8 @@ struct MicronView: View {
   }
 
   private var nodes: [MicronNode] { page.nodes }
+  /// The page with its loaded partials in place, whose fields a link submits.
+  private var formNodes: [MicronNode] { MicronForm.nodes(nodes, partials: partialNodes) }
 
   /// Whether a row joins a selectable block.
   ///
@@ -105,7 +107,7 @@ struct MicronView: View {
     if case .refreshPartials(let ids)? = MicronLinkAction.resolve(link, current: nil) {
       partialRefresh.formUnion(ids)
     } else {
-      onLinkTapped?(link, form.submission(for: link.fields, in: nodes))
+      onLinkTapped?(link, form.submission(for: link.fields, in: formNodes))
     }
   }
 
@@ -163,11 +165,11 @@ struct MicronView: View {
         guard asked || due[index].map({ $0 <= .now }) ?? true else { continue }
         if let pid = partial.pid { partialRefresh.remove(pid) }
         let started = Date.now
-        // shortcut: fields inside a partial are drawn but not submitted; walk partialNodes in
-        // MicronForm when a page needs them.
-        let loaded = await loadPartial(partial, form.submission(for: partial.fields, in: nodes))
+        let loaded = await loadPartial(
+          partial, form.submission(for: partial.fields, in: formNodes))
         guard !Task.isCancelled else { return }
         partialNodes[index] = loaded
+        form.resetFields(in: loaded)
         due[index] =
           partial.refreshInterval.map { started.addingTimeInterval($0) } ?? .distantFuture
       }

@@ -207,6 +207,44 @@ final class MicronLinkTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: first), Data("1".utf8))
   }
 
+  // MARK: - Fields in tables and partials (Browser.py:403-445 walks every widget)
+
+  func testAFieldInATableIsSubmitted() {
+    let sent = submission(
+      "`t\n| Field | Value |\n|---|---|\n| Name | `<user`alice> |\n`t", link: ["*"])
+    XCTAssertEqual(sent, ["user": "alice"])
+  }
+
+  /// A loaded partial's widgets sit in the page's tree, in the partial's place.
+  func testALoadedPartialsFieldsAreSubmittedInPageOrder() {
+    let page = MicronParser.parsePage(
+      "`<?|topic|a`>A\n`{f64a846313b874ee4a357040807f8c77:/page/p.mu}\n`<?|topic|c`>C")
+    let index = try? XCTUnwrap(
+      page.nodes.firstIndex { if case .partial = $0 { true } else { false } })
+    guard let index else { return XCTFail("no partial: \(page.nodes)") }
+    let loaded = MicronParser.parsePage("`<?|topic|b`>B\n`<note`hi>").nodes
+    let nodes = MicronForm.nodes(page.nodes, partials: [index: loaded])
+
+    var form = MicronForm(defaultsFrom: page.nodes)
+    form.resetFields(in: loaded)
+    for value in ["a", "b", "c"] { form.checked.insert(.init(name: "topic", value: value)) }
+    XCTAssertEqual(form.submission(for: ["*"], in: nodes), ["topic": "a,b,c", "note": "hi"])
+    XCTAssertEqual(
+      form.submission(for: ["*"], in: page.nodes), ["topic": "a,c"],
+      "an unloaded partial has no fields")
+  }
+
+  /// NomadNet renders a partial's widgets afresh each time it loads, with the markup's defaults.
+  func testReloadingAPartialResetsOnlyItsFields() {
+    let loaded = MicronParser.parsePage("`<note`hi>\n`<?|ok|y|*`>OK").nodes
+    var form = MicronForm(defaultsFrom: MicronParser.parsePage("`<user`alice>").nodes)
+    form.values["user"] = "bob"
+    form.values["note"] = "edited"
+    form.resetFields(in: loaded)
+    XCTAssertEqual(form.values, ["user": "bob", "note": "hi"])
+    XCTAssertEqual(form.checked, [.init(name: "ok", value: "y")])
+  }
+
   // MARK: - Tables (MicronParser.py:291-311)
 
   func testTableRendersAsABoxNotRawMarkdown() {
