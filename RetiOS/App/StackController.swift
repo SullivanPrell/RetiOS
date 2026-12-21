@@ -404,6 +404,8 @@ final class StackController {
     let storage = documentsStorage
     #endif
     try? FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+    storageURL = storage
+    Self.applyStagedIdentity(storage: storage)
 
     // Enable wire-compatible bz2 compression for Resource transfers. Without
     // this, `Resource.compressor` stays `NoCompressor`, whose `decompress`
@@ -1227,6 +1229,72 @@ final class StackController {
       // Re-announce immediately so the mesh reflects the change.
       if lxmfAnnounceEnabled { sendLXMFAnnounce() }
     }
+  }
+
+  // MARK: - Identity transfer
+
+  enum IdentityTransferError: LocalizedError {
+    case notAnIdentity
+    case notRunning
+
+    var errorDescription: String? {
+      switch self {
+      case .notAnIdentity: "That file isn't a Reticulum identity."
+      case .notRunning: "The stack hasn't started yet."
+      }
+    }
+  }
+
+  /// The stack's storage directory, set by `bringUp`.
+  private(set) var storageURL: URL?
+
+  /// The identity as Python's identity file holds it: the private key bytes
+  /// `Identity.to_file` writes (`Identity.py:1016-1028`).
+  static func identityExport(_ identity: Identity) throws -> Data {
+    guard let bytes = identity.privateKeyBytes else { throw IdentityTransferError.notAnIdentity }
+    return bytes
+  }
+
+  /// Keeps an imported identity for the next `bringUp`, and returns its hash.
+  ///
+  /// Not written over the identity file now: the running stack writes its own identity's
+  /// ratchets when it stops.
+  @discardableResult
+  static func stageIdentityImport(_ bytes: Data, storage: URL) throws -> Data {
+    guard let identity = Identity.fromBytes(bytes) else {
+      throw IdentityTransferError.notAnIdentity
+    }
+    try bytes.write(to: stagedIdentityURL(storage: storage), options: .atomic)
+    return identity.hash
+  }
+
+  /// `stageIdentityImport(_:storage:)` on this stack's storage.
+  @discardableResult
+  func stageIdentityImport(_ bytes: Data) throws -> Data {
+    guard let storageURL else { throw IdentityTransferError.notRunning }
+    return try Self.stageIdentityImport(bytes, storage: storageURL)
+  }
+
+  /// Moves a staged identity over the identity file, and drops the old identity's ratchets.
+  static func applyStagedIdentity(storage: URL) {
+    let staged = stagedIdentityURL(storage: storage)
+    guard let bytes = try? Data(contentsOf: staged), Identity.fromBytes(bytes) != nil else {
+      return
+    }
+    do {
+      try bytes.write(to: StorageInventory.url(.identity, storage: storage), options: .atomic)
+      try? FileManager.default.removeItem(
+        at: StorageInventory.url(.identityRatchets, storage: storage))
+      try FileManager.default.removeItem(at: staged)
+      Reticulum.log("StackController: started with the imported identity", level: .notice)
+    } catch {
+      Reticulum.log(
+        "StackController: the imported identity wasn't applied: \(error)", level: .error)
+    }
+  }
+
+  private static func stagedIdentityURL(storage: URL) -> URL {
+    storage.appendingPathComponent("identity.import")
   }
 
   // MARK: - Lifecycle
