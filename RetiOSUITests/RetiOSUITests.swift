@@ -66,7 +66,7 @@ final class RetiOSUITests: XCTestCase {
 
   // MARK: - Launch
 
-  private func launchApp() -> XCUIApplication {
+  private func launchApp(_ extra: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
     // `-key value` launch arguments land in UserDefaults' argument domain,
     // which outranks everything else—so these skip the onboarding sheet
@@ -81,10 +81,11 @@ final class RetiOSUITests: XCTestCase {
     // mesh the developer's machine belongs to, and makes the tests slow and
     // dependent on network state. None of the assertions here need a live
     // mesh. See `StackController.isOfflineUITestRun`.
-    app.launchArguments += [
-      "-hasCompletedOnboarding", "YES",
-      "-stackOffline", "YES",
-    ]
+    app.launchArguments +=
+      [
+        "-hasCompletedOnboarding", "YES",
+        "-stackOffline", "YES",
+      ] + extra
     app.launch()
     return app
   }
@@ -151,6 +152,65 @@ final class RetiOSUITests: XCTestCase {
   }
 
   #if os(iOS)
+  /// The newest message rests above the compose bar, and the tab bar is away.
+  ///
+  /// Checked on opening, after scrolling back down, and once the keyboard has come and gone.
+  func testNewestMessageStaysAboveTheComposeBar() {
+    let app = launchApp(["-seedDemoData", "YES"])
+    XCTAssertTrue(waitForMainUI(app), "main UI never appeared")
+    XCTAssertTrue(tapFirstMatch(app, label: "Reading 30"), "no demo conversation.")
+
+    let field = app.textFields["Message"].firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 10), "no compose field.")
+    let newest = app.staticTexts["Reading 30"].firstMatch
+    func assertAbove(_ step: String) {
+      sleep(2)
+      XCTAssertTrue(newest.exists, "\(step): the newest message isn't on screen.")
+      XCTAssertLessThan(newest.frame.maxY, field.frame.minY, step)
+    }
+
+    assertAbove("on opening")
+    let tabs = app.tabBars.firstMatch
+    XCTAssertFalse(tabs.exists && tabs.isHittable, "the tab bar shows in a conversation.")
+    app.swipeDown()
+    app.swipeDown()
+    app.swipeUp(velocity: .fast)
+    app.swipeUp(velocity: .fast)
+    app.swipeUp(velocity: .fast)
+    assertAbove("after scrolling back down")
+    field.tap()
+    assertAbove("with the keyboard up")
+    // Dragging the list onto the keyboard dismisses it.
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "keyboard still up.")
+    app.swipeUp(velocity: .fast)
+    app.swipeUp(velocity: .fast)
+    assertAbove("after dismissing the keyboard")
+
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(tabs.waitForExistence(timeout: 5), "the tab bar didn't return.")
+    XCTAssertTrue(tabs.isHittable, "the tab bar didn't return.")
+  }
+
+  /// The iOS 26 keyboard is translucent, so a tab bar left behind it shows through.
+  func testTabBarHidesWhileTheKeyboardIsOpen() {
+    let app = launchApp()
+    XCTAssertTrue(waitForMainUI(app), "main UI never appeared")
+    let tabs = app.tabBars.firstMatch
+    XCTAssertTrue(tabs.waitForExistence(timeout: 5), "no tab bar.")
+
+    app.textFields["Name or hash"].firstMatch.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard.")
+    XCTAssertTrue(tabs.waitForNonExistence(timeout: 5), "the tab bar is behind the keyboard.")
+
+    app.keyboards.buttons["search"].firstMatch.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "keyboard still up.")
+    XCTAssertTrue(tabs.waitForExistence(timeout: 5), "the tab bar didn't return.")
+  }
+
   /// A tab root hides the navigation bar, so a `.toolbar` item there compiles and never appears.
   func testPagesMenuIsReachable() {
     let app = launchApp()

@@ -103,6 +103,16 @@ enum DemoData {
       (peerAHash, 8, true, "Nice. Did the propagation node pick up the backlog?"),
       (peerBHash, 60 * 24 * 9, false, "Kitchen sensor announce, hop count 2."),
     ]
+    // Longer than any screen, so the thread has to scroll to reach its newest message.
+    for index in 1...30 {
+      script.append(
+        (
+          peer: peerBHash, minutesAgo: 200 - Double(index), outbound: index.isMultiple(of: 2),
+          text: index.isMultiple(of: 7)
+            ? "Reading \(index): the sensor has reported the same value since this morning, so it may be stuck."
+            : "Reading \(index)"
+        ))
+    }
     // One more conversation per remaining peer, so the Messages list is
     // long enough to show banding rather than a single row.
     for index in 2..<names.count {

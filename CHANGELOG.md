@@ -30,6 +30,9 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Fixed
 
+- A conversation or RRC room opens with its newest message above the text field. It used to open
+  short of the end, with the newest messages behind the text field and the tab bar.
+- The tab bar hides while a conversation or RRC room is open, and while the keyboard is up.
 - The Pages menu (New Page, Import, Choose Pages Folder and Serve These Pages) appears on iPhone
   and iPad, beside the NomadNet title. It sat in a navigation bar the tab hides, so once a page
   existed there was no way to add another.
