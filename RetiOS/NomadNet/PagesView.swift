@@ -36,6 +36,9 @@ struct PagesContent: View {
   @Environment(StackController.self) private var stack
   @AppStorage(NomadNetController.servePagesKey) private var servePages = false
 
+  /// What the header's `PagesMenu` asked for; reset once shown.
+  @Binding var menuChoice: PagesMenu.Choice?
+
   @State private var showNewPageAlert = false
   @State private var newPageName = ""
   @State private var renameTarget: MicronPage?
@@ -57,49 +60,16 @@ struct PagesContent: View {
     .safeAreaInset(edge: .bottom) { rootFooter }
     .onChange(of: servePages) { syncServer() }
     .onChange(of: store.pages) { syncServer() }
-    .toolbar {
-      ToolbarItem(placement: .rnsTrailing) {
-        Menu {
-          Button {
-            newPageName = ""
-            showNewPageAlert = true
-          } label: {
-            Label("New Page", systemImage: "doc.badge.plus")
-          }
-          Button {
-            showImporter = true
-          } label: {
-            Label("Import…", systemImage: "square.and.arrow.down")
-          }
-          Divider()
-          Button {
-            showRootPicker = true
-          } label: {
-            Label("Choose Pages Folder…", systemImage: "folder")
-          }
-          if store.isUsingCustomRoot {
-            Button {
-              store.resetRootToDefault()
-            } label: {
-              Label("Use Default Folder", systemImage: "arrow.uturn.backward")
-            }
-          }
-          Divider()
-          Toggle(isOn: $servePages) {
-            Label("Serve These Pages", systemImage: "antenna.radiowaves.left.and.right")
-          }
-          if let hash = nomadNet.pageServerHash {
-            Button {
-              rnsCopyToPasteboard(hash.hexString)
-            } label: {
-              Label("Copy Node Address", systemImage: "doc.on.doc")
-            }
-          }
-        } label: {
-          Image(systemName: "plus")
-        }
-        .accessibilityLabel("Page actions")
+    .onChange(of: menuChoice) { _, choice in
+      switch choice {
+      case .newPage:
+        newPageName = ""
+        showNewPageAlert = true
+      case .importPages: showImporter = true
+      case .chooseFolder: showRootPicker = true
+      case nil: break
       }
+      menuChoice = nil
     }
     .alert("New Page", isPresented: $showNewPageAlert) {
       TextField("index.mu", text: $newPageName)
@@ -304,6 +274,63 @@ struct PagesContent: View {
   private func handleRootPick(_ result: Result<URL, Error>) {
     guard case .success(let url) = result else { return }
     try? store.setRoot(url)
+  }
+}
+
+// MARK: - Menu
+
+/// The Pages section's header menu.
+///
+/// `NomadNetContainerView` puts it in `rnsPinnedTitle`'s trailing slot. A `.toolbar` item on
+/// `PagesContent` never appears, because a tab root hides the navigation bar.
+struct PagesMenu: View {
+  enum Choice { case newPage, importPages, chooseFolder }
+
+  @Environment(MicronPageStore.self) private var store
+  @Environment(NomadNetController.self) private var nomadNet
+  @AppStorage(NomadNetController.servePagesKey) private var servePages = false
+  @Binding var choice: Choice?
+
+  var body: some View {
+    Menu {
+      Button {
+        choice = .newPage
+      } label: {
+        Label("New Page", systemImage: "doc.badge.plus")
+      }
+      Button {
+        choice = .importPages
+      } label: {
+        Label("Import…", systemImage: "square.and.arrow.down")
+      }
+      Divider()
+      Button {
+        choice = .chooseFolder
+      } label: {
+        Label("Choose Pages Folder…", systemImage: "folder")
+      }
+      if store.isUsingCustomRoot {
+        Button {
+          store.resetRootToDefault()
+        } label: {
+          Label("Use Default Folder", systemImage: "arrow.uturn.backward")
+        }
+      }
+      Divider()
+      Toggle(isOn: $servePages) {
+        Label("Serve These Pages", systemImage: "antenna.radiowaves.left.and.right")
+      }
+      if let hash = nomadNet.pageServerHash {
+        Button {
+          rnsCopyToPasteboard(hash.hexString)
+        } label: {
+          Label("Copy Node Address", systemImage: "doc.on.doc")
+        }
+      }
+    } label: {
+      Image(systemName: "plus")
+    }
+    .accessibilityLabel("Page actions")
   }
 }
 

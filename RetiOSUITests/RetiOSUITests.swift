@@ -150,6 +150,27 @@ final class RetiOSUITests: XCTestCase {
     XCTAssertEqual(app.state, .runningForeground)
   }
 
+  #if os(iOS)
+  /// A tab root hides the navigation bar, so a `.toolbar` item there compiles and never appears.
+  func testPagesMenuIsReachable() {
+    let app = launchApp()
+    XCTAssertTrue(waitForMainUI(app), "main UI never appeared")
+
+    XCTAssertTrue(tapFirstMatch(app, label: "NomadNet"), "no NomadNet tab.")
+    XCTAssertTrue(tapFirstMatch(app, label: "Pages"), "no Pages section.")
+    XCTAssertTrue(
+      tapFirstMatch(app, label: "Page actions"), "no Pages menu.\n\(app.debugDescription)")
+    XCTAssertTrue(
+      app.buttons["Serve These Pages"].firstMatch.waitForExistence(timeout: 10),
+      "the menu has no serving toggle.\n\(app.debugDescription)")
+
+    XCTAssertTrue(tapFirstMatch(app, label: "New Page"), "no New Page item.")
+    XCTAssertTrue(
+      app.alerts["New Page"].firstMatch.waitForExistence(timeout: 10),
+      "New Page never asked for a name.\n\(app.debugDescription)")
+  }
+  #endif
+
   #if os(macOS)
   /// macOS-only: the Preferences window is its own scene.
   ///

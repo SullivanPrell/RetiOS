@@ -21,6 +21,9 @@ import SwiftUI
 struct NomadNetContainerView: View {
   @Environment(NomadNetController.self) private var nomadNet
   @State private var section: NomadSection = .launchSelection
+  #if os(iOS)
+  @State private var pagesMenuChoice: PagesMenu.Choice?
+  #endif
 
   var body: some View {
     NavigationStack {
@@ -41,14 +44,20 @@ struct NomadNetContainerView: View {
           }
         #if os(iOS)
         case .pages:
-          PagesContent()
+          PagesContent(menuChoice: $pagesMenuChoice)
         #endif
         }
       }
       .rnsSectionPicker(Self.sections, selection: $section)
       // Flush pinned title (no large-title dead space)—matches the
       // Messages tab. Replaces `.navigationTitle`.
+      #if os(iOS)
+      .rnsPinnedTitle("NomadNet") {
+        if section == .pages { PagesMenu(choice: $pagesMenuChoice) }
+      }
+      #else
       .rnsPinnedTitle("NomadNet")
+      #endif
     }
   }
 

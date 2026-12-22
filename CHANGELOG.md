@@ -30,6 +30,9 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Fixed
 
+- The Pages menu (New Page, Import, Choose Pages Folder and Serve These Pages) appears on iPhone
+  and iPad, beside the NomadNet title. It sat in a navigation bar the tab hides, so once a page
+  existed there was no way to add another.
 - Micron form fields inside a table or a loaded partial are submitted, as NomadNet walks every
   widget on the page (`Browser.py:403-445`). They used to be drawn and not sent.
 - A message whose save failed is retried on a timer, from 0.4 s doubling to 60 s. It used to wait
