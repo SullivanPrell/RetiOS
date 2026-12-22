@@ -265,16 +265,21 @@ extension View {
   /// hand-drawn `Divider()` to fake one. HIG ▸ Foundations ▸ Layout: "Instead
   /// of a background, use a scroll edge effect to provide a transition between
   /// content and the control area."
-  @ViewBuilder
+  ///
+  /// The bar takes the tab bar's place, so an open conversation or room has only its text field
+  /// at the bottom.
   func rnsBottomBar<Bar: View>(
     spacing: CGFloat? = 0,
     @ViewBuilder content: () -> Bar
   ) -> some View {
-    if #available(iOS 26, macOS 26, *) {
-      self.safeAreaBar(edge: .bottom, spacing: spacing, content: content)
-    } else {
-      self.safeAreaInset(edge: .bottom, spacing: spacing, content: content)
+    Group {
+      if #available(iOS 26, macOS 26, *) {
+        self.safeAreaBar(edge: .bottom, spacing: spacing, content: content)
+      } else {
+        self.safeAreaInset(edge: .bottom, spacing: spacing, content: content)
+      }
     }
+    .preference(key: HidesTabBarKey.self, value: true)
   }
 
   /// Pins a bottom-anchored scroll view to its newest content.
@@ -295,10 +300,15 @@ extension View {
   /// The two-argument `defaultScrollAnchor(_:for:)` is the whole reason this is
   /// a helper: the single-argument form ALSO sets the *alignment* role, so
   /// content shorter than the viewport gets pinned to the bottom.
+  ///
+  /// The anchors alone open a pushed screen short of its end: the first layout has no safe
+  /// area, and SwiftUI keeps that offset when the title, compose and tab bars add theirs.
+  /// `BottomScrollPin` re-pins until the user scrolls.
   func rnsBottomScrollAnchor() -> some View {
     self.defaultScrollAnchor(.bottom, for: .initialOffset)
       .defaultScrollAnchor(.bottom, for: .sizeChanges)
       .defaultScrollAnchor(.top, for: .alignment)
+      .modifier(BottomScrollPin())
   }
 
   /// Hairline + material behind an app-drawn bottom bar, for OSes predating
@@ -1415,3 +1425,26 @@ public struct AddressActionRow: View {
 }
 
 // Clipboard is handled by the shared `rnsCopyToPasteboard(_:)` in RNSBrand.
+
+/// Keeps a scroll view at its end when its visible height changes, until the user scrolls.
+///
+/// A modifier, so the position's changes don't rerun the body that owns the message list.
+private struct BottomScrollPin: ViewModifier {
+  @State private var position = ScrollPosition(edge: .bottom)
+
+  func body(content: Content) -> some View {
+    content
+      .scrollPosition($position)
+      .onScrollGeometryChange(for: CGFloat.self) {
+        $0.containerSize.height - $0.contentInsets.bottom
+      } action: { _, _ in
+        if !position.isPositionedByUser { position.scrollTo(edge: .bottom) }
+      }
+  }
+}
+
+/// Set by a screen whose own bottom bar replaces the iPhone tab bar.
+struct HidesTabBarKey: PreferenceKey {
+  static let defaultValue = false
+  static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}

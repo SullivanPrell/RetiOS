@@ -88,6 +88,7 @@ struct RootView: View {
 
 // MARK: - Phone / compact tab bar
 
+#if os(iOS)
 private struct TabRootView: View {
   @Binding var selection: AppTab
 
@@ -99,70 +100,92 @@ private struct TabRootView: View {
         get: { [.tools, .interfaces, .identity].contains(selection) ? .settings : selection },
         set: { selection = $0 })
     ) {
-      ConversationsView()
-        .tag(AppTab.messages)
-        .tabItem { Label("Messages", systemImage: "message.fill") }
+      Group {
+        ConversationsView()
+          .tag(AppTab.messages)
+          .tabItem { Label("Messages", systemImage: "message.fill") }
 
-      CallsView()
-        .tag(AppTab.calls)
-        .tabItem { Label("Calls", systemImage: "phone.fill") }
+        CallsView()
+          .tag(AppTab.calls)
+          .tabItem { Label("Calls", systemImage: "phone.fill") }
 
-      NomadNetContainerView()
-        .tag(AppTab.nomadNet)
-        .tabItem { Label("NomadNet", systemImage: "globe.americas.fill") }
+        NomadNetContainerView()
+          .tag(AppTab.nomadNet)
+          .tabItem { Label("NomadNet", systemImage: "globe.americas.fill") }
 
-      ChannelsView()
-        .tag(AppTab.rrc)
-        .tabItem { Label("RRC", systemImage: "bubble.left.and.bubble.right.fill") }
+        ChannelsView()
+          .tag(AppTab.rrc)
+          .tabItem { Label("RRC", systemImage: "bubble.left.and.bubble.right.fill") }
 
-      // NOTE: deliberately no more than 5 tabs here—this is all five. Identity,
-      // the obvious sixth, is the `IdentityButton` in each tab's pinned title.
-      //
-      // `UITabBarController`—which backs SwiftUI's `TabView` on
-      // iPhone / compact width—only displays 5 tabs directly; a sixth
-      // gets silently folded into an automatic "More" tab managed by
-      // `UIMoreNavigationController`. That controller fights with each
-      // tab's own `NavigationStack` for ownership of the navigation
-      // chrome, producing a duplicated/stacked back button AND
-      // intermittent toolbar corruption (observed firsthand as
-      // `[Assert] UIScrollView does not support multiple observers...
-      // removing old observer <UIMoreNavigationController>` in the
-      // console—which is what made the "download logs" share button
-      // vanish on tap).
-      //
-      // "Tools" is reachable instead via a NavigationLink from
-      // `SettingsView` (see its `interfacesSection`/`networkSection`),
-      // keeping the tab bar at the safe 5-tab limit. `AppTab.tools`
-      // still exists for the iPad/Mac sidebar (`SidebarRootView`),
-      // which has no such limit.
+        // NOTE: deliberately no more than 5 tabs here—this is all five. Identity,
+        // the obvious sixth, is the `IdentityButton` in each tab's pinned title.
+        //
+        // `UITabBarController`—which backs SwiftUI's `TabView` on
+        // iPhone / compact width—only displays 5 tabs directly; a sixth
+        // gets silently folded into an automatic "More" tab managed by
+        // `UIMoreNavigationController`. That controller fights with each
+        // tab's own `NavigationStack` for ownership of the navigation
+        // chrome, producing a duplicated/stacked back button AND
+        // intermittent toolbar corruption (observed firsthand as
+        // `[Assert] UIScrollView does not support multiple observers...
+        // removing old observer <UIMoreNavigationController>` in the
+        // console—which is what made the "download logs" share button
+        // vanish on tap).
+        //
+        // "Tools" is reachable instead via a NavigationLink from
+        // `SettingsView` (see its `interfacesSection`/`networkSection`),
+        // keeping the tab bar at the safe 5-tab limit. `AppTab.tools`
+        // still exists for the iPad/Mac sidebar (`SidebarRootView`),
+        // which has no such limit.
 
-      // `SettingsView` no longer wraps itself in a `NavigationStack`
-      // (see its body comment)—`TabView` provides no navigation
-      // context of its own, so this is the one place that must supply
-      // it. `SidebarRootView.detailView` deliberately does NOT, since
-      // `NavigationSplitView` already manages the detail column's stack.
-      NavigationStack { SettingsView() }
-        .tag(AppTab.settings)
-        .tabItem { Label("Settings", systemImage: "gear") }
+        // `SettingsView` no longer wraps itself in a `NavigationStack`
+        // (see its body comment)—`TabView` provides no navigation
+        // context of its own, so this is the one place that must supply
+        // it. `SidebarRootView.detailView` deliberately does NOT, since
+        // `NavigationSplitView` already manages the detail column's stack.
+        NavigationStack { SettingsView() }
+          .tag(AppTab.settings)
+          .tabItem { Label("Settings", systemImage: "gear") }
+      }
+      .modifier(TabBarHiding())
     }
     .suppressTabBarMinimize()
+  }
+}
+
+/// Hides the tab bar behind an open conversation or room, and behind the keyboard, which is
+/// translucent on iOS 26.
+///
+/// One modifier for both: a `.toolbar` here overrides one set inside the tab. Each tab has its
+/// own, so a room left open in one tab doesn't hide the bar in another.
+private struct TabBarHiding: ViewModifier {
+  @State private var chatOpen = false
+  @State private var keyboardUp = false
+
+  func body(content: Content) -> some View {
+    content
+      .onPreferenceChange(HidesTabBarKey.self) { [$chatOpen] in $chatOpen.wrappedValue = $0 }
+      .onReceive(
+        NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)
+      ) { _ in keyboardUp = true }
+      .onReceive(
+        NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
+      ) { _ in keyboardUp = false }
+      .toolbar(chatOpen || keyboardUp ? .hidden : .automatic, for: .tabBar)
   }
 }
 
 extension View {
   @ViewBuilder
   fileprivate func suppressTabBarMinimize() -> some View {
-    #if os(iOS)
     if #available(iOS 26.0, *) {
       self.tabBarMinimizeBehavior(.never)
     } else {
       self
     }
-    #else
-    self
-    #endif
   }
 }
+#endif
 
 // MARK: - iPad / Mac sidebar
 //
