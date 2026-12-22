@@ -62,6 +62,26 @@ final class BackgroundMessagingTests: XCTestCase {
       Destination.hash(identity: identity, appName: "lxmf", aspects: ["delivery"]))
   }
 
+  /// The node outlives the app, so an identity imported in the app arrives while the router runs.
+  func testAReplacedIdentityTakesOverTheRunningRouter() throws {
+    let old = try writeIdentity()
+    let peer = Identity()
+    let transport = Transport()
+    let node = BackgroundRouter(transport: transport, paths: paths, recall: { _ in peer })
+    XCTAssertTrue(node.reload())
+    let router = node.router
+    XCTAssertTrue(node.reload())
+    XCTAssertTrue(node.router === router, "an unchanged identity restarted the router")
+
+    let new = try writeIdentity()
+    XCTAssertTrue(node.reload())
+    let newHash = Destination.hash(identity: new, appName: "lxmf", aspects: ["delivery"])
+    XCTAssertEqual(node.deliveryHash, newHash)
+    let oldHash = Destination.hash(identity: old, appName: "lxmf", aspects: ["delivery"])
+    XCTAssertNil(transport.registeredDestinations[oldHash], "the old address still answers")
+    XCTAssertNotNil(transport.registeredDestinations[newHash])
+  }
+
   func testTheRouterKeepsItsStateInTheContainer() throws {
     _ = try writeIdentity()
     let node = BackgroundRouter(transport: Transport(), paths: paths)

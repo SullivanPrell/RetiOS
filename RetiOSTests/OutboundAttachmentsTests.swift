@@ -109,4 +109,16 @@ final class OutboundAttachmentsTests: XCTestCase {
     let data = try JSONEncoder().encode(request)
     XCTAssertEqual(try JSONDecoder().decode(BackgroundMessaging.Request.self, from: data), request)
   }
+
+  /// A send the background node fails or never answers leaves only the app's bubble, which a
+  /// resend reads the attachments from.
+  @MainActor
+  func testABubbleWaitingOnTheBackgroundNodeHoldsItsAttachments() throws {
+    let bubble = try StackController.pendingMessage(
+      content: "see attached", title: "", attachments: sample, from: Identity(), to: Identity())
+    XCTAssertTrue(bubble.hasAttachments)
+    let decoded = bubble.packedMessage.flatMap(MessageAttachments.decode(from:))
+    XCTAssertEqual(decoded?.image, sample.image)
+    XCTAssertEqual(decoded?.files, sample.files)
+  }
 }

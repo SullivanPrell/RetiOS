@@ -36,7 +36,7 @@ final class BackgroundRouter: @unchecked Sendable {
 
   private var storedRouter: LXMRouter?
   private var storedIdentity: Identity?
-  private var storedDeliveryHash: Data?
+  private var storedDelivery: Destination?
   private var telephonyHash: Data?
   private var lastMissedCall: Date?
   private var config = BackgroundMessaging.Config()
@@ -72,7 +72,7 @@ final class BackgroundRouter: @unchecked Sendable {
   var answerWindow: TimeInterval = 15
 
   var router: LXMRouter? { lock.withLock { storedRouter } }
-  var deliveryHash: Data? { lock.withLock { storedDeliveryHash } }
+  var deliveryHash: Data? { lock.withLock { storedDelivery?.hash } }
 
   init(
     transport: Transport, paths: BackgroundMessaging.Paths,
@@ -91,18 +91,29 @@ final class BackgroundRouter: @unchecked Sendable {
 
   /// Reads the config, and registers the delivery destination once the identity copy exists.
   ///
+  /// An identity imported in the app changes the copy while this runs, which starts a new router.
+  ///
   /// - Returns: Whether the router runs.
   @discardableResult
   func reload() -> Bool {
     let config = BackgroundMessaging.readConfig(paths)
     lock.withLock { self.config = config }
+    let identity = try? Identity.read(fromFile: paths.identity)
+    let replaced = lock.withLock { () -> Destination? in
+      guard let identity, let storedIdentity, storedIdentity.hash != identity.hash else {
+        return nil
+      }
+      defer { (storedRouter, storedDelivery, lastAnnounce) = (nil, nil, nil) }
+      return storedDelivery
+    }
+    if let replaced { transport.deregister(destination: replaced) }
     if let router, let hash = deliveryHash {
       router.setDisplayName(config.displayName, forDestinationHash: hash)
       router.setOutboundPropagationNode(
         config.propagationNode.flatMap { RNIDEncoding.hexDecode($0) })
       return true
     }
-    guard let identity = try? Identity.read(fromFile: paths.identity) else { return false }
+    guard let identity else { return false }
 
     let router = LXMRouter(transport: transport)
     try? FileManager.default.createDirectory(at: paths.lxmf, withIntermediateDirectories: true)
@@ -118,7 +129,7 @@ final class BackgroundRouter: @unchecked Sendable {
     lock.withLock {
       storedRouter = router
       storedIdentity = identity
-      storedDeliveryHash = delivery.hash
+      storedDelivery = delivery
       // LXST's `lxst.telephony`, which the app registers for calls.
       telephonyHash = Destination.hash(identity: identity, appName: "lxst", aspects: ["telephony"])
     }
@@ -206,7 +217,7 @@ final class BackgroundRouter: @unchecked Sendable {
         BackgroundMessaging.postChanged()
       }
       try router.send(message)
-      return .init(messageHash: message.hash, packed: attachments == nil ? nil : message.packed)
+      return .init(messageHash: message.hash)
     } catch {
       return .init(error: "\(error)")
     }

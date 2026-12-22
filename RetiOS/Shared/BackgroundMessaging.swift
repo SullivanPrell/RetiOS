@@ -83,9 +83,6 @@ enum BackgroundMessaging {
 
   struct Reply: Codable, Equatable {
     var messageHash: Data?
-    /// The sent message's packed bytes, when it carries attachments, so the app's bubble can show
-    /// them.
-    var packed: Data?
     var error: String?
     var syncState: String?
     var syncProgress: Double?

@@ -1735,6 +1735,32 @@ final class StackController {
     try? context.save()
   }
 
+  /// The bubble for a message the background node has yet to send, under a provisional hash.
+  static func pendingMessage(
+    content: String, title: String, attachments: MessageAttachments?, from identity: Identity,
+    to peer: Identity
+  ) throws -> MessageEntity {
+    let source = try Destination(
+      identity: identity, direction: .in, kind: .single, appName: "lxmf", aspects: ["delivery"])
+    let destination = try Destination(
+      identity: peer, direction: .in, kind: .single, appName: "lxmf", aspects: ["delivery"])
+    let entity = MessageEntity(
+      messageHash: "pending-\(UUID().uuidString)", conversationHash: destination.hash.hexString,
+      senderHash: identity.hash.hexString, recipientHash: destination.hash.hexString, title: title,
+      content: content, timestamp: Date(), isOutbound: true,
+      deliveryState: Int16(LXMessage.State.outbound.rawValue))
+    // Stored now: when the node fails or never answers, a resend has only these.
+    if let attachments {
+      let message = LXMessage(
+        destination: destination, source: source, content: content, title: title,
+        fields: attachments.fields)
+      try message.pack()
+      entity.hasAttachments = true
+      entity.packedMessage = message.packed
+    }
+    return entity
+  }
+
   /// The background node sends; the bubble appears now and takes the message's hash when the
   /// node answers, so its state updates find it.
   private func sendThroughBackgroundNode(
@@ -1743,17 +1769,14 @@ final class StackController {
   ) throws {
     guard let identity else { throw StackError.notRunning }
     // Checked here too, so the compose UI still says why, before the node is asked.
-    guard Identity.recall(destinationHash: peerHash) != nil else {
+    guard let peer = Identity.recall(destinationHash: peerHash) else {
       try? transport?.requestPath(for: peerHash)
       throw SendError.unknownPeer
     }
-    let provisional = "pending-\(UUID().uuidString)"
-    context.insert(
-      MessageEntity(
-        messageHash: provisional, conversationHash: peerHash.hexString,
-        senderHash: identity.hash.hexString, recipientHash: peerHash.hexString, title: title,
-        content: content, timestamp: Date(), isOutbound: true,
-        deliveryState: Int16(LXMessage.State.outbound.rawValue)))
+    let pending = try Self.pendingMessage(
+      content: content, title: title, attachments: attachments, from: identity, to: peer)
+    let provisional = pending.messageHash
+    context.insert(pending)
     try? context.save()
     let container = context.container
     let vpn = yggdrasilVPN
@@ -1766,10 +1789,6 @@ final class StackController {
       guard let entity = try? context.fetch(descriptor).first else { return }
       if let hash = reply?.messageHash {
         entity.messageHash = hash.hexString
-        if let packed = reply?.packed {
-          entity.hasAttachments = true
-          entity.packedMessage = packed
-        }
       } else {
         entity.deliveryState = Int16(LXMessage.State.failed.rawValue)
       }
