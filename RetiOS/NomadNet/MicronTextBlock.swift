@@ -34,19 +34,51 @@ struct MicronTextBlock: View {
   @State private var text = MicronText()
   /// Reading it redraws the fonts when the text size changes.
   @Environment(\.dynamicTypeSize) private var typeSize
+  /// The width the page gives the block.
+  @State private var width: CGFloat = 0
 
   var body: some View {
+    let isArt = nodes.first.map(Self.isArt) ?? false
     ZStack(alignment: .topLeading) {
       ForEach(rows, id: \.self) { row in
         Color.clear
           .frame(height: 1)
-          .alignmentGuide(.top) { -text.top(ofRow: row - rows[0], width: $0.width) }
+          .alignmentGuide(.top) {
+            -text.top(ofRow: row - rows[0], width: isArt ? .infinity : $0.width)
+          }
       }
-      MicronTextView(
+      let view = MicronTextView(
         text: text, nodes: nodes, foreground: foreground, typeSize: typeSize,
-        onLinkTapped: onLinkTapped)
+        minWidth: isArt ? width : nil, onLinkTapped: onLinkTapped)
+      if isArt {
+        ScrollView(.horizontal) { view }
+          .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+          .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+          } action: {
+            width = $0
+          }
+      } else {
+        view
+      }
     }
     .scrollTargetLayout()
+  }
+
+  /// Whether a row is drawn with box or block characters, which wrapping breaks apart.
+  ///
+  /// Such rows keep their width and pan sideways together, as pages lay them out for a terminal
+  /// about 100 cells wide.
+  static func isArt(_ node: MicronNode) -> Bool {
+    switch node {
+    case .table: return true
+    case .line(let spans, _, _):
+      return spans.contains {
+        guard case .text(let string, _) = $0 else { return false }
+        return string.unicodeScalars.contains { (0x2500...0x259F).contains($0.value) }
+      }
+    default: return false
+    }
   }
 
   /// Whether the block can draw `node`.
@@ -65,10 +97,16 @@ struct MicronTextBlock: View {
   }
 
   /// `rows` split into runs the block can draw, and the other rows one by one.
-  static func runs(_ rows: [Int], where draws: (Int) -> Bool) -> [[Int]] {
+  ///
+  /// A run is all art or all text.
+  static func runs(
+    _ rows: [Int], where draws: (Int) -> Bool, isArt: (Int) -> Bool = { _ in false }
+  ) -> [[Int]] {
     var out: [[Int]] = []
     for row in rows {
-      if draws(row), let last = out.last, last.last == row - 1, draws(row - 1) {
+      if draws(row), let last = out.last, last.last == row - 1, draws(row - 1),
+        isArt(row) == isArt(row - 1)
+      {
         out[out.count - 1].append(row)
       } else {
         out.append([row])
@@ -138,6 +176,9 @@ final class MicronText {
     return storage.length == 0 ? 0 : ceil(measuredLayout.extraLineFragmentRect.minY)
   }
 
+  /// The width of the longest row without wrapping.
+  var naturalWidth: CGFloat { ceil(storage.size().width) }
+
   /// How far down the row at `index` starts.
   func top(ofRow index: Int, width: CGFloat) -> CGFloat {
     guard starts.indices.contains(index), starts[index] < storage.length else {
@@ -149,7 +190,9 @@ final class MicronText {
   }
 
   private func fit(_ width: CGFloat) {
-    let size = CGSize(width: width, height: .greatestFiniteMagnitude)
+    // TextKit can't center a row in an infinite width.
+    let size = CGSize(
+      width: width.isFinite ? width : naturalWidth, height: .greatestFiniteMagnitude)
     if measuredContainer.size != size { measuredContainer.size = size }
   }
 
@@ -305,11 +348,17 @@ private struct MicronTextView {
   let nodes: [MicronNode]
   let foreground: MicronColor?
   let typeSize: DynamicTypeSize
+  /// Set for text that isn't wrapped: as wide as its longest row, or this if wider.
+  let minWidth: CGFloat?
   let onLinkTapped: ((MicronLink) -> Void)?
 
   func makeCoordinator() -> Coordinator { Coordinator(text: text) }
 
   private func size(_ proposal: ProposedViewSize) -> CGSize? {
+    if let minWidth {
+      let width = max(minWidth, text.naturalWidth)
+      return CGSize(width: width, height: text.height(width: width))
+    }
     guard let width = proposal.width, width > 0, width.isFinite else { return nil }
     return CGSize(width: width, height: text.height(width: width))
   }

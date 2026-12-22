@@ -24,6 +24,8 @@ struct NomadNetContainerView: View {
   #if os(iOS)
   @State private var pagesMenuChoice: PagesMenu.Choice?
   #endif
+  /// Whether the page fills the screen, with the title, sections, address and tab bar hidden.
+  @State private var isFullScreen = false
 
   var body: some View {
     NavigationStack {
@@ -31,7 +33,7 @@ struct NomadNetContainerView: View {
       Group {
         switch section {
         case .browse:
-          NomadNetBrowserContent()
+          NomadNetBrowserContent(isFullScreen: $isFullScreen)
         case .peers:
           NomadNetPeersContent { hash in
             nomadNet.navigate(to: hash)
@@ -48,11 +50,11 @@ struct NomadNetContainerView: View {
         #endif
         }
       }
-      .rnsSectionPicker(Self.sections, selection: $section)
+      .rnsSectionPicker(Self.sections, selection: $section, isHidden: isFullScreen)
       // Flush pinned title (no large-title dead space)—matches the
       // Messages tab. Replaces `.navigationTitle`.
       #if os(iOS)
-      .rnsPinnedTitle("NomadNet") {
+      .rnsPinnedTitle("NomadNet", isHidden: isFullScreen) {
         if section == .pages { PagesMenu(choice: $pagesMenuChoice) }
       }
       #else

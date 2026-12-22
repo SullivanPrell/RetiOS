@@ -65,7 +65,8 @@ struct MicronView: View {
   var body: some View {
     let hidden = MicronFold.hidden(page, collapsed: collapsed)
     let runs = MicronTextBlock.runs(
-      nodes.indices.filter { !hidden.contains($0) }, where: drawsAsText)
+      nodes.indices.filter { !hidden.contains($0) }, where: drawsAsText,
+      isArt: { MicronTextBlock.isArt(nodes[$0]) })
     // Not lazy: a jump needs every row's scroll target, and a block holds many.
     // Each child sets its own scroll targets: one set around them all would hide a block's rows.
     VStack(alignment: .leading, spacing: 1) {
@@ -284,7 +285,8 @@ private struct MicronNodeView: View {
         partialNodes ?? [.line([.text("\u{29D6}", style: .default)], depth: 0, alignment: .left)]
       VStack(alignment: .leading, spacing: 1) {
         let drawsAsText = { !voiceOver && MicronTextBlock.draws(rows[$0]) }
-        let runs = MicronTextBlock.runs(Array(rows.indices), where: drawsAsText)
+        let runs = MicronTextBlock.runs(
+          Array(rows.indices), where: drawsAsText, isArt: { MicronTextBlock.isArt(rows[$0]) })
         ForEach(runs, id: \.self) { run in
           if drawsAsText(run[0]) {
             MicronTextBlock(

@@ -23,9 +23,15 @@ and `MARKETING_VERSION` in `project.yml`.
   there's no `index.mu`, and a `.allowed` list honored (`Node.py:65-158`, `:288-316`). The
   node announces its name 6 s after starting, then on the announce interval. Executable pages,
   `/file/` and `/media` aren't served.
+- **Full-screen browser (iPhone).** The button at the end of the address bar hides the title,
+  sections, address and tab bar, and leaves Back and Exit Full Screen over the page.
 
 ### Changed
 
+- On iPhone, Forward, Identify and Favorite moved from the browser's address bar into its menu,
+  so the address has room.
+- Remote Shell has its own row in Settings ▸ Connectivity instead of a segment in RNS Tools, and
+  the terminal's Disconnect button is a smaller red outline.
 - An `rrc@` link opens the room it names in the RRC tab, or the hub's rooms when it names none.
   It used to stop at the hub list.
 - The Discovered hub list keeps the 100 newest hubs across launches. It used to start empty.
@@ -35,6 +41,11 @@ and `MARKETING_VERSION` in `project.yml`.
 - A conversation or RRC room opens with its newest message above the text field. It used to open
   short of the end, with the newest messages behind the text field and the tab bar.
 - The tab bar hides while a conversation or RRC room is open, and while the keyboard is up.
+- When the keyboard opens over a conversation that's scrolled up, the messages move up with the text
+  field. They used to stay behind the keyboard, or jump to the newest.
+- Messages no longer show in the strip below an iPhone conversation's text field.
+- Boxes and tables wider than the screen on a NomadNet page keep their shape and scroll sideways.
+  Their borders used to wrap onto extra lines. Other text still wraps.
 - The Pages menu (New Page, Import, Choose Pages Folder and Serve These Pages) appears on iPhone
   and iPad, beside the NomadNet title. It sat in a navigation bar the tab hides, so once a page
   existed there was no way to add another.

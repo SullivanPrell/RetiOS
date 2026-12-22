@@ -24,10 +24,6 @@ struct ToolsView: View {
   enum Tab: String, CaseIterable {
     case paths = "Paths"
     case lookup = "Lookup"
-    #if os(iOS)
-    // The Mac has no Shell tab.
-    case shell = "Shell"
-    #endif
 
     /// Which segment this screen starts on.
     ///
@@ -57,9 +53,6 @@ struct ToolsView: View {
       switch selection {
       case .paths: PathTableView()
       case .lookup: NetworkToolsView()
-      #if os(iOS)
-      case .shell: ShellView()
-      #endif
       }
     }
     .environment(stack)

@@ -32,6 +32,15 @@ final class MicronTextBlockTests: XCTestCase {
     XCTAssertEqual(MicronTextBlock.runs([0, 1, 4, 5]) { _ in true }, [[0, 1], [4, 5]])
   }
 
+  func testBoxArtIsARunOfItsOwn() {
+    let nodes = MicronParser.parsePage("title\n┌──┐\n│ `[a`:/page/a.mu] │\n└──┘\n\nprose").nodes
+    XCTAssertEqual(
+      MicronTextBlock.runs(
+        Array(nodes.indices), where: { MicronTextBlock.draws(nodes[$0]) },
+        isArt: { MicronTextBlock.isArt(nodes[$0]) }),
+      [[0], [1, 2, 3], [4, 5]])
+  }
+
   func testTheTextHoldsEveryRowAndItsLinks() throws {
     let nodes = MicronParser.parsePage(">A\nx `!b`! y\nsee `[here`:/page/a.mu] now").nodes
     let text = MicronText()
@@ -82,6 +91,25 @@ final class MicronTextBlockTests: XCTestCase {
 
     _ = host.sizeThatFits(in: CGSize(width: 120, height: CGFloat.greatestFiniteMagnitude))
     XCTAssertEqual(view.textContainer.size.width, view.bounds.width)
+  }
+
+  /// A box wider than the screen pans sideways instead of wrapping its borders.
+  func testWideBoxArtKeepsOneLinePerRow() async throws {
+    let bar = String(repeating: "─", count: 98)
+    let page = MicronParser.parsePage(
+      "┌\(bar)┐\n│ short\(String(repeating: " ", count: 92))│\n└\(bar)┘")
+    let host = UIHostingController(rootView: Page(page: page, position: Position()))
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = host
+    window.isHidden = false
+    defer { window.isHidden = true }
+    try await Task.sleep(for: .seconds(1))
+    let view = try XCTUnwrap(all(UITextView.self, in: host.view).first)
+    XCTAssertGreaterThan(view.bounds.width, window.bounds.width)
+    let text = MicronText()
+    _ = text.show(page.nodes, foreground: nil)
+    XCTAssertEqual(view.bounds.height, text.height(width: 10_000), accuracy: 1)
   }
 
   /// A jump still lands on its row.

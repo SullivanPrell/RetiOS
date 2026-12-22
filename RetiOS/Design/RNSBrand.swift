@@ -222,34 +222,8 @@ extension View {
   /// system cannot restyle on the app's behalf and which otherwise stay visibly
   /// flat next to the chrome that did update.
   ///
-  /// `placement` is new, and it is the reported bug. `glassEffect(_:in:)`
-  /// *draws the shape you hand it*, so the old unconditional `.rect` painted
-  /// four literal 90° corners at the bar's bounds. Under a top toolbar that is
-  /// right—nothing curved is adjacent. Pinned to the bottom of an iPhone it
-  /// puts a hard rectangle corner over the display's radius and alongside the
-  /// iOS 26 floating capsule tab bar: the "rectangle colliding with a capsule"
-  /// in the bug report. The original justification ("a capsule would round its
-  /// outer corners away from the window edge") was a macOS-window argument
-  /// that had been applied to every platform.
-  ///
-  /// HIG ▸ Components ▸ Toolbars: "If you need to create a custom component,
-  /// ensure that its corner radius is also concentric with the bar's corners."
-  /// `ConcentricRectangle` resolves corners "relative to the container shape,
-  /// so your view adapts correctly across devices and sizes without
-  /// hard-coded values"; a bar pinned to the screen bottom inside a
-  /// `NavigationStack` inherits the window's container shape, so no explicit
-  /// `containerShape` call is needed here.
-  ///
-  /// `concentric(minimum:)` rather than a bare `.concentric`, per the same
-  /// page: "When your ConcentricRectangle's corners are far away from the
-  /// containing shape's corners … the corner radius the system calculates may
-  /// be zero." Without the floor, a bar the system decides is too far from the
-  /// display corner silently renders square again—that is, this exact bug
-  /// returns with no compile error to catch it.
-  ///
-  /// Deployment targets are iOS 18 / macOS 15, so the API must be
-  /// runtime-gated; `#available` does not relax the compile-time SDK
-  /// requirement, which the CI workflow already selects Xcode for.
+  /// At the bottom of an iPhone, the material runs on to the screen's edge. Glass there showed
+  /// the messages below the bar, and mirrored their colors.
   func rnsBarMaterial(_ placement: RNSBarPlacement = .interior) -> some View {
     modifier(RNSBarMaterial(placement: placement))
   }
@@ -390,30 +364,33 @@ extension View {
   func rnsPinnedTitle<Trailing: View>(
     _ title: String,
     identityButton: Bool = true,
+    isHidden: Bool = false,
     @ViewBuilder trailing: () -> Trailing
   ) -> some View {
     #if os(iOS)
     VStack(spacing: 0) {
-      HStack(alignment: .firstTextBaseline) {
-        Text(title)
-          .font(.largeTitle.bold())
-        Spacer(minLength: 8)
-        // Size the action like a prominent nav action (≈22 pt) rather
-        // than default body text, and tint it with the brand accent.
-        trailing()
-          .font(.title2)
-          .tint(Color.rnsAccent)
-        // The tab bar is full, so every tab root carries the way to Identity, except one
-        // with its own Identity row.
-        if identityButton {
-          IdentityButton()
+      if !isHidden {
+        HStack(alignment: .firstTextBaseline) {
+          Text(title)
+            .font(.largeTitle.bold())
+          Spacer(minLength: 8)
+          // Size the action like a prominent nav action (≈22 pt) rather
+          // than default body text, and tint it with the brand accent.
+          trailing()
             .font(.title2)
             .tint(Color.rnsAccent)
+          // The tab bar is full, so every tab root carries the way to Identity, except one
+          // with its own Identity row.
+          if identityButton {
+            IdentityButton()
+              .font(.title2)
+              .tint(Color.rnsAccent)
+          }
         }
+        .padding(.horizontal)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
       }
-      .padding(.horizontal)
-      .padding(.top, 8)
-      .padding(.bottom, 6)
 
       self
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -507,44 +484,27 @@ extension View {
 
 // MARK: - Bar geometry & layout tokens
 
-/// Where an app-drawn bar sits, which decides what its corners must do.
-///
-/// A *geometry* distinction, not a styling one. On iOS 26 the display's rounded
-/// corner is part of the layout and the tab bar is a floating capsule, so a
-/// bar's corner radius has neighbours it must agree with.
+/// Where an app-drawn bar sits, which decides how far its material reaches.
 enum RNSBarPlacement {
   /// Butted against system chrome inside the window—the NomadNet URL bar
   /// under the toolbar, a sidebar footer inside a Mac window. Square corners
   /// are correct there: nothing curved is adjacent.
   case interior
-  /// Pinned to the bottom edge of the screen, above the home indicator and (on
-  /// iPhone) beside the floating capsule tab bar. Bottom corners must be
-  /// concentric with the display's own radius.
+  /// Pinned to the bottom edge of the screen, above the home indicator.
   ///
   /// Requested, not guaranteed—see `RNSBarMaterial`, which downgrades this
   /// to `.interior` wherever the bar is not actually at a screen edge.
   case screenBottom
 }
 
-/// Applies the glass of `rnsBarMaterial`, resolving `.screenBottom` against the
+/// Applies the material of `rnsBarMaterial`, resolving `.screenBottom` against the
 /// layout the bar is actually in.
 ///
-/// A `ViewModifier` rather than a plain `View` extension purely so it can read
-/// `horizontalSizeClass`, and that read is load-bearing. `.screenBottom` asks
-/// for concentric bottom corners with a `.fixed(14)` floor, which is right only
-/// when the bar really does sit at the bottom edge of the display. In a
-/// `NavigationSplitView` detail column—every Mac window, and iPad at regular
-/// width—the bar's bottom-*leading* corner is at the sidebar divider,
-/// hundreds of points inboard. The concentric term resolves to zero there and
-/// the floor takes over, cutting a 14 pt notch into the bar mid-window and
-/// exposing a wedge of the canvas behind it. `uniformBottomCorners` propagates
-/// the larger of the two computed radii to *both* corners, so it cannot be
-/// dodged per-corner either.
-///
 /// `sizeClass == .compact` is exactly the condition under which `RootView`
-/// chooses `TabRootView`—the full-width, genuinely screen-bottom layout—so
-/// this tracks the real geometry rather than guessing from the platform.
-/// `horizontalSizeClass` is nil on macOS, which correctly lands on `.interior`.
+/// chooses `TabRootView`—the full-width, genuinely screen-bottom layout. In a
+/// `NavigationSplitView` detail column—every Mac window, and iPad at regular
+/// width—the bar doesn't reach the display's corners. `horizontalSizeClass` is
+/// nil on macOS, which correctly lands on `.interior`.
 private struct RNSBarMaterial: ViewModifier {
   let placement: RNSBarPlacement
   @Environment(\.horizontalSizeClass) private var sizeClass
@@ -557,12 +517,9 @@ private struct RNSBarMaterial: ViewModifier {
   func body(content: Content) -> some View {
     if #available(iOS 26, macOS 26, *) {
       if isAtScreenEdge {
-        content.glassEffect(
-          .regular,
-          in: .rect(
-            uniformTopCorners: .fixed(0),
-            uniformBottomCorners: .concentric(minimum: .fixed(14)))
-        )
+        // Down to the screen's edge, or messages show in the strip below the bar. Not glass, which
+        // mirrors a bubble's color there.
+        content.background(.bar, ignoresSafeAreaEdges: .bottom)
       } else {
         content.glassEffect(.regular, in: .rect)
       }
@@ -955,7 +912,9 @@ extension View {
   ///
   /// Apply to the *content*; the modifier arranges the picker around it.
   @ViewBuilder
-  func rnsSectionPicker<T: Hashable>(_ tabs: [(String, T)], selection: Binding<T>) -> some View {
+  func rnsSectionPicker<T: Hashable>(
+    _ tabs: [(String, T)], selection: Binding<T>, isHidden: Bool = false
+  ) -> some View {
     #if os(macOS)
     self.toolbar {
       ToolbarItem(placement: .principal) {
@@ -964,9 +923,11 @@ extension View {
     }
     #else
     VStack(spacing: 0) {
-      RNSSectionPicker(tabs, selection: selection)
-        .padding(.horizontal)
-        .padding(.vertical, 8)
+      if !isHidden {
+        RNSSectionPicker(tabs, selection: selection)
+          .padding(.horizontal)
+          .padding(.vertical, 8)
+      }
       self
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -1426,19 +1387,47 @@ public struct AddressActionRow: View {
 
 // Clipboard is handled by the shared `rnsCopyToPasteboard(_:)` in RNSBrand.
 
-/// Keeps a scroll view at its end when its visible height changes, until the user scrolls.
+/// Keeps the same rows above a scroll view's bottom bar when the keyboard changes its height.
+///
+/// Until the user scrolls, those are the last rows.
 ///
 /// A modifier, so the position's changes don't rerun the body that owns the message list.
 private struct BottomScrollPin: ViewModifier {
+  private struct Visible: Equatable {
+    var height: CGFloat
+    var bottomInset: CGFloat
+    var top: CGFloat
+  }
+
   @State private var position = ScrollPosition(edge: .bottom)
+  @State private var userScrolled = false
+  @State private var isScrolling = false
+  /// Where the last height change left the top row.
+  @State private var target: CGFloat?
 
   func body(content: Content) -> some View {
     content
       .scrollPosition($position)
-      .onScrollGeometryChange(for: CGFloat.self) {
-        $0.containerSize.height - $0.contentInsets.bottom
-      } action: { _, _ in
-        if !position.isPositionedByUser { position.scrollTo(edge: .bottom) }
+      .onScrollPhaseChange { _, phase in
+        if phase == .interacting {
+          userScrolled = true
+          target = nil
+        }
+        isScrolling = phase.isScrolling
+      }
+      .onScrollGeometryChange(for: Visible.self) {
+        // `containerSize` already leaves out the insets.
+        Visible(
+          height: $0.containerSize.height, bottomInset: $0.contentInsets.bottom,
+          top: $0.contentOffset.y + $0.contentInsets.top)
+      } action: { old, new in
+        guard old.height != new.height || old.bottomInset != new.bottomInset else { return }
+        if !userScrolled { return position.scrollTo(edge: .bottom) }
+        // While a drag dismisses the keyboard, the finger moves the rows.
+        if isScrolling { return }
+        // The inset grows after the height shrinks, and until then the scroll stops short.
+        if old.height != new.height { target = max(0, new.top + old.height - new.height) }
+        if let target { position.scrollTo(y: target) }
       }
   }
 }

@@ -140,6 +140,12 @@ struct SettingsView: View {
         }
       }
 
+      #if os(iOS)
+      NavigationLink(destination: ShellView()) {
+        Label("Remote Shell", systemImage: "terminal")
+      }
+      #endif
+
       LabeledContent("Known paths") {
         Text(stack.isRunning ? "\(cachedPathCount)" : "—")
           .foregroundStyle(.secondary)
@@ -195,7 +201,7 @@ struct SettingsView: View {
       }
 
       NavigationLink(destination: LogsView()) {
-        Label("RNS Logs", systemImage: "terminal")
+        Label("RNS Logs", systemImage: "list.bullet.rectangle")
       }
     }
   }
