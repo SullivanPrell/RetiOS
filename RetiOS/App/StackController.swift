@@ -404,6 +404,8 @@ final class StackController {
     let storage = documentsStorage
     #endif
     try? FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+    storageURL = storage
+    Self.applyStagedIdentity(storage: storage)
 
     // Enable wire-compatible bz2 compression for Resource transfers. Without
     // this, `Resource.compressor` stays `NoCompressor`, whose `decompress`
@@ -1229,6 +1231,72 @@ final class StackController {
     }
   }
 
+  // MARK: - Identity transfer
+
+  enum IdentityTransferError: LocalizedError {
+    case notAnIdentity
+    case notRunning
+
+    var errorDescription: String? {
+      switch self {
+      case .notAnIdentity: "That file isn't a Reticulum identity."
+      case .notRunning: "The stack hasn't started yet."
+      }
+    }
+  }
+
+  /// The stack's storage directory, set by `bringUp`.
+  private(set) var storageURL: URL?
+
+  /// The identity as Python's identity file holds it: the private key bytes
+  /// `Identity.to_file` writes (`Identity.py:1016-1028`).
+  static func identityExport(_ identity: Identity) throws -> Data {
+    guard let bytes = identity.privateKeyBytes else { throw IdentityTransferError.notAnIdentity }
+    return bytes
+  }
+
+  /// Keeps an imported identity for the next `bringUp`, and returns its hash.
+  ///
+  /// Not written over the identity file now: the running stack writes its own identity's
+  /// ratchets when it stops.
+  @discardableResult
+  static func stageIdentityImport(_ bytes: Data, storage: URL) throws -> Data {
+    guard let identity = Identity.fromBytes(bytes) else {
+      throw IdentityTransferError.notAnIdentity
+    }
+    try bytes.write(to: stagedIdentityURL(storage: storage), options: .atomic)
+    return identity.hash
+  }
+
+  /// `stageIdentityImport(_:storage:)` on this stack's storage.
+  @discardableResult
+  func stageIdentityImport(_ bytes: Data) throws -> Data {
+    guard let storageURL else { throw IdentityTransferError.notRunning }
+    return try Self.stageIdentityImport(bytes, storage: storageURL)
+  }
+
+  /// Moves a staged identity over the identity file, and drops the old identity's ratchets.
+  static func applyStagedIdentity(storage: URL) {
+    let staged = stagedIdentityURL(storage: storage)
+    guard let bytes = try? Data(contentsOf: staged), Identity.fromBytes(bytes) != nil else {
+      return
+    }
+    do {
+      try bytes.write(to: StorageInventory.url(.identity, storage: storage), options: .atomic)
+      try? FileManager.default.removeItem(
+        at: StorageInventory.url(.identityRatchets, storage: storage))
+      try FileManager.default.removeItem(at: staged)
+      Reticulum.log("StackController: started with the imported identity", level: .notice)
+    } catch {
+      Reticulum.log(
+        "StackController: the imported identity wasn't applied: \(error)", level: .error)
+    }
+  }
+
+  private static func stagedIdentityURL(storage: URL) -> URL {
+    storage.appendingPathComponent("identity.import")
+  }
+
   // MARK: - Lifecycle
 
   /// Tear the stack down and block until it is down.
@@ -1556,13 +1624,14 @@ final class StackController {
   ///
   /// Fails if the peer's identity has not been seen yet (no announce received).
   func send(
-    content: String, title: String = "", to peerHash: Data,
-    context: ModelContext
+    content: String, title: String = "", attachments: MessageAttachments? = nil,
+    to peerHash: Data, context: ModelContext
   ) throws {
     // Throw rather than silently return: a bare `return` here made the
     // compose UI report success even though nothing was sent (stack not up).
     if inBackgroundNode {
-      try sendThroughBackgroundNode(content: content, title: title, to: peerHash, context: context)
+      try sendThroughBackgroundNode(
+        content: content, title: title, attachments: attachments, to: peerHash, context: context)
       return
     }
     guard let router = lxmfRouter, let identity = identity else {
@@ -1588,7 +1657,7 @@ final class StackController {
       kind: .single, appName: "lxmf", aspects: ["delivery"])
     let msg = LXMessage(
       destination: dest, source: source,
-      content: content, title: title)
+      content: content, title: title, fields: attachments?.fields ?? [:])
 
     // Every transition, not just the terminal one.
     //
@@ -1632,6 +1701,10 @@ final class StackController {
       isOutbound: true,
       deliveryState: Int16(LXMessage.State.outbound.rawValue)
     )
+    if attachments != nil {
+      entity.hasAttachments = true
+      entity.packedMessage = msg.packed
+    }
     context.insert(entity)
     try? context.save()
   }
@@ -1654,7 +1727,10 @@ final class StackController {
       transport?.dropPath(for: peer)
       try? transport?.requestPath(for: peer)
     }
-    try send(content: message.content, title: message.title, to: peer, context: context)
+    let attachments = message.packedMessage.flatMap(MessageAttachments.decode(from:))
+    try send(
+      content: message.content, title: message.title, attachments: attachments, to: peer,
+      context: context)
     context.delete(message)
     try? context.save()
   }
@@ -1662,7 +1738,8 @@ final class StackController {
   /// The background node sends; the bubble appears now and takes the message's hash when the
   /// node answers, so its state updates find it.
   private func sendThroughBackgroundNode(
-    content: String, title: String, to peerHash: Data, context: ModelContext
+    content: String, title: String, attachments: MessageAttachments?, to peerHash: Data,
+    context: ModelContext
   ) throws {
     guard let identity else { throw StackError.notRunning }
     // Checked here too, so the compose UI still says why, before the node is asked.
@@ -1681,13 +1758,18 @@ final class StackController {
     let container = context.container
     let vpn = yggdrasilVPN
     Task { @MainActor in
-      let reply = await vpn.request(.send(destination: peerHash, title: title, content: content))
+      let reply = await vpn.request(
+        .send(destination: peerHash, title: title, content: content, attachments: attachments))
       let context = container.mainContext
       let descriptor = FetchDescriptor<MessageEntity>(
         predicate: #Predicate { $0.messageHash == provisional })
       guard let entity = try? context.fetch(descriptor).first else { return }
       if let hash = reply?.messageHash {
         entity.messageHash = hash.hexString
+        if let packed = reply?.packed {
+          entity.hasAttachments = true
+          entity.packedMessage = packed
+        }
       } else {
         entity.deliveryState = Int16(LXMessage.State.failed.rawValue)
       }

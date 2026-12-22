@@ -80,6 +80,8 @@ final class NotificationManager: NSObject {
   /// Set by the notification delegate; consumed by ConversationsView to push
   /// directly to the relevant conversation thread.
   var openConversationHash: String? = nil
+  /// Set by an `rrc@` link; consumed by ChannelsView to push the hub or room.
+  var openChannel: ChannelPage? = nil
   /// The conversation on screen, whose messages arrive without a banner.
   @ObservationIgnored var visibleConversationHash: String?
 

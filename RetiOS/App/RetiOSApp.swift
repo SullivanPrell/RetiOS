@@ -193,6 +193,9 @@ struct RetiOSApp: App {
               reticulum: rns,
               identity: identity,
               modelContext: container.mainContext)
+            #if os(iOS)
+            nomadNet.syncPageServer(pages: pageStore.pages, name: stack.nodeDisplayName)
+            #endif
             bleMesh.onInterfacesChanged = { [weak stack] in
               stack?.noteInterfacesChanged()
             }

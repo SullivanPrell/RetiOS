@@ -147,7 +147,7 @@ final class MicronPageStore {
   /// Suffix of a per-page access list.
   ///
   /// Never a page.
-  static let allowedSuffix = ".allowed"
+  nonisolated static let allowedSuffix = ".allowed"
 
   /// Extension applied to a new page created without one.
   static let pageExtension = "mu"

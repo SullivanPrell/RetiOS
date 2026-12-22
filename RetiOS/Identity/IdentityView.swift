@@ -10,6 +10,7 @@
 
 import ReticulumSwift
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct IdentityView: View {
   @Environment(StackController.self) private var stack
@@ -22,6 +23,12 @@ struct IdentityView: View {
   @AppStorage(AnnounceSchedule.intervalKey) private var announceInterval =
     AnnounceSchedule.defaultInterval
   @FocusState private var nameFocused: Bool
+  @State private var exportBytes: Data?
+  @State private var showExporter = false
+  @State private var showImporter = false
+  @State private var importBytes: Data?
+  @State private var importedHash: Data?
+  @State private var transferError: String?
 
   private var nameIsDirty: Bool {
     draftName.trimmingCharacters(in: .whitespacesAndNewlines) != stack.nodeDisplayName
@@ -33,9 +40,62 @@ struct IdentityView: View {
       announceIntervalSection
       displayNameSection
       chatNicknameSection
+      backupSection
     }
     // macOS's automatic `Form` style is `.columns`.
     .formStyle(.grouped)
+    .fileExporter(
+      isPresented: $showExporter, item: exportBytes, contentTypes: [.data],
+      defaultFilename: "identity-\(stack.identity?.hexHash.prefix(8) ?? "")"
+    ) { result in
+      if case .failure(let error) = result { transferError = error.localizedDescription }
+    }
+    .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data, .item]) { result in
+      guard case .success(let url) = result else { return }
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+      guard let bytes = try? Data(contentsOf: url), Identity.fromBytes(bytes) != nil else {
+        transferError = StackController.IdentityTransferError.notAnIdentity.localizedDescription
+        return
+      }
+      importBytes = bytes
+    }
+    .confirmationDialog(
+      "Replace this device's identity?",
+      isPresented: Binding(get: { importBytes != nil }, set: { if !$0 { importBytes = nil } }),
+      titleVisibility: .visible
+    ) {
+      Button("Replace at Next Start", role: .destructive) {
+        guard let bytes = importBytes else { return }
+        do {
+          importedHash = try stack.stageIdentityImport(bytes)
+        } catch {
+          transferError = error.localizedDescription
+        }
+      }
+    } message: {
+      Text(
+        "Your current addresses stop working on this device. Export the current identity first if you want to keep it."
+      )
+    }
+    .alert(
+      "Identity imported",
+      isPresented: Binding(get: { importedHash != nil }, set: { if !$0 { importedHash = nil } })
+    ) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(
+        "Quit and reopen RetiOS to start as \(importedHash.map { String($0.hexString.prefix(16)) } ?? "")."
+      )
+    }
+    .alert(
+      "Identity",
+      isPresented: Binding(get: { transferError != nil }, set: { if !$0 { transferError = nil } })
+    ) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(transferError ?? "")
+    }
     .rnsScreenBackground()
     .navigationTitle("Identity")
     .rnsInlineNavigationTitle()
@@ -76,6 +136,35 @@ struct IdentityView: View {
     } footer: {
       Text(
         "This name is included in your LXMF announces. Peers see it instead of your raw hash. Leave blank to announce anonymously."
+      )
+    }
+  }
+
+  private var backupSection: some View {
+    Section {
+      Button {
+        guard let identity = stack.identity else { return }
+        do {
+          exportBytes = try StackController.identityExport(identity)
+          showExporter = true
+        } catch {
+          transferError = error.localizedDescription
+        }
+      } label: {
+        Label("Export Identity", systemImage: "square.and.arrow.up")
+      }
+      .disabled(stack.identity == nil)
+      Button {
+        showImporter = true
+      } label: {
+        Label("Import Identity", systemImage: "square.and.arrow.down")
+      }
+      .disabled(stack.storageURL == nil)
+    } header: {
+      Text("Backup")
+    } footer: {
+      Text(
+        "The file is your private key, in the format rnid reads. Anyone who has it can read your messages and use your addresses, so keep it private. An imported identity takes over when RetiOS next starts."
       )
     }
   }

@@ -85,10 +85,73 @@ final class NomadNetController {
   /// read this counter.
   private(set) var rrcRevision: Int = 0
 
-  /// Hubs heard on `rrc.hub` announces, newest first.
-  // shortcut: in memory only, so the list starts empty each launch; persist it if announces
-  // turn out too sparse to refill it.
+  /// Hubs heard on `rrc.hub` announces, newest first, kept across launches.
   private(set) var discoveredHubs: [DiscoveredHub] = []
+
+  /// How many discovered hubs are kept.
+  static let maxDiscoveredHubs = 100
+  static let discoveredHubsKey = "rrcDiscoveredHubs"
+  @ObservationIgnored private let defaults: UserDefaults
+
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+    discoveredHubs =
+      defaults.data(forKey: Self.discoveredHubsKey)
+      .flatMap { try? JSONDecoder().decode([DiscoveredHub].self, from: $0) } ?? []
+  }
+
+  // MARK: Page serving
+
+  /// UserDefaults key for Pages ▸ Serve These Pages; off by default.
+  static let servePagesKey = "servePages"
+
+  /// The `nomadnetwork.node` address while the Pages folder is served.
+  private(set) var pageServerHash: Data?
+  @ObservationIgnored private var pageServer: NomadNodeServer?
+  @ObservationIgnored private var pageServerAnnouncer: Task<Void, Never>?
+  @ObservationIgnored private var nodeName = ""
+  @ObservationIgnored private var transport: Transport?
+  @ObservationIgnored private var identity: Identity?
+
+  /// Starts, refreshes or stops the page server to match the setting and `pages`.
+  ///
+  /// Announces 6 s after starting, as Python's `Node` does (`Node.py:50-57`), then on the app's
+  /// announce interval.
+  func syncPageServer(pages: [MicronPage], name: String) {
+    nodeName = name
+    guard UserDefaults.standard.bool(forKey: Self.servePagesKey), let transport, let identity
+    else {
+      pageServerAnnouncer?.cancel()
+      pageServer?.stop()
+      pageServer = nil
+      pageServerHash = nil
+      return
+    }
+    if pageServer == nil {
+      guard let server = try? NomadNodeServer(identity: identity, transport: transport) else {
+        return
+      }
+      pageServer = server
+      pageServerHash = server.destination.hash
+      if !StackController.isOfflineUITestRun { startPageServerAnnouncer() }
+    }
+    pageServer?.serve(pages: pages)
+  }
+
+  private func startPageServerAnnouncer() {
+    pageServerAnnouncer = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(NNNode.startAnnounceDelay))
+      var last: Date?
+      while !Task.isCancelled {
+        guard let self, let server = self.pageServer else { return }
+        if AnnounceSchedule.isDue(last: last, interval: AnnounceSchedule.interval) {
+          server.announce(name: self.nodeName)
+          last = Date()
+        }
+        try? await Task.sleep(for: AnnounceSchedule.tick)
+      }
+    }
+  }
 
   // MARK: Private
 
@@ -115,6 +178,8 @@ final class NomadNetController {
     modelContext: ModelContext
   ) {
     self.modelContext = modelContext
+    self.transport = transport
+    self.identity = identity
 
     // Adapter feeds RRCHub with Reticulum transport + Identity.
     let storagePath = URL.documentsDirectory
@@ -333,8 +398,7 @@ final class NomadNetController {
   /// Channels.py:1722-1734).
   ///
   /// A room joins now when the hub is connected, or on the hub's welcome otherwise.
-  // shortcut: shows the hub list, not the room itself; push the room view when the RRC tab
-  // gets a navigation path.
+  /// Joins the hub and room a link names, and opens the room in the RRC tab.
   func openRRC(_ link: MicronLinkAction.RRCLink) {
     let destName = link.destName ?? RRC.defaultDestName
     guard
@@ -345,6 +409,7 @@ final class NomadNetController {
     if let room = link.room, !hub.rooms.contains(room) {
       if hub.status == .connected { try? hub.joinRoom(room) } else { hub.addRoom(room) }
     }
+    NotificationManager.shared.openChannel = ChannelPage(link)
     NotificationManager.shared.navigateTo = .rrc
   }
 
@@ -443,6 +508,8 @@ final class NomadNetController {
     discoveredHubs.removeAll { $0.hash == hash }
     discoveredHubs.insert(
       DiscoveredHub(hash: hash, name: name ?? previous?.name, lastHeard: date), at: 0)
+    discoveredHubs = Array(discoveredHubs.prefix(Self.maxDiscoveredHubs))
+    defaults.set(try? JSONEncoder().encode(discoveredHubs), forKey: Self.discoveredHubsKey)
   }
 
   /// Clears a channel's unread badge.
@@ -593,7 +660,7 @@ final class NomadNetController {
 // MARK: - Hub discovery
 
 /// A hub heard on an `rrc.hub` announce.
-struct DiscoveredHub: Identifiable, Equatable {
+struct DiscoveredHub: Identifiable, Equatable, Codable {
   let hash: Data
   /// The announce's app data as text; gorrcd announces none.
   var name: String?

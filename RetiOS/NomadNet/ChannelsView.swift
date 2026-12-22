@@ -20,11 +20,13 @@ import SwiftUI
 /// section picker whose second segment lists what the mesh has announced.
 struct ChannelsView: View {
   @Environment(NomadNetController.self) private var nomadNet
+  @Environment(NotificationManager.self) private var notifs
   @State private var section: RRCSection = .hubs
   @State private var showJoinSheet = false
+  @State private var path = NavigationPath()
 
   var body: some View {
-    NavigationStack {
+    NavigationStack(path: $path) {
       Group {
         switch section {
         case .hubs: ChannelsContent { showJoinSheet = true }
@@ -47,7 +49,43 @@ struct ChannelsView: View {
         JoinChannelSheet()
           .environment(nomadNet)
       }
+      .navigationDestination(for: ChannelPage.self) { page in
+        if let room = page.room {
+          ChannelRoomView(channelHash: page.channelHash, destName: page.destName, room: room)
+            .environment(nomadNet)
+        } else {
+          HubRoomsView(
+            channelHash: page.channelHash,
+            channelName: nomadNet.hub(channelHash: page.channelHash, destName: page.destName)?
+              .name ?? String(page.channelHash.prefix(8)),
+            destName: page.destName
+          )
+          .environment(nomadNet)
+        }
+      }
+      // `initial`: the link sets the page before this view may exist.
+      .onChange(of: notifs.openChannel, initial: true) { _, page in
+        guard let page else { return }
+        section = .hubs
+        path = NavigationPath([page])
+        notifs.openChannel = nil
+      }
     }
+  }
+}
+
+/// An RRC hub, or a room on it, to push in the RRC tab.
+struct ChannelPage: Hashable {
+  let channelHash: String
+  let destName: String
+  let room: String?
+}
+
+extension ChannelPage {
+  init(_ link: MicronLinkAction.RRCLink) {
+    self.init(
+      channelHash: link.hub.hexString, destName: link.destName ?? RRC.defaultDestName,
+      room: link.room)
   }
 }
 

@@ -32,6 +32,9 @@ import UniformTypeIdentifiers
 // `storage/pages` and edit pages that are already being served to peers.
 struct PagesContent: View {
   @Environment(MicronPageStore.self) private var store
+  @Environment(NomadNetController.self) private var nomadNet
+  @Environment(StackController.self) private var stack
+  @AppStorage(NomadNetController.servePagesKey) private var servePages = false
 
   @State private var showNewPageAlert = false
   @State private var newPageName = ""
@@ -52,6 +55,8 @@ struct PagesContent: View {
     }
     .rnsCanvasBackground()
     .safeAreaInset(edge: .bottom) { rootFooter }
+    .onChange(of: servePages) { syncServer() }
+    .onChange(of: store.pages) { syncServer() }
     .toolbar {
       ToolbarItem(placement: .rnsTrailing) {
         Menu {
@@ -79,6 +84,17 @@ struct PagesContent: View {
               Label("Use Default Folder", systemImage: "arrow.uturn.backward")
             }
           }
+          Divider()
+          Toggle(isOn: $servePages) {
+            Label("Serve These Pages", systemImage: "antenna.radiowaves.left.and.right")
+          }
+          if let hash = nomadNet.pageServerHash {
+            Button {
+              rnsCopyToPasteboard(hash.hexString)
+            } label: {
+              Label("Copy Node Address", systemImage: "doc.on.doc")
+            }
+          }
         } label: {
           Image(systemName: "plus")
         }
@@ -93,7 +109,7 @@ struct PagesContent: View {
       Button("Cancel", role: .cancel) {}
     } message: {
       Text(
-        "Micron pages use the .mu extension. On a NomadNet node, \"index.mu\" is the page a visitor gets without naming one. RetiOS doesn't host pages: export them to a node."
+        "Micron pages use the .mu extension. On a NomadNet node, \"index.mu\" is the page a visitor gets without naming one. Turn on Serve These Pages to host them while RetiOS is open, or export them to a node."
       )
     }
     .alert(
@@ -210,7 +226,7 @@ struct PagesContent: View {
       title: "No Pages",
       systemImage: "doc.richtext",
       description:
-        "Micron pages are the documents a NomadNet node serves. Write or import them here, then export them to a node. RetiOS doesn't host pages itself.",
+        "Micron pages are the documents a NomadNet node serves. Write or import them here, then serve them while RetiOS is open, or export them to a node.",
       actionTitle: "New Page"
     ) {
       newPageName = "index.mu"
@@ -237,6 +253,9 @@ struct PagesContent: View {
       if store.isUsingCustomRoot {
         RNSBadge(text: "custom", neutral: true)
       }
+      if nomadNet.pageServerHash != nil {
+        RNSBadge(text: "serving")
+      }
     }
     .padding(.horizontal, 14)
     .padding(.vertical, 8)
@@ -246,6 +265,10 @@ struct PagesContent: View {
   }
 
   // MARK: - Actions
+
+  private func syncServer() {
+    nomadNet.syncPageServer(pages: store.pages, name: stack.nodeDisplayName)
+  }
 
   private func createPage() {
     let name = newPageName.trimmingCharacters(in: .whitespaces)

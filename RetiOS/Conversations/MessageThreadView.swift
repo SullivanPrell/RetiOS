@@ -8,8 +8,10 @@
 // SPDX-License-Identifier: LicenseRef-Reticulum
 //===----------------------------------------------------------------------===//
 
+import PhotosUI
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MessageThreadView: View {
   let peerHash: String
@@ -243,12 +245,12 @@ struct MessageThreadView: View {
     }
   }
 
-  // `text` is trimmed and non-empty—ComposeBar guarantees this before calling.
+  // `text` is trimmed; ComposeBar calls only with text or attachments.
   /// Returns whether the message was queued, so the bar keeps the draft when it wasn't.
-  private func sendMessage(_ text: String) -> Bool {
+  private func sendMessage(_ text: String, _ attachments: MessageAttachments?) -> Bool {
     guard let peerData = Data(hexString: peerHash) else { return false }
     do {
-      try stack.send(content: text, to: peerData, context: context)
+      try stack.send(content: text, attachments: attachments, to: peerData, context: context)
       errorMessage = nil
       sentTick += 1
       return true
@@ -267,8 +269,8 @@ struct MessageThreadView: View {
 // when the user actually taps Send (or submits via keyboard).
 
 private struct ComposeBar: View {
-  /// Called with trimmed, non-empty text when the user sends; false keeps the draft.
-  let onSend: (String) -> Bool
+  /// Called with trimmed text and any attachments when the user sends; false keeps the draft.
+  let onSend: (String, MessageAttachments?) -> Bool
   /// Called when the user edits the draft.
   ///
   /// The parent uses it to clear a stale
@@ -288,9 +290,110 @@ private struct ComposeBar: View {
   /// host would exist for at most one frame, leaving the `.error` haptic as
   /// the only signal that the send failed at all.
   @State private var isResettingDraft = false
+  @State private var attachments = MessageAttachments()
+  @State private var showPhotos = false
+  @State private var photo: PhotosPickerItem?
+  @State private var showFiles = false
+  @State private var attachError: String?
 
   var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      if !attachments.isEmpty || attachError != nil { pendingAttachments }
+      inputRow
+    }
+    .padding(.horizontal)
+    .padding(.vertical, 8)
+    .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .images)
+    .onChange(of: photo) { _, item in
+      guard let item else { return }
+      photo = nil
+      Task {
+        let data = try? await item.loadTransferable(type: Data.self)
+        if let image = data.flatMap(MessageAttachments.ImageAttachment.init(picked:)) {
+          attachments.image = image
+          attachError = nil
+        } else {
+          attachError = "That photo couldn't be read."
+        }
+      }
+    }
+    .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { result in
+      guard case .success(let url) = result else { return }
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+      if let data = try? Data(contentsOf: url) {
+        attachments.files.append(.init(name: url.lastPathComponent, data: data))
+        attachError = nil
+      } else {
+        attachError = "That file couldn't be read."
+      }
+    }
+  }
+
+  private var pendingAttachments: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if let image = attachments.image {
+        pendingChip(icon: "photo", title: "Photo", bytes: image.data.count) {
+          attachments.image = nil
+        }
+      }
+      ForEach(Array(attachments.files.enumerated()), id: \.offset) { index, file in
+        pendingChip(icon: "doc", title: file.name, bytes: file.data.count) {
+          attachments.files.remove(at: index)
+        }
+      }
+      if let attachError {
+        Text(attachError).font(.caption).foregroundStyle(Color.rnsError)
+      } else if attachments.exceedsDeliveryLimit {
+        Text("Recipients accept up to 1000 KB. Remove an attachment to send.")
+          .font(.caption)
+          .foregroundStyle(Color.rnsError)
+      }
+    }
+  }
+
+  private func pendingChip(
+    icon: String, title: String, bytes: Int, remove: @escaping () -> Void
+  ) -> some View {
+    HStack(spacing: 6) {
+      Image(systemName: icon).foregroundStyle(.secondary)
+      Text(title).font(.caption).lineLimit(1).truncationMode(.middle)
+      Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      Button(action: remove) {
+        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+      }
+      .buttonStyle(.plain)
+      .frame(minWidth: 44, minHeight: 44)
+      .contentShape(Rectangle())
+      .accessibilityLabel("Remove \(title)")
+    }
+  }
+
+  private var inputRow: some View {
     HStack(spacing: 8) {
+      Menu {
+        Button {
+          showPhotos = true
+        } label: {
+          Label("Photo", systemImage: "photo")
+        }
+        Button {
+          showFiles = true
+        } label: {
+          Label("File", systemImage: "doc")
+        }
+      } label: {
+        Image(systemName: "paperclip")
+          .font(.title3)
+          .foregroundStyle(Color.rnsAccent)
+      }
+      .menuIndicator(.hidden)
+      .frame(minWidth: 44, minHeight: 44)
+      .contentShape(Rectangle())
+      .accessibilityLabel("Attach")
+
       // NOTE: no `.onSubmit` here. This is a multiline (`axis: .vertical`)
       // field, so Return inserts a newline and `.onSubmit` never fires on
       // iOS—attaching it only misleads. Sending is via the button (and,
@@ -316,17 +419,19 @@ private struct ComposeBar: View {
       .keyboardShortcut(.return, modifiers: .command)
       .accessibilityLabel("Send message")
     }
-    .padding(.horizontal)
-    .padding(.vertical, 8)
   }
 
   private var canSend: Bool {
-    !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    if attachments.exceedsDeliveryLimit { return false }
+    return !attachments.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   private func submit() {
     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty, onSend(text) else { return }
+    guard canSend, onSend(text, attachments.isEmpty ? nil : attachments) else { return }
+    attachments = MessageAttachments()
+    attachError = nil
+    guard !draft.isEmpty else { return }
     isResettingDraft = true
     draft = ""
   }
@@ -401,6 +506,13 @@ private struct MessageBubble: View {
 
         if let att {
           AttachmentsView(attachments: att, outbound: message.isOutbound)
+            .contextMenu {
+              if let onResend {
+                Button(action: onResend) {
+                  Label("Resend with Fresh Path", systemImage: "arrow.clockwise")
+                }
+              }
+            }
         }
 
         // Show the text bubble when there's text, or as an "(empty)"
