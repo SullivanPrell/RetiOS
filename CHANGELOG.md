@@ -23,6 +23,11 @@ and `MARKETING_VERSION` in `project.yml`.
   there's no `index.mu`, and a `.allowed` list honored (`Node.py:65-158`, `:288-316`). The
   node announces its name 6 s after starting, then on the announce interval. Executable pages,
   `/file/` and `/media` aren't served.
+- **RRC rooms that stay connected.** The connection button in a hub or room lists the hub's joined
+  rooms, each with a switch. On iPhone and iPad, the background node stays in the rooms you turn on
+  while RetiOS is closed, and the app picks up what was said when it opens. The node then stays
+  connected while the phone sleeps, which uses more battery. On every device, RetiOS keeps trying
+  to reach the hub of a room you turn on. It used to stop after a failed connection.
 - **Full-screen browser (iPhone).** The button at the end of the address bar hides the title,
   sections, address and tab bar, and leaves Back and Exit Full Screen over the page.
 

@@ -44,17 +44,18 @@ struct HubRoomsView: View {
               JoinedRoomRow(
                 room: room,
                 memberCount: hub.getMembers(room: room).count,
+                held: nomadNet.isHeld(room, on: hub),
                 unread: hub.unreadRooms.contains(room),
                 mentioned: hub.mentionRooms.contains(room))
             }
             .swipeActions(edge: .trailing) {
-              Button("Leave", role: .destructive) { hub.partRoom(room) }
+              Button("Leave", role: .destructive) { nomadNet.leaveRoom(room, on: hub) }
             }
             .contextMenu {
               Button(
                 "Leave Room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive
               ) {
-                hub.partRoom(room)
+                nomadNet.leaveRoom(room, on: hub)
               }
             }
           }
@@ -167,6 +168,7 @@ struct HubRoomsView: View {
 private struct JoinedRoomRow: View {
   let room: String
   let memberCount: Int
+  let held: Bool
   let unread: Bool
   let mentioned: Bool
 
@@ -179,6 +181,11 @@ private struct JoinedRoomRow: View {
       Text("#\(room)")
         .fontWeight(unread ? .semibold : .regular)
       Spacer()
+      if held {
+        Image(systemName: "pin.fill")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
       if mentioned {
         Image(systemName: "at")
           .font(.caption.weight(.bold))
@@ -195,47 +202,146 @@ private struct JoinedRoomRow: View {
     .accessibilityValue(
       [
         unread ? "Unread" : nil, mentioned ? "Mentioned" : nil,
+        held ? "Stays connected" : nil,
         memberCount > 0 ? "\(memberCount) members" : nil,
       ].compactMap { $0 }.joined(separator: ", "))
   }
 }
 
-// MARK: - RRCStatusBadge
+// MARK: - Connection status
 
 extension View {
-  /// The hub's connection state: the window subtitle on macOS, where a status label inside the
-  /// toolbar's button group read as a control (HIG ▸ Toolbars); a dot in the bar on iOS.
-  func rrcHubStatus(_ hub: RRCHub?) -> some View {
-    #if os(macOS)
-    navigationSubtitle(hub?.statusText ?? "")
-    #else
-    toolbar { ToolbarItem(placement: .rnsTrailing) { RRCStatusBadge(hub: hub) } }
-    #endif
+  /// The hub's connection state, and a button that opens ``HubConnectionView``.
+  ///
+  /// The state is the window subtitle on macOS, where a status label inside the toolbar's button
+  /// group read as a control (HIG ▸ Toolbars), and the button's colored dot on iOS.
+  func rrcHubStatus(_ hub: RRCHub?) -> some View { modifier(HubStatusModifier(hub: hub)) }
+}
+
+private struct HubStatusModifier: ViewModifier {
+  let hub: RRCHub?
+  @State private var showConnection = false
+
+  func body(content: Content) -> some View {
+    content
+      #if os(macOS)
+    .navigationSubtitle(hub?.statusText ?? "")
+      #endif
+      .toolbar {
+        if let hub {
+          ToolbarItem(placement: .rnsTrailing) {
+            Button {
+              showConnection = true
+            } label: {
+              #if os(macOS)
+              Label("Connection", systemImage: "pin")
+              #else
+              HubStatusDot(status: hub.status)
+              #endif
+            }
+            .accessibilityLabel("Connection")
+            .accessibilityValue(hub.statusText)
+            .help("Choose rooms to stay connected to")
+          }
+        }
+      }
+      .sheet(isPresented: $showConnection) {
+        if let hub { HubConnectionView(hub: hub) }
+      }
   }
 }
 
-/// The hub's connection state as a colored dot (iOS); VoiceOver reads the status text.
-struct RRCStatusBadge: View {
-  let hub: RRCHub?
+private struct HubStatusDot: View {
+  let status: RRCHub.Status
 
   var body: some View {
-    if let hub {
-      HStack(spacing: 4) {
-        Circle()
-          .fill(color(hub.status))
-          .frame(width: 7, height: 7)
-      }
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(hub.statusText)
-    }
+    Circle()
+      .fill(color)
+      .frame(width: 9, height: 9)
+      .accessibilityHidden(true)
   }
 
-  private func color(_ status: RRCHub.Status) -> Color {
+  private var color: Color {
     switch status {
     case .connected: return .rnsSuccess
     case .connecting: return .rnsWarning
     case .disconnected: return .secondary
     case .failed: return .rnsError
     }
+  }
+}
+
+// MARK: - HubConnectionView
+
+/// A hub's connection status, and the joined rooms to stay connected to.
+private struct HubConnectionView: View {
+  let hub: RRCHub
+  @Environment(NomadNetController.self) private var nomadNet
+  @Environment(StackController.self) private var stack
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    // `RRCHub` has no observation support; this counter is what refreshes hub state.
+    let _ = nomadNet.rrcRevision
+    let rooms = hub.rooms.sorted()
+    NavigationStack {
+      rnsSettingsContainer {
+        Section {
+          LabeledContent("Status") {
+            HStack(spacing: 6) {
+              HubStatusDot(status: hub.status)
+              Text(hub.statusText)
+            }
+          }
+        }
+        Section {
+          if rooms.isEmpty {
+            Text("Join a room first.").foregroundStyle(.secondary)
+          }
+          ForEach(rooms, id: \.self) { room in
+            Toggle(
+              "#\(room)",
+              isOn: Binding(
+                get: { nomadNet.isHeld(room, on: hub) },
+                set: { nomadNet.setHeld($0, room: room, on: hub) }))
+          }
+        } header: {
+          Text("Stay Connected")
+        } footer: {
+          Text(footer)
+        }
+      }
+      .rnsScreenBackground()
+      .navigationTitle("Connection")
+      .rnsInlineNavigationTitle()
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") { dismiss() }
+        }
+      }
+    }
+    #if os(macOS)
+    .frame(minWidth: 380, minHeight: 320)
+    #else
+    .presentationDetents([.medium, .large])
+    #endif
+  }
+
+  private var footer: String {
+    let loss = "A hub doesn't store messages, so you miss what's said while you're disconnected. "
+    #if os(macOS)
+    return loss + "RetiOS keeps trying to reach this hub for the rooms you turn on, for as long as "
+      + "it's running."
+    #else
+    if stack.inBackgroundNode {
+      return loss + "The background node stays in the rooms you turn on after you leave RetiOS, "
+        + "even while your phone sleeps. That uses more battery."
+    }
+    return loss + "To stay in the rooms you turn on after you leave RetiOS, "
+      + (stack.backgroundNodeEnabled
+        ? "RetiOS has to connect through the background node. Settings ▸ Background Node shows "
+          + "whether it does."
+        : "turn on Settings ▸ Background Node.")
+    #endif
   }
 }

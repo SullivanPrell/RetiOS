@@ -274,6 +274,9 @@ targets:
       # The background node's LXMF router (RI-09 phase 2).
       - package: LXMFSwift
         product: LXMF
+      # The RRC rooms the background node keeps connected.
+      - package: NomadNetSwift
+        product: NomadNet
 
   RetiOSTests:
     type: bundle.unit-test

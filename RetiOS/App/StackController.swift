@@ -1574,14 +1574,26 @@ final class StackController {
 
   /// Writes the settings the background node's router runs with, and tells it to re-read them.
   private func pushMessagingConfig() {
+    Task { await sendMessagingConfig() }
+  }
+
+  /// Has the background node take over the RRC rooms the user keeps connected, or let them go.
+  func holdChats(_ hold: Bool) async {
+    guard inBackgroundNode else { return }
+    if hold { await sendMessagingConfig() }
+    _ = await yggdrasilVPN.request(.holdChats(hold))
+  }
+
+  private func sendMessagingConfig() async {
     guard inBackgroundNode, let container = SharedInstance.container else { return }
     let config = BackgroundMessaging.Config(
       displayName: nodeDisplayName.isEmpty ? nil : nodeDisplayName,
       stampValue: networkSettings.deliveryStampValue, announce: lxmfAnnounceEnabled,
-      announceInterval: AnnounceSchedule.interval, propagationNode: propagationNodeHash)
+      announceInterval: AnnounceSchedule.interval, propagationNode: propagationNodeHash,
+      heldChats: HeldHub.load(),
+      chatNickname: UserDefaults.standard.string(forKey: "rrcNickname"))
     try? BackgroundMessaging.write(config, to: BackgroundMessaging.paths(in: container))
-    let vpn = yggdrasilVPN
-    Task { _ = await vpn.request(.reload) }
+    _ = await yggdrasilVPN.request(.reload)
   }
 
   /// Tells the background node the phone is awake, so gateways it hung up for a sleep redial.
