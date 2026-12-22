@@ -96,6 +96,29 @@ final class MicronTextBlockTests: XCTestCase {
     XCTAssertNil(fitted("┌──────────┬──────────┐\n│ a        │ b        │", 12))
   }
 
+  /// Measuring the whole block once per row froze the app for seconds on a long page of boxes.
+  @MainActor
+  func testPlacingTheRowsOfALongBoxIsQuick() {
+    let text = MicronText()
+    let row = "│" + String(repeating: " ", count: 78) + "│"
+    _ = text.show(
+      MicronParser.parse(Array(repeating: row, count: 200).joined(separator: "\n")),
+      foreground: nil)
+    let start = ContinuousClock.now
+    for index in 0..<200 { _ = text.top(ofRow: index, width: .infinity) }
+    XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
+  }
+
+  /// The remembered width follows the text.
+  @MainActor
+  func testTheNaturalWidthFollowsTheText() {
+    let text = MicronText()
+    _ = text.show(MicronParser.parse("────"), foreground: nil)
+    let short = text.naturalWidth
+    _ = text.show(MicronParser.parse("────────"), foreground: nil)
+    XCTAssertGreaterThan(text.naturalWidth, short)
+  }
+
   func testATableNarrowsOnlyWhileItsTextFits() {
     let table = "`t\n| Name | Notes |\n| --- | --- |\n| Attic | By the window |\n`t"
     XCTAssertNotNil(fitted(table, 40))

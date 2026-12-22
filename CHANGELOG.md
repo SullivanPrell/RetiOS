@@ -48,6 +48,9 @@ and `MARKETING_VERSION` in `project.yml`.
   wrapped inside the borders. The borders used to wrap onto extra lines. Tables and drawings that
   can't narrow without losing text or their shape scroll sideways.
 - Wrapped lines of an indented paragraph on a NomadNet page keep its indent.
+- **New Message** and the NomadNet **Peers** list no longer freeze the app when it knows thousands of
+  peers. Each announce made them read every peer again. The **Peers** list shows the 500 newest
+  nodes, and its search finds the rest.
 - The Pages menu (New Page, Import, Choose Pages Folder and Serve These Pages) appears on iPhone
   and iPad, beside the NomadNet title. It sat in a navigation bar the tab hides, so once a page
   existed there was no way to add another.

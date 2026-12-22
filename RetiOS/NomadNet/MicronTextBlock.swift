@@ -340,6 +340,7 @@ final class MicronText {
       append(node, to: out, foreground: foreground)
     }
     storage.setAttributedString(out)
+    measuredWidth = nil
     return true
   }
 
@@ -358,7 +359,14 @@ final class MicronText {
   }
 
   /// The width of the longest row without wrapping.
-  var naturalWidth: CGFloat { ceil(storage.size().width) }
+  ///
+  /// Kept until the text changes: measuring reads the whole text, and every row's position asks.
+  var naturalWidth: CGFloat {
+    let width = measuredWidth ?? ceil(storage.size().width)
+    measuredWidth = width
+    return width
+  }
+  private var measuredWidth: CGFloat?
 
   /// How far down the row at `index` starts.
   func top(ofRow index: Int, width: CGFloat) -> CGFloat {
