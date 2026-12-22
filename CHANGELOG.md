@@ -5,6 +5,8 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+## [0.18.0] - attachments, identity backup and served pages
+
 ### Added
 
 - **Photos and files in messages.** The paperclip in a conversation's compose bar attaches a
