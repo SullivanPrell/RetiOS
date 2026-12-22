@@ -43,6 +43,12 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Fixed
 
+- A NomadNet page on another node loads the first time. Closing the previous node's link marked the
+  new page as out of date, so it arrived and was dropped, and loading never ended until you
+  submitted the address again.
+- A page whose link doesn't open, or that gets no answer over a link left open from before, is
+  tried once more over a new path and link. A form that may have been sent isn't sent again. While
+  the browser waits for a path, it asks again every 7 s.
 - A conversation or RRC room opens with its newest message above the text field. It used to open
   short of the end, with the newest messages behind the text field and the tab bar.
 - The tab bar hides while a conversation or RRC room is open, and while the keyboard is up.
