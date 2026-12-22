@@ -44,8 +44,10 @@ and `MARKETING_VERSION` in `project.yml`.
 - When the keyboard opens over a conversation that's scrolled up, the messages move up with the text
   field. They used to stay behind the keyboard, or jump to the newest.
 - Messages no longer show in the strip below an iPhone conversation's text field.
-- Boxes and tables wider than the screen on a NomadNet page keep their shape and scroll sideways.
-  Their borders used to wrap onto extra lines. Other text still wraps.
+- Boxes and quotes wider than the screen on a NomadNet page are redrawn to fit it, with their text
+  wrapped inside the borders. The borders used to wrap onto extra lines. Tables and drawings that
+  can't narrow without losing text or their shape scroll sideways.
+- Wrapped lines of an indented paragraph on a NomadNet page keep its indent.
 - The Pages menu (New Page, Import, Choose Pages Folder and Serve These Pages) appears on iPhone
   and iPad, beside the NomadNet title. It sat in a navigation bar the tab hides, so once a page
   existed there was no way to add another.

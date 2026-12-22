@@ -41,6 +41,67 @@ final class MicronTextBlockTests: XCTestCase {
       [[0], [1, 2, 3], [4, 5]])
   }
 
+  /// A row's text once it's redrawn for a screen `columns` cells wide.
+  private func fitted(_ markup: String, _ columns: Int) -> [String]? {
+    let nodes = MicronParser.parsePage(markup).nodes
+    let text = MicronText()
+    guard let rows = MicronBox.fit(nodes, columns: columns) else { return nil }
+    XCTAssertEqual(rows.count, nodes.count, "A row that wraps is still one row, or jumps miss.")
+    _ = text.show(rows, foreground: nil)
+    return text.storage.string.split(separator: "\n").map(String.init)
+  }
+
+  func testABoxIsRedrawnToTheScreen() {
+    let markup = """
+      ┌────────────────────────────────────────┐
+      │ PINNED `_`[Spam Tsunamis and Filters`:/page/a.mu]`_       │
+      ├────────────────────────────────────────┤
+      │ Author: Mark    Started: 1mo ago       │
+      └────────────────────────────────────────┘
+      """
+    XCTAssertEqual(
+      fitted(markup, 24),
+      [
+        "┌──────────────────────┐",
+        "│ PINNED Spam Tsunamis │",
+        "│ and Filters          │",
+        "├──────────────────────┤",
+        "│ Author: Mark         │",
+        "│ Started: 1mo ago     │",
+        "└──────────────────────┘",
+      ])
+  }
+
+  func testAWrappedLinkKeepsItsTarget() throws {
+    let nodes = MicronParser.parsePage(
+      "│ `[one two three four five`:/page/a.mu]          │"
+    ).nodes
+    guard case .line(let spans, _, _)? = MicronBox.fit(nodes, columns: 16)?.first else {
+      return XCTFail("no row.")
+    }
+    let links = spans.compactMap { if case .link(let link) = $0 { link } else { nil } }
+    XCTAssertEqual(links.map(\.label), ["one two", "three four", "five"])
+    XCTAssertEqual(Set(links.map(\.url)), [":/page/a.mu"])
+  }
+
+  func testAQuoteWrapsBehindItsBar() {
+    XCTAssertEqual(
+      fitted("    │ No, the other end is a node", 20),
+      ["    │ No, the other", "    │ end is a node"])
+  }
+
+  func testABoxThatFitsIsUnchangedAndColumnsArent() {
+    XCTAssertEqual(fitted("┌──┐\n│ a│\n└──┘", 20), ["┌──┐", "│ a│", "└──┘"])
+    // Redrawing one row at a time would pull these columns apart.
+    XCTAssertNil(fitted("┌──────────┬──────────┐\n│ a        │ b        │", 12))
+  }
+
+  func testATableNarrowsOnlyWhileItsTextFits() {
+    let table = "`t\n| Name | Notes |\n| --- | --- |\n| Attic | By the window |\n`t"
+    XCTAssertNotNil(fitted(table, 40))
+    XCTAssertNil(fitted(table, 20))
+  }
+
   func testTheTextHoldsEveryRowAndItsLinks() throws {
     let nodes = MicronParser.parsePage(">A\nx `!b`! y\nsee `[here`:/page/a.mu] now").nodes
     let text = MicronText()
@@ -93,11 +154,11 @@ final class MicronTextBlockTests: XCTestCase {
     XCTAssertEqual(view.textContainer.size.width, view.bounds.width)
   }
 
-  /// A box wider than the screen pans sideways instead of wrapping its borders.
-  func testWideBoxArtKeepsOneLinePerRow() async throws {
-    let bar = String(repeating: "─", count: 98)
-    let page = MicronParser.parsePage(
-      "┌\(bar)┐\n│ short\(String(repeating: " ", count: 92))│\n└\(bar)┘")
+  /// Columns wider than the screen pan sideways instead of wrapping their borders.
+  func testWideColumnsKeepOneLinePerRow() async throws {
+    let bar = String(repeating: "─", count: 49)
+    let gap = String(repeating: " ", count: 49)
+    let page = MicronParser.parsePage("┌\(bar)┬\(bar)┐\n│\(gap)│\(gap)│\n└\(bar)┴\(bar)┘")
     let host = UIHostingController(rootView: Page(page: page, position: Position()))
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
     let window = UIWindow(windowScene: scene)
@@ -110,6 +171,23 @@ final class MicronTextBlockTests: XCTestCase {
     let text = MicronText()
     _ = text.show(page.nodes, foreground: nil)
     XCTAssertEqual(view.bounds.height, text.height(width: 10_000), accuracy: 1)
+  }
+
+  /// A plain box is no wider than the screen.
+  func testAWideBoxFitsTheScreen() async throws {
+    let bar = String(repeating: "─", count: 98)
+    let page = MicronParser.parsePage(
+      "┌\(bar)┐\n│ short\(String(repeating: " ", count: 92))│\n└\(bar)┘")
+    let host = UIHostingController(rootView: Page(page: page, position: Position()))
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = host
+    window.isHidden = false
+    defer { window.isHidden = true }
+    try await Task.sleep(for: .seconds(1))
+    let view = try XCTUnwrap(all(UITextView.self, in: host.view).first)
+    XCTAssertLessThanOrEqual(view.bounds.width, window.bounds.width)
+    XCTAssertTrue(view.text.contains("┐\n│ short"))
   }
 
   /// A jump still lands on its row.
