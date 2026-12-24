@@ -7,6 +7,10 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Changed
 
+- ReticulumSwift 1.42.3, from 1.42.1. An interface with a network name or passphrase signs every
+  packet each way, which took about 41 ms of CPU for each and now takes 0.02 ms (iOS Simulator on an
+  M1 Pro). Stamp searches take about a ninth of the CPU. Curve25519 now runs on libsodium, which the
+  app includes.
 - A conversation or RRC room opens with its newest 100 messages. **Show Earlier Messages** at the
   top loads 100 more. An open one read its whole history again on each save, about once a second
   while announces arrive. With 5,000 messages, that took about 235 ms on the main thread in a
