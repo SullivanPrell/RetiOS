@@ -238,6 +238,10 @@ extension PacketTunnelProvider {
         localSocketPath: paths.socketPath)
       instance = connection
       instanceStatus = "\(connection.role)"
+      // The defaults suit a desktop router: a busy day's packet hashes alone would pass the
+      // extension's 50 MiB. These still cover hours of a phone's traffic, in about 6 MB.
+      connection.reticulum.transport.hashlistMaxSize = 48_000
+      connection.reticulum.transport.pathRequestCacheCap = 4_000
       startMessaging(on: connection.reticulum, in: container)
       // Each start waits for its first dial, so keep them off the tunnel's start. One block
       // that can't be built doesn't stop the others.
