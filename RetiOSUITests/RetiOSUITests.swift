@@ -233,6 +233,29 @@ final class RetiOSUITests: XCTestCase {
     assertRowsStay("scrolled up a lot")
   }
 
+  /// Loading earlier messages leaves the rows on screen where they were.
+  func testShowEarlierMessagesKeepsThePlace() {
+    let app = launchApp(["-seedDemoData", "YES"])
+    XCTAssertTrue(waitForMainUI(app), "main UI never appeared")
+    XCTAssertTrue(tapFirstMatch(app, label: "Reading 30"), "no demo conversation.")
+    XCTAssertTrue(app.textFields["Message"].firstMatch.waitForExistence(timeout: 10))
+    let earlier = app.buttons["Show Earlier Messages"].firstMatch
+    for _ in 0..<30 where !(earlier.exists && earlier.isHittable) {
+      app.swipeDown(velocity: .fast)
+    }
+    XCTAssertTrue(earlier.isHittable, "no way to load earlier messages.")
+    sleep(2)
+    // 100 of the 151 messages: 30 readings, then the logs back to 51.
+    let row = app.staticTexts["Log 51"].firstMatch
+    let top = row.frame.minY
+    earlier.tap()
+    sleep(2)
+    XCTAssertTrue(row.exists && row.isHittable, "the place was lost.")
+    // The button above the row is gone, and it was 60 pt tall with its spacing.
+    XCTAssertEqual(row.frame.minY, top, accuracy: 70)
+    XCTAssertFalse(earlier.exists && earlier.isHittable)
+  }
+
   /// Full screen leaves only the page and its way out.
   func testBrowserGoesFullScreenAndBack() {
     let app = launchApp()

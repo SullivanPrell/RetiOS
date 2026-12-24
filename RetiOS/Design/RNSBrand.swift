@@ -9,6 +9,7 @@
 //===----------------------------------------------------------------------===//
 
 import ReticulumSwift
+import SwiftData
 import SwiftUI
 
 #if canImport(UIKit)
@@ -278,11 +279,13 @@ extension View {
   /// The anchors alone open a pushed screen short of its end: the first layout has no safe
   /// area, and SwiftUI keeps that offset when the title, compose and tab bars add theirs.
   /// `BottomScrollPin` re-pins until the user scrolls.
-  func rnsBottomScrollAnchor() -> some View {
+  ///
+  /// When `row` changes, that row goes to the top: rows loaded above it would push it down.
+  func rnsBottomScrollAnchor(keeping row: PersistentIdentifier? = nil) -> some View {
     self.defaultScrollAnchor(.bottom, for: .initialOffset)
       .defaultScrollAnchor(.bottom, for: .sizeChanges)
       .defaultScrollAnchor(.top, for: .alignment)
-      .modifier(BottomScrollPin())
+      .modifier(BottomScrollPin(row: row))
   }
 
   /// Hairline + material behind an app-drawn bottom bar, for OSes predating
@@ -1399,6 +1402,7 @@ private struct BottomScrollPin: ViewModifier {
     var top: CGFloat
   }
 
+  let row: PersistentIdentifier?
   @State private var position = ScrollPosition(edge: .bottom)
   @State private var userScrolled = false
   @State private var isScrolling = false
@@ -1407,7 +1411,8 @@ private struct BottomScrollPin: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .scrollPosition($position)
+      .scrollPosition($position, anchor: .top)
+      .onChange(of: row) { if let row { position.scrollTo(id: row, anchor: .top) } }
       .onScrollPhaseChange { _, phase in
         if phase == .interacting {
           userScrolled = true

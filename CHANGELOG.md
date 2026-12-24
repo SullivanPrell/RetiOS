@@ -5,6 +5,13 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Changed
+
+- A conversation or RRC room opens with its newest 100 messages. **Show Earlier Messages** at the
+  top loads 100 more. An open one read its whole history again on each save, about once a second
+  while announces arrive. With 5,000 messages, that took about 235 ms on the main thread in a
+  conversation and 194 ms in a room. It now takes about 20 ms and 9 ms.
+
 ## [0.18.0] - attachments, identity backup and served pages
 
 ### Added

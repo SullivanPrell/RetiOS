@@ -113,6 +113,14 @@ enum DemoData {
             : "Reading \(index)"
         ))
     }
+    // More than a thread loads at once.
+    for index in 1...120 {
+      script.append(
+        (
+          peer: peerBHash, minutesAgo: 60 * 24 - Double(index), outbound: index.isMultiple(of: 2),
+          text: "Log \(index)"
+        ))
+    }
     // One more conversation per remaining peer, so the Messages list is
     // long enough to show banding rather than a single row.
     for index in 2..<names.count {

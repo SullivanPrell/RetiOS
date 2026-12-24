@@ -17,7 +17,8 @@ struct MessageThreadView: View {
   let peerHash: String
   @Environment(StackController.self) private var stack
   @Environment(\.modelContext) private var context
-  @Query private var messages: [MessageEntity]
+  @State private var window = MessageWindow()
+  @Query private var unread: [MessageEntity]
   @Query private var peers: [PeerEntity]
   // errorMessage is the only @State here—only changes on send, not on every keystroke.
   // `draft` has been moved into ComposeBar so that typing only invalidates ComposeBar.body,
@@ -33,31 +34,25 @@ struct MessageThreadView: View {
 
   init(peerHash: String) {
     self.peerHash = peerHash
-    _messages = Query(
-      filter: #Predicate<MessageEntity> { $0.conversationHash == peerHash },
-      sort: \MessageEntity.timestamp
-    )
+    // Its own query, because an unread message can be older than the ones the list holds.
+    _unread = Query(
+      filter: #Predicate<MessageEntity> { $0.conversationHash == peerHash && !$0.isRead })
     _peers = Query(filter: #Predicate<PeerEntity> { $0.destinationHash == peerHash })
   }
 
   var body: some View {
     ScrollView {
-      LazyVStack(spacing: 8) {
-        ForEach(messages) { msg in
-          MessageBubble(
-            message: msg, onResend: msg.canResendWithFreshPath ? { resend(msg) } : nil)
-        }
-      }
-      .padding(.horizontal)
-      .padding(.vertical, 8)
-      // iPad / Mac: this renders in a NavigationSplitView detail column
-      // ~1000 pt wide, and an unconstrained thread turns every message
-      // into one 130-character line. The compose bar below takes the same
-      // cap so the bar never spans wider than the content it separates.
-      // The outer .infinity frame re-centers the capped column instead of
-      // leaving it flush leading.
-      .frame(maxWidth: RNSLayout.threadWidth)
-      .frame(maxWidth: .infinity)
+      ThreadMessages(peerHash: peerHash, window: $window, resend: resend)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        // iPad / Mac: this renders in a NavigationSplitView detail column
+        // ~1000 pt wide, and an unconstrained thread turns every message
+        // into one 130-character line. The compose bar below takes the same
+        // cap so the bar never spans wider than the content it separates.
+        // The outer .infinity frame re-centers the capped column instead of
+        // leaving it flush leading.
+        .frame(maxWidth: RNSLayout.threadWidth)
+        .frame(maxWidth: .infinity)
     }
     // Replaces the entire ScrollViewReader + proxy.scrollTo, which had a
     // trigger for exactly one of the four cases that need one—see
@@ -66,13 +61,13 @@ struct MessageThreadView: View {
     // layout pass, so the proxy had no target and the thread opened
     // part-way up), and neither the keyboard raising nor the compose field
     // growing to five lines fired anything at all.
-    .rnsBottomScrollAnchor()
+    .rnsBottomScrollAnchor(keeping: window.top)
     // Messages-style: drag the list down and the keyboard follows the
     // finger. With the anchor in place this now stays glued to the newest
     // message throughout the interactive dismissal instead of jumping at
     // the end of it.
     .scrollDismissesKeyboard(.interactively)
-    .onChange(of: messages.count) { _, _ in markRead() }
+    .onChange(of: unread.count) { _, _ in markRead() }
     .onAppear {
       markRead()
       NotificationManager.shared.visibleConversationHash = peerHash
@@ -224,12 +219,9 @@ struct MessageThreadView: View {
   /// Clear the unread flag on everything in this thread—called when the
   /// thread is opened and whenever new messages arrive while it's visible.
   private func markRead() {
-    var dirty = false
-    for msg in messages where !msg.isRead {
-      msg.isRead = true
-      dirty = true
-    }
-    if dirty { try? context.save() }
+    guard !unread.isEmpty else { return }
+    for msg in unread { msg.isRead = true }
+    try? context.save()
   }
 
   private func resend(_ message: MessageEntity) {
@@ -258,6 +250,83 @@ struct MessageThreadView: View {
       errorMessage = error.localizedDescription
       failTick += 1
       return false
+    }
+  }
+}
+
+/// How much of a thread or room its list holds.
+///
+/// Every peer save re-runs a visible list's query on the main thread, so a list holds only its
+/// newest messages until the user asks for more.
+struct MessageWindow {
+  static let page = 100
+  var limit = page
+  /// The oldest message held, or nil until the newest `limit` are read.
+  ///
+  /// A date and not a count: with a count, each arrival drops the oldest row, which moves the
+  /// rows a reader has scrolled up to.
+  var start: Date?
+  /// The top row when the user last asked for more.
+  var top: PersistentIdentifier?
+
+  mutating func settle(count: Int, oldest: Date?) {
+    start = count < limit ? .distantPast : oldest
+  }
+}
+
+struct EarlierMessagesButton: View {
+  @Binding var window: MessageWindow
+  let count: Int
+  let oldest: PersistentIdentifier
+
+  var body: some View {
+    Button("Show Earlier Messages") {
+      window = MessageWindow(limit: count + MessageWindow.page, top: oldest)
+    }
+    .font(.footnote)
+    .frame(minHeight: 44)
+  }
+}
+
+/// The rows of a thread, from its newest messages.
+struct ThreadMessages: View {
+  @Binding var window: MessageWindow
+  let resend: (MessageEntity) -> Void
+  @Query private var messages: [MessageEntity]
+
+  init(
+    peerHash: String, window: Binding<MessageWindow>, resend: @escaping (MessageEntity) -> Void
+  ) {
+    _window = window
+    self.resend = resend
+    _messages = Query(Self.descriptor(peerHash: peerHash, window: window.wrappedValue))
+  }
+
+  static func descriptor(
+    peerHash: String, window: MessageWindow
+  ) -> FetchDescriptor<MessageEntity> {
+    let start = window.start ?? .distantPast
+    var descriptor = FetchDescriptor<MessageEntity>(
+      predicate: #Predicate { $0.conversationHash == peerHash && $0.timestamp >= start },
+      sortBy: [SortDescriptor(\.timestamp, order: .reverse)])
+    if window.start == nil { descriptor.fetchLimit = window.limit }
+    return descriptor
+  }
+
+  var body: some View {
+    LazyVStack(spacing: 8) {
+      if window.start ?? .distantPast > .distantPast, let oldest = messages.last {
+        EarlierMessagesButton(
+          window: $window, count: messages.count, oldest: oldest.persistentModelID)
+      }
+      ForEach(messages.reversed(), id: \.persistentModelID) { msg in
+        MessageBubble(
+          message: msg, onResend: msg.canResendWithFreshPath ? { resend(msg) } : nil)
+      }
+    }
+    .scrollTargetLayout()
+    .onChange(of: window.start == nil, initial: true) { _, unsettled in
+      if unsettled { window.settle(count: messages.count, oldest: messages.last?.timestamp) }
     }
   }
 }
