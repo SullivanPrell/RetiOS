@@ -106,7 +106,7 @@ private struct PathTableView: View {
 
   private func refresh() async {
     paths = await stack.pathTable().map { entry in
-      let hashHex = entry.destinationHash.map { String(format: "%02x", $0) }.joined()
+      let hashHex = entry.destinationHash.hexString
       return (hash: hashHex, hops: entry.hops, interface: entry.interfaceName)
     }
     .sorted { $0.hops < $1.hops }

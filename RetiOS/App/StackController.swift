@@ -594,7 +594,7 @@ final class StackController {
       // is what hung the UI during the sync that runs on every launch.
       // LXMFMessageIngest buffers off-actor and writes one batch per
       // window, mirroring LXMFPeerAnnounceHandler.
-      let myHex = id.hash.map { String(format: "%02x", $0) }.joined()
+      let myHex = id.hash.hexString
       // The background node posts its own banners for what it receives.
       let ingest = LXMFMessageIngest(
         container: modelContext.container,
@@ -1686,7 +1686,7 @@ final class StackController {
     let container = context.container
     msg.onStateChange = { [weak self] message in
       guard let hash = message.hash else { return }
-      let messageHash = hash.map { String(format: "%02x", $0) }.joined()
+      let messageHash = hash.hexString
       Task { @MainActor [weak self] in
         self?.updateDeliveryState(
           messageHash: messageHash,
@@ -1699,9 +1699,9 @@ final class StackController {
     // saved before an `onStateChange` task runs: both run on the main actor.
     try router.send(msg)
 
-    let myHex = identity.hash.map { String(format: "%02x", $0) }.joined()
-    let peerHex = peerHash.map { String(format: "%02x", $0) }.joined()
-    let msgHashStr = msg.hash?.map { String(format: "%02x", $0) }.joined() ?? UUID().uuidString
+    let myHex = identity.hash.hexString
+    let peerHex = peerHash.hexString
+    let msgHashStr = msg.hash?.hexString ?? UUID().uuidString
     let entity = MessageEntity(
       messageHash: msgHashStr,
       conversationHash: peerHex,

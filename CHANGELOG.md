@@ -5,6 +5,15 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Each message sent, received or read made the Messages list read every stored message again.**
+  It now reads only the conversation that changed. With 20,000 stored messages, a refresh took
+  650 ms of CPU and peaked at 114 MB before, and takes 3 ms and 14 MB after. Launch and deleting a
+  message still read them all.
+- Tools ▸ Paths formatted every hash on the main thread with `String(format:)` every 3 s, about
+  73 ms for 5,000 paths. It now uses ReticulumSwift's `Data.hexString`.
+
 ## [0.18.0] - attachments, identity backup and served pages
 
 ### Added

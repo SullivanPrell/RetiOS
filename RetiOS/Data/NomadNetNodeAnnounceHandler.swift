@@ -47,7 +47,7 @@ final class NomadNetNodeAnnounceHandler: AnnounceHandler {
     destinationHash: Data, identity: Identity, appData: Data?,
     announcePacketHash: Data, isPathResponse: Bool
   ) {
-    let hex = destinationHash.map { String(format: "%02x", $0) }.joined()
+    let hex = destinationHash.hexString
     let name = Self.parseName(from: appData)
     let now = Date()
 
