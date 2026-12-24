@@ -27,6 +27,7 @@ struct ChannelRoomView: View {
   @State private var composeDraft = ""
   @State private var sendError: String?
   @State private var showMembers = false
+  @State private var window = MessageWindow()
 
   init(channelHash: String, destName: String = RRC.defaultDestName, room: String) {
     self.channelHash = channelHash
@@ -39,9 +40,10 @@ struct ChannelRoomView: View {
     let _ = nomadNet.rrcRevision
     let hub = nomadNet.hub(channelHash: channelHash, destName: destName)
     let members = hub?.getMembers(room: room) ?? []
+    let connecting = hub?.status == .connecting
 
     // `.id(room)` rebuilds the list's `@Query` when the title menu switches rooms.
-    RoomMessageList(channelHash: channelHash, room: room, connecting: hub?.status == .connecting)
+    RoomMessageList(channelHash: channelHash, room: room, window: $window, connecting: connecting)
       .id(room)
       // A safe-area inset, not a trailing VStack element, so keyboard avoidance moves only the
       // inset (see MessageThreadView).
@@ -97,6 +99,7 @@ struct ChannelRoomView: View {
       .onAppear { activate(hub) }
       .onChange(of: room) { old, _ in
         nomadNet.discardRoomEvents(channelHash: channelHash, room: old)
+        window = MessageWindow()
         activate(hub)
       }
       .onDisappear {
@@ -157,45 +160,76 @@ struct ChannelRoomView: View {
 
 // MARK: - RoomMessageList
 
-private struct RoomMessageList: View {
+struct RoomMessageList: View {
   let channelHash: String
   let connecting: Bool
   @Environment(NomadNetController.self) private var nomadNet
-  @Query private var messages: [ChannelMessageEntity]
+  @Binding var window: MessageWindow
+  @Query private var chat: [ChannelMessageEntity]
+  @Query private var events: [ChannelMessageEntity]
 
-  init(channelHash: String, room: String, connecting: Bool) {
+  init(channelHash: String, room: String, window: Binding<MessageWindow>, connecting: Bool) {
     self.channelHash = channelHash
     self.connecting = connecting
-    let hash = channelHash
+    _window = window
     let r: String? = room
-    _messages = Query(
-      filter: #Predicate<ChannelMessageEntity> { $0.channelHash == hash && $0.room == r },
-      sort: [SortDescriptor(\ChannelMessageEntity.timestamp, order: .forward)]
-    )
+    _chat = Query(
+      Self.descriptor(channelHash: channelHash, room: room, window: window.wrappedValue))
+    _events = Query(
+      filter: #Predicate<ChannelMessageEntity> {
+        $0.channelHash == channelHash && $0.room == r && $0.senderHash == ""
+      },
+      sort: \ChannelMessageEntity.timestamp)
+  }
+
+  /// The room's messages in `window`, without its hub events.
+  static func descriptor(
+    channelHash: String, room: String, window: MessageWindow
+  ) -> FetchDescriptor<ChannelMessageEntity> {
+    let r: String? = room
+    let start = window.start ?? .distantPast
+    var descriptor = FetchDescriptor<ChannelMessageEntity>(
+      predicate: #Predicate {
+        $0.channelHash == channelHash && $0.room == r && $0.senderHash != ""
+          && $0.timestamp >= start
+      },
+      sortBy: [SortDescriptor(\.timestamp, order: .reverse)])
+    if window.start == nil { descriptor.fetchLimit = window.limit }
+    return descriptor
   }
 
   var body: some View {
-    // Hub events (joins, parts) sit in their own strip above the chat.
-    let events = messages.filter { $0.senderHash.isEmpty }
-    let chat = messages.filter { !$0.senderHash.isEmpty }
     VStack(spacing: 0) {
+      // Hub events (joins, parts) sit in their own strip above the chat.
       if !events.isEmpty {
         RoomEventFeed(events: events)
         Divider()
       }
-      chatList(chat)
+      chatList
     }
-    // Messages arriving while the room is open must not leave the hub's badge lit.
-    .onChange(of: messages.count) { _, _ in nomadNet.clearUnread(channelHash: channelHash) }
+    .onChange(of: chat) { _, _ in
+      // Messages arriving while the room is open must not leave the hub's badge lit.
+      nomadNet.clearUnread(channelHash: channelHash)
+    }
+    .onChange(of: window.start == nil, initial: true) { _, unsettled in
+      if unsettled { window.settle(count: chat.count, oldest: chat.last?.timestamp) }
+    }
   }
 
-  private func chatList(_ chat: [ChannelMessageEntity]) -> some View {
+  private var chatList: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 6) {
-        ForEach(chat) { msg in
+        if window.start ?? .distantPast > .distantPast, let oldest = chat.last {
+          EarlierMessagesButton(
+            window: $window, count: chat.count, oldest: oldest.persistentModelID
+          )
+          .frame(maxWidth: .infinity)
+        }
+        ForEach(chat.reversed(), id: \.persistentModelID) { msg in
           ChannelMessageBubble(message: msg)
         }
       }
+      .scrollTargetLayout()
       .padding()
       .frame(maxWidth: RNSLayout.threadWidth)
       .frame(maxWidth: .infinity)
@@ -209,7 +243,7 @@ private struct RoomMessageList: View {
             ? "Connecting to hub…" : "Messages posted to this room will appear here.")
       }
     }
-    .rnsBottomScrollAnchor()
+    .rnsBottomScrollAnchor(keeping: window.top)
     .scrollDismissesKeyboard(.interactively)
   }
 }
