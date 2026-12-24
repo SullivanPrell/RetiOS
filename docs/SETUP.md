@@ -214,9 +214,10 @@ When the app is ready for general release:
 ### Submit for review
 
 1. Select the build you uploaded → **Add for Review**
-2. Answer the export compliance question. RetiOS uses AES via Apple CryptoKit, so select
-   **Yes** for encryption, then **Yes** for standard encryption exemption (CryptoKit
-   qualifies as ATS/TLS exempt)
+2. Answer the export compliance question. RetiOS uses standard algorithms from Apple's
+   libraries, and it also includes libsodium and, inside i2pd, OpenSSL. Select **Yes** for
+   encryption, then the answer for standard algorithms used in addition to Apple's. Check Apple's
+   current export rules for whether that needs documents
 3. **Submit to App Review**
 
 Review typically takes 24 to 48 hours for the first submission, faster for updates.

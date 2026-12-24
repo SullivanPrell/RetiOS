@@ -10,7 +10,7 @@ Mark Qvist's Reticulum ecosystem:
   NomadNet   — https://github.com/markqvist/NomadNet
 
 via the ReticulumSwift, LXMFSwift, LXSTSwift, and NomadNetSwift packages. Those
-packages bundle additional third-party components (i2pd, codec2, opus); see each
+packages bundle additional third-party components (i2pd, codec2, opus, libsodium); see each
 package's NOTICE / THIRD-PARTY documentation for their licenses.
 
 Third-party components linked into the app (source code incorporated):

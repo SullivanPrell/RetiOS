@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SullivanPrell/ReticulumSwift.git",
       "state" : {
-        "revision" : "0c4cc32acd187cab6b09136588bca8f3280011ed",
-        "version" : "1.42.1"
+        "revision" : "f81c569ebf3aa186c0d4e6194970bd05b262cf5b",
+        "version" : "1.42.3"
       }
     },
     {
@@ -71,6 +71,15 @@
       "state" : {
         "revision" : "f4a0a2149fe46789dfea35794911dee7b086aff2",
         "version" : "4.5.3"
+      }
+    },
+    {
+      "identity" : "swift-sodium",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jedisct1/swift-sodium.git",
+      "state" : {
+        "revision" : "19d6edbb70bce36891993518cd399a043153007a",
+        "version" : "0.12.0"
       }
     },
     {
