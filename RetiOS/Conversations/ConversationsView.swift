@@ -149,33 +149,58 @@ struct ConversationSummary: Identifiable, Equatable, Sendable {
       if !msg.isRead { unread[msg.conversationHash, default: 0] += 1 }
     }
     return latest.values
+      .map { ConversationSummary(latest: $0, unread: unread[$0.conversationHash] ?? 0) }
       .sorted { $0.timestamp > $1.timestamp }
-      .map { msg in
-        ConversationSummary(
-          peerHash: msg.conversationHash,
-          preview: msg.content.isEmpty ? (msg.title.isEmpty ? "…" : msg.title) : msg.content,
-          timestamp: msg.timestamp,
-          unread: unread[msg.conversationHash] ?? 0
-        )
-      }
   }
 
-  /// Whether a `ModelContext.didSave` notification inserted, updated or deleted a message.
-  static func touchesMessages(_ note: Notification) -> Bool {
-    let keys: [ModelContext.NotificationKey] = [
-      .insertedIdentifiers, .updatedIdentifiers, .deletedIdentifiers,
-    ]
-    return keys.contains { key in
-      (note.userInfo?[key.rawValue] as? [PersistentIdentifier])?
-        .contains { $0.entityName == String(describing: MessageEntity.self) } ?? false
+  /// `current` with only the conversations of the `changed` messages read again.
+  static func update(
+    _ current: [ConversationSummary], changed: [PersistentIdentifier],
+    from container: ModelContainer
+  ) throws -> [ConversationSummary] {
+    let context = ModelContext(container)
+    let messages = try context.fetch(
+      FetchDescriptor<MessageEntity>(
+        predicate: #Predicate { changed.contains($0.persistentModelID) }))
+    let peers = Set(messages.map(\.conversationHash))
+    var summaries = current.filter { !peers.contains($0.peerHash) }
+    for peer in peers {
+      var newest = FetchDescriptor<MessageEntity>(
+        predicate: #Predicate { $0.conversationHash == peer },
+        sortBy: [SortDescriptor(\.timestamp, order: .reverse)])
+      newest.fetchLimit = 1
+      guard let latest = try context.fetch(newest).first else { continue }
+      let unread = try context.fetchCount(
+        FetchDescriptor<MessageEntity>(
+          predicate: #Predicate { $0.conversationHash == peer && !$0.isRead }))
+      summaries.append(ConversationSummary(latest: latest, unread: unread))
     }
+    return summaries.sorted { $0.timestamp > $1.timestamp }
+  }
+
+  /// The messages a `ModelContext.didSave` notification lists under `keys`.
+  static func messages(
+    in note: Notification, _ keys: ModelContext.NotificationKey...
+  ) -> [PersistentIdentifier] {
+    keys.flatMap { note.userInfo?[$0.rawValue] as? [PersistentIdentifier] ?? [] }
+      .filter { $0.entityName == String(describing: MessageEntity.self) }
+  }
+}
+
+extension ConversationSummary {
+  fileprivate init(latest: MessageEntity, unread: Int) {
+    self.init(
+      peerHash: latest.conversationHash,
+      preview: latest.content.isEmpty
+        ? (latest.title.isEmpty ? "…" : latest.title) : latest.content,
+      timestamp: latest.timestamp, unread: unread)
   }
 }
 
 /// Deduplicated list of conversations (latest message per peer), sorted newest-first.
 ///
-/// Loads the summaries off the main thread, and again only after a save that touches a
-/// message.
+/// Loads the summaries off the main thread once, then re-reads only the conversations a save
+/// touches: with 20,000 messages, a full load takes about 650 ms of CPU and 110 MB.
 ///
 /// An `@Query` over every message re-ran its fetch on every save in the app, including the
 /// background peer save each announce makes. With 20,000 stored messages and one peer save a
@@ -195,18 +220,39 @@ private struct ConversationListContent: View {
       }
     }
     .task {
-      await reload()
-      for await note in NotificationCenter.default.notifications(named: ModelContext.didSave)
-      where ConversationSummary.touchesMessages(note) {
-        await reload()
+      // Observes before the first load and drops nothing: a missed save leaves a stale row.
+      let saves = AsyncStream<[PersistentIdentifier]?> { continuation in
+        nonisolated(unsafe) let token = NotificationCenter.default.addObserver(
+          forName: ModelContext.didSave, object: nil, queue: nil
+        ) { note in
+          let changed = ConversationSummary.messages(
+            in: note, .insertedIdentifiers, .updatedIdentifiers)
+          if !ConversationSummary.messages(in: note, .deletedIdentifiers).isEmpty {
+            continuation.yield(nil)
+          } else if !changed.isEmpty {
+            continuation.yield(changed)
+          }
+        }
+        continuation.onTermination = { _ in NotificationCenter.default.removeObserver(token) }
       }
+      await reload(changed: nil)
+      for await changed in saves { await reload(changed: changed) }
     }
   }
 
-  private func reload() async {
+  /// Reads the conversations of the `changed` messages again, or all of them for `nil`.
+  ///
+  /// A deleted message can't say which conversation it was in, so a deletion passes `nil`.
+  private func reload(changed: [PersistentIdentifier]?) async {
     let container = context.container
-    let loaded = await Task.detached(priority: .userInitiated) {
-      try? ConversationSummary.load(from: container)
+    let current = summaries
+    let loaded = await Task.detached(priority: .userInitiated) { () -> [ConversationSummary]? in
+      if let current, let changed,
+        let updated = try? ConversationSummary.update(current, changed: changed, from: container)
+      {
+        return updated
+      }
+      return try? ConversationSummary.load(from: container)
     }.value
     if let loaded { summaries = loaded }
   }
