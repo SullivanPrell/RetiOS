@@ -22,7 +22,19 @@ struct ComposeView: View {
   @State private var messageText = ""
   @State private var errorMessage: String?
   @FocusState private var hashFocused: Bool
-  @Query(sort: \PeerEntity.lastSeen, order: .reverse) private var peers: [PeerEntity]
+  @Query(filter: #Predicate<PeerEntity> { $0.isContact }) private var contacts: [PeerEntity]
+  @Query(Self.recentPeers) private var recent: [PeerEntity]
+
+  /// The ten newest peers that aren't contacts.
+  ///
+  /// Every save re-runs the sheet's queries on the main thread, so none may read every peer.
+  static var recentPeers: FetchDescriptor<PeerEntity> {
+    var descriptor = FetchDescriptor<PeerEntity>(
+      predicate: #Predicate { !$0.isContact },
+      sortBy: [SortDescriptor(\.lastSeen, order: .reverse)])
+    descriptor.fetchLimit = 10
+    return descriptor
+  }
 
   private var hashValid: Bool {
     let hex = peerHashInput.filter { $0.isHexDigit }
@@ -32,16 +44,17 @@ struct ComposeView: View {
   /// Contacts first (alphabetical), then the most recently seen peers—so
   /// most sends are a tap instead of pasting a 32-char hash.
   private var suggestedPeers: [PeerEntity] {
-    let contacts = peers.filter { $0.isContact }
-      .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
-    let recent = Array(peers.filter { !$0.isContact }.prefix(10))
-    return contacts + recent
+    contacts.sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+      + recent
   }
 
   /// Display name for the currently entered hash, if it matches a known peer.
   private var selectedPeerName: String? {
     guard hashValid else { return nil }
-    return peers.first { $0.destinationHash == peerHashInput }?.name
+    let hash = peerHashInput
+    let peers = try? context.fetch(
+      FetchDescriptor<PeerEntity>(predicate: #Predicate { $0.destinationHash == hash }))
+    return peers?.first?.name
   }
 
   var body: some View {

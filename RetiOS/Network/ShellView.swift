@@ -8,13 +8,13 @@
 // SPDX-License-Identifier: LicenseRef-Reticulum
 //===----------------------------------------------------------------------===//
 
-// iPhone and iPad only: the Mac app has no Shell tab.
+// iPhone and iPad only: the Mac app has no Remote Shell.
 #if os(iOS)
 import ReticulumSwift
 import SwiftTerm
 import SwiftUI
 
-/// Tools ▸ Shell: an rnsh client with a full-screen terminal.
+/// Settings ▸ Remote Shell: an rnsh client with a full-screen terminal.
 struct ShellView: View {
   @Environment(StackController.self) private var stack
   @AppStorage("rnshDestination") private var destination = ""
@@ -26,6 +26,8 @@ struct ShellView: View {
       connectSection
     }
     .rnsScreenBackground()
+    .navigationTitle("Remote Shell")
+    .rnsInlineNavigationTitle()
     .fullScreenCover(isPresented: $showTerminal) {
       ShellTerminalScreen(shell: shell, title: "<\(destination.prefix(8))>")
     }
@@ -83,8 +85,6 @@ struct ShellView: View {
       } else if case .ended(let reason?) = shell.phase {
         Text(reason).foregroundStyle(.secondary)
       }
-    } header: {
-      Text("Remote Shell")
     } footer: {
       Text(footer)
     }
@@ -293,11 +293,16 @@ private struct ShellTerminalScreen: View {
         shell.disconnect()
         dismiss()
       } label: {
-        Label(shell.isActive ? "Disconnect" : "Close", systemImage: "xmark")
-          .frame(minHeight: 32)
+        Text(shell.isActive ? "Disconnect" : "Close")
+          .font(.subheadline)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 6)
+          .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(lineWidth: 1) }
+          .frame(minHeight: 44)
+          .contentShape(Rectangle())
       }
-      .buttonStyle(.borderedProminent)
-      .tint(shell.isActive ? .rnsError : .gray)
+      .buttonStyle(.plain)
+      .foregroundStyle(shell.isActive ? Color.rnsError : .secondary)
     }
     .padding(.horizontal)
     .padding(.vertical, 8)

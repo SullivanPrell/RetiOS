@@ -195,6 +195,75 @@ final class RetiOSUITests: XCTestCase {
     XCTAssertTrue(tabs.isHittable, "the tab bar didn't return.")
   }
 
+  /// A thread left scrolled up keeps its rows above the compose bar when the keyboard rises.
+  func testTheKeyboardMovesAThreadThatIsScrolledUp() {
+    continueAfterFailure = true
+    let app = launchApp(["-seedDemoData", "YES"])
+    XCTAssertTrue(waitForMainUI(app), "main UI never appeared")
+    XCTAssertTrue(tapFirstMatch(app, label: "Reading 30"), "no demo conversation.")
+    let field = app.textFields["Message"].firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 10), "no compose field.")
+    sleep(2)
+    func assertRowsStay(_ step: String) {
+      sleep(2)
+      let rows = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Reading '"))
+      let row = rows.allElementsBoundByIndex.last { $0.frame.maxY < field.frame.minY }
+      guard let label = row?.label else { return XCTFail("\(step): no row above the bar.") }
+      let gap = field.frame.minY - app.staticTexts[label].firstMatch.frame.maxY
+      field.tap()
+      XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard.")
+      sleep(2)
+      XCTAssertEqual(
+        field.frame.minY - app.staticTexts[label].firstMatch.frame.maxY, gap, accuracy: 3, step)
+    }
+
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+        withVelocity: .slow, thenHoldForDuration: 0.3)
+    assertRowsStay("scrolled up a little")
+    // Dragging the list onto the keyboard dismisses it.
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "keyboard still up.")
+    app.swipeDown()
+    assertRowsStay("scrolled up a lot")
+  }
+
+  /// Full screen leaves only the page and its way out.
+  func testBrowserGoesFullScreenAndBack() {
+    let app = launchApp()
+    XCTAssertTrue(waitForMainUI(app), "main UI never appeared")
+    XCTAssertTrue(tapFirstMatch(app, label: "NomadNet"), "no NomadNet tab.")
+    let address = app.textFields.firstMatch
+    XCTAssertTrue(address.waitForExistence(timeout: 10), "no address field.")
+    address.tap()
+    address.typeText(String(repeating: "0d", count: 16) + ":/page/index.mu\n")
+
+    XCTAssertTrue(tapFirstMatch(app, label: "Full Screen"), "no Full Screen button.")
+    let tabs = app.tabBars.firstMatch
+    XCTAssertTrue(tabs.waitForNonExistence(timeout: 5), "the tab bar shows in full screen.")
+    XCTAssertFalse(address.exists, "the address bar shows in full screen.")
+    XCTAssertFalse(app.buttons["Peers"].exists, "the sections show in full screen.")
+
+    XCTAssertTrue(tapFirstMatch(app, label: "Exit Full Screen"), "no way out of full screen.")
+    XCTAssertTrue(tabs.waitForExistence(timeout: 5), "the tab bar didn't return.")
+    XCTAssertTrue(address.exists, "the address bar didn't return.")
+  }
+
+  func testRemoteShellIsInSettings() {
+    let app = launchApp()
+    XCTAssertTrue(waitForMainUI(app), "main UI never appeared")
+    XCTAssertTrue(tapFirstMatch(app, label: "Settings"), "no Settings tab.")
+    XCTAssertTrue(tapFirstMatch(app, label: "Remote Shell"), "no Remote Shell row.")
+    XCTAssertTrue(
+      app.buttons["Connect"].firstMatch.waitForExistence(timeout: 10),
+      "the shell screen never appeared.\n\(app.debugDescription)")
+  }
+
   /// The iOS 26 keyboard is translucent, so a tab bar left behind it shows through.
   func testTabBarHidesWhileTheKeyboardIsOpen() {
     let app = launchApp()

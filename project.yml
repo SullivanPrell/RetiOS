@@ -52,7 +52,7 @@ packages:
     url: https://github.com/simonbs/Runestone.git
     from: 0.5.2
 
-  # Terminal emulator for the Tools ▸ Shell (rnsh) screen. Linked for iOS only
+  # Terminal emulator for the Settings ▸ Remote Shell (rnsh) screen. Linked for iOS only
   # (destinationFilters below): the Mac app has no Shell tab. Every use site is
   # behind `#if os(iOS)`.
   SwiftTerm:

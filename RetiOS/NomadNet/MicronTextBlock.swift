@@ -34,19 +34,54 @@ struct MicronTextBlock: View {
   @State private var text = MicronText()
   /// Reading it redraws the fonts when the text size changes.
   @Environment(\.dynamicTypeSize) private var typeSize
+  /// The width the page gives the block.
+  @State private var width: CGFloat = 0
 
   var body: some View {
+    let isArt = nodes.first.map(Self.isArt) ?? false
+    let nodes =
+      isArt && width > 0
+      ? MicronBox.fit(nodes, columns: Int(width / MicronText.cellWidth)) ?? nodes : nodes
     ZStack(alignment: .topLeading) {
       ForEach(rows, id: \.self) { row in
         Color.clear
           .frame(height: 1)
-          .alignmentGuide(.top) { -text.top(ofRow: row - rows[0], width: $0.width) }
+          .alignmentGuide(.top) {
+            -text.top(ofRow: row - rows[0], width: isArt ? .infinity : $0.width)
+          }
       }
-      MicronTextView(
+      let view = MicronTextView(
         text: text, nodes: nodes, foreground: foreground, typeSize: typeSize,
-        onLinkTapped: onLinkTapped)
+        minWidth: isArt ? width : nil, onLinkTapped: onLinkTapped)
+      if isArt {
+        ScrollView(.horizontal) { view }
+          .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+          .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+          } action: {
+            width = $0
+          }
+      } else {
+        view
+      }
     }
     .scrollTargetLayout()
+  }
+
+  /// Whether a row is drawn with box or block characters, which wrapping breaks apart.
+  ///
+  /// Pages lay such rows out for a terminal about 80 cells wide. ``MicronBox`` redraws the ones it
+  /// can for a narrower screen, and the rest keep their width and pan sideways together.
+  static func isArt(_ node: MicronNode) -> Bool {
+    switch node {
+    case .table: return true
+    case .line(let spans, _, _):
+      return spans.contains {
+        guard case .text(let string, _) = $0 else { return false }
+        return string.unicodeScalars.contains { (0x2500...0x259F).contains($0.value) }
+      }
+    default: return false
+    }
   }
 
   /// Whether the block can draw `node`.
@@ -65,13 +100,197 @@ struct MicronTextBlock: View {
   }
 
   /// `rows` split into runs the block can draw, and the other rows one by one.
-  static func runs(_ rows: [Int], where draws: (Int) -> Bool) -> [[Int]] {
+  ///
+  /// A run is all art or all text.
+  static func runs(
+    _ rows: [Int], where draws: (Int) -> Bool, isArt: (Int) -> Bool = { _ in false }
+  ) -> [[Int]] {
     var out: [[Int]] = []
     for row in rows {
-      if draws(row), let last = out.last, last.last == row - 1, draws(row - 1) {
+      if draws(row), let last = out.last, last.last == row - 1, draws(row - 1),
+        isArt(row) == isArt(row - 1)
+      {
         out[out.count - 1].append(row)
       } else {
         out.append([row])
+      }
+    }
+    return out
+  }
+}
+
+// MARK: - Boxes
+
+/// Redraws boxes and quotes for a screen narrower than the page expects.
+enum MicronBox {
+  private typealias Cell = (character: Character, span: Int)
+
+  private static let horizontals = Set("─━═╌╍┄┅┈┉")
+  private static let verticals = Set("│┃║╎╏┆┇┊┋")
+  /// The span index of a line break the wrapping adds.
+  private static let lineBreak = -1
+
+  /// The rows, each at most `columns` cells wide, or `nil` when narrowing would break the drawing.
+  ///
+  /// A row that wraps stays one node with line breaks in it, so row indexes still match the page.
+  static func fit(_ nodes: [MicronNode], columns: Int) -> [MicronNode]? {
+    let rows = nodes.compactMap { fit($0, columns: columns) }
+    return rows.count == nodes.count ? rows : nil
+  }
+
+  private static func fit(_ node: MicronNode, columns: Int) -> MicronNode? {
+    switch node {
+    case .table(let rows, let alignment, let maxWidth):
+      func draw(_ maxWidth: Int?) -> [[Cell]] {
+        MicronTable.nodes(rows: rows, alignment: alignment, maxWidth: maxWidth).map {
+          if case .line(let spans, _, _) = $0 { cells(spans) } else { [] }
+        }
+      }
+      func cut(_ rows: [[Cell]]) -> Int { rows.joined().count { $0.character == "…" } }
+      let narrow = min(maxWidth ?? 100, columns)
+      let drawn = draw(narrow)
+      // A narrow table cuts long cells short, so one that loses text pans instead.
+      guard drawn.allSatisfy({ width($0[...]) <= columns }), cut(drawn) == cut(draw(maxWidth))
+      else { return nil }
+      return .table(rows: rows, alignment: alignment, maxWidth: narrow)
+    case .line(let spans, let depth, let alignment):
+      // A section indents both sides by two cells a level.
+      let columns = columns - 4 * max(0, depth - 1)
+      let row = cells(spans)
+      guard width(row[...]) > columns else { return node }
+      return fit(row, columns: columns).map {
+        .line(rebuild($0, from: spans), depth: depth, alignment: alignment)
+      }
+    default: return node
+    }
+  }
+
+  private static func fit(_ row: [Cell], columns: Int) -> [Cell]? {
+    let lead = row.prefix { $0.character == " " }
+    let body = trimEnd(row.dropFirst(lead.count))
+    guard let first = body.first, let last = body.last, body.count > 1 else { return Array(body) }
+    let inner = body.dropFirst().dropLast()
+    // Columns and block art only line up with the rows around them.
+    guard !inner.contains(where: { isArt($0.character) && !horizontals.contains($0.character) })
+    else { return nil }
+
+    // A border gives up part of its longest line.
+    let excess = width(lead) + width(body) - columns
+    guard excess > 0 else { return Array(row[..<body.endIndex]) }
+    if let line = longestLine(inner), line.count > excess {
+      return row[..<line.startIndex] + Array(row[(line.startIndex + excess)..<body.endIndex])
+    }
+
+    // Text wraps inside its borders.
+    let opens = isArt(first.character)
+    let closes = verticals.contains(last.character)
+    let content = trimEnd(closes ? inner : body.dropFirst())
+    let indent = content.prefix { $0.character == " " }
+    let left = opens ? [first] : []
+    let room = columns - width(lead) - left.count - width(indent) - (closes ? 2 : 0)
+    guard room >= 8 else { return nil }
+    let text = opens ? content.dropFirst(indent.count) : trimEnd(closes ? body.dropLast() : body)
+    var out: [Cell] = []
+    for (index, line) in wrap(text, width: room).enumerated() {
+      if index > 0 { out.append(("\n", lineBreak)) }
+      out += lead
+      if opens { out.append(index == 0 ? first : (continuation(first.character), first.span)) }
+      if opens { out += indent }
+      out += line
+      if closes {
+        let padding: Cell = (" ", last.span)
+        out += Array(repeating: padding, count: room - width(line) + 1)
+        out.append(last)
+      }
+    }
+    return out
+  }
+
+  /// What continues a left border on the next line.
+  private static func continuation(_ border: Character) -> Character {
+    if verticals.contains(border) { return border }
+    return "└┗╚╰".contains(border) ? " " : "│"
+  }
+
+  private static func wrap(_ text: ArraySlice<Cell>, width room: Int) -> [ArraySlice<Cell>] {
+    var lines: [ArraySlice<Cell>] = []
+    var rest = text
+    while width(rest) > room {
+      var end = rest.startIndex
+      var used = 0
+      while used + cellWidth(rest[end].character) <= room {
+        used += cellWidth(rest[end].character)
+        end += 1
+      }
+      let space = rest[...end].lastIndex { $0.character == " " }
+      end = gap(rest[..<end]) ?? space ?? end
+      lines.append(trimEnd(rest[..<end]))
+      rest = rest[end...].drop { $0.character == " " }
+    }
+    return lines + [rest]
+  }
+
+  /// The last run of three or more spaces, which sets fields such as "Author" and "Started" apart.
+  private static func gap(_ text: ArraySlice<Cell>) -> Int? {
+    text.indices.last { index in
+      text[index...].prefix(3).filter { $0.character == " " }.count == 3
+    }
+  }
+
+  private static func longestLine(_ row: ArraySlice<Cell>) -> ArraySlice<Cell>? {
+    row.split { !horizontals.contains($0.character) }.max { $0.count < $1.count }
+  }
+
+  // MARK: Cells
+
+  private static func isArt(_ character: Character) -> Bool {
+    character.unicodeScalars.contains { (0x2500...0x259F).contains($0.value) }
+  }
+
+  // shortcut: emoji and East Asian text count two cells by range, use NomadNetSwift's wcwidth table
+  // if it becomes public.
+  private static func cellWidth(_ character: Character) -> Int {
+    guard let scalar = character.unicodeScalars.first else { return 0 }
+    let isWide =
+      scalar.properties.isEmojiPresentation || (0x1100...0x115F).contains(scalar.value)
+      || (0x2E80...0xD7A3).contains(scalar.value) || (0xF900...0xFAFF).contains(scalar.value)
+      || (0xFE30...0xFF60).contains(scalar.value)
+    return isWide ? 2 : 1
+  }
+
+  private static func width(_ cells: ArraySlice<Cell>) -> Int {
+    cells.reduce(0) { $0 + cellWidth($1.character) }
+  }
+
+  private static func trimEnd(_ cells: ArraySlice<Cell>) -> ArraySlice<Cell> {
+    cells.lastIndex { $0.character != " " }.map { cells[...$0] } ?? []
+  }
+
+  private static func cells(_ spans: [MicronSpan]) -> [Cell] {
+    spans.enumerated().flatMap { index, span -> [Cell] in
+      switch span {
+      case .text(let string, _): string.map { ($0, index) }
+      case .link(let link): (link.label.isEmpty ? link.url : link.label).map { ($0, index) }
+      case .field: []
+      }
+    }
+  }
+
+  /// Puts each stretch of cells back in the span it came from.
+  private static func rebuild(_ cells: [Cell], from spans: [MicronSpan]) -> [MicronSpan] {
+    var out: [MicronSpan] = []
+    var rest = cells[...]
+    while let span = rest.first?.span {
+      let run = rest.prefix { $0.span == span }
+      rest = rest.dropFirst(run.count)
+      let string = String(run.map(\.character))
+      if span == lineBreak {
+        out.append(.text(string, style: .default))
+      } else if case .link(var link) = spans[span] {
+        link.label = string
+        out.append(.link(link))
+      } else if case .text(_, let style) = spans[span] {
+        out.append(.text(string, style: style))
       }
     }
     return out
@@ -121,6 +340,7 @@ final class MicronText {
       append(node, to: out, foreground: foreground)
     }
     storage.setAttributedString(out)
+    measuredWidth = nil
     return true
   }
 
@@ -138,6 +358,16 @@ final class MicronText {
     return storage.length == 0 ? 0 : ceil(measuredLayout.extraLineFragmentRect.minY)
   }
 
+  /// The width of the longest row without wrapping.
+  ///
+  /// Kept until the text changes: measuring reads the whole text, and every row's position asks.
+  var naturalWidth: CGFloat {
+    let width = measuredWidth ?? ceil(storage.size().width)
+    measuredWidth = width
+    return width
+  }
+  private var measuredWidth: CGFloat?
+
   /// How far down the row at `index` starts.
   func top(ofRow index: Int, width: CGFloat) -> CGFloat {
     guard starts.indices.contains(index), starts[index] < storage.length else {
@@ -149,7 +379,9 @@ final class MicronText {
   }
 
   private func fit(_ width: CGFloat) {
-    let size = CGSize(width: width, height: .greatestFiniteMagnitude)
+    // TextKit can't center a row in an infinite width.
+    let size = CGSize(
+      width: width.isFinite ? width : naturalWidth, height: .greatestFiniteMagnitude)
     if measuredContainer.size != size { measuredContainer.size = size }
   }
 
@@ -185,6 +417,11 @@ final class MicronText {
       paragraph.firstLineHeadIndent = MicronView.indent(depth)
       paragraph.headIndent = MicronView.indent(depth)
       paragraph.tailIndent = -MicronView.indent(depth)
+      // Wrapped lines keep a paragraph's own indent.
+      if alignment == .left, case .text(let start, _)? = spans.first {
+        let spaces = start.prefix { $0 == " " }.count
+        if spaces <= 8 { paragraph.headIndent += CGFloat(spaces) * Self.cellWidth }
+      }
       for span in spans { row.append(run(span, .body, heading: false, foreground: foreground)) }
     case .heading(let level, let spans, let depth, _):
       paragraph.firstLineHeadIndent = MicronView.indent(depth)
@@ -240,6 +477,11 @@ final class MicronText {
     if style.underline { attributes[.underlineStyle] = line }
     if style.strikethrough { attributes[.strikethroughStyle] = line }
     return NSAttributedString(string: content, attributes: attributes)
+  }
+
+  /// How wide one character of body text is.
+  static var cellWidth: CGFloat {
+    ("─" as NSString).size(withAttributes: [.font: font(.body, bold: false, italic: false)]).width
   }
 
   private static func font(_ style: Font.TextStyle, bold: Bool, italic: Bool) -> PlatformFont {
@@ -305,11 +547,17 @@ private struct MicronTextView {
   let nodes: [MicronNode]
   let foreground: MicronColor?
   let typeSize: DynamicTypeSize
+  /// Set for text that isn't wrapped: as wide as its longest row, or this if wider.
+  let minWidth: CGFloat?
   let onLinkTapped: ((MicronLink) -> Void)?
 
   func makeCoordinator() -> Coordinator { Coordinator(text: text) }
 
   private func size(_ proposal: ProposedViewSize) -> CGSize? {
+    if let minWidth {
+      let width = max(minWidth, text.naturalWidth)
+      return CGSize(width: width, height: text.height(width: width))
+    }
     guard let width = proposal.width, width > 0, width.isFinite else { return nil }
     return CGSize(width: width, height: text.height(width: width))
   }

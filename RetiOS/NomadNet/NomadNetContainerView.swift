@@ -24,6 +24,8 @@ struct NomadNetContainerView: View {
   #if os(iOS)
   @State private var pagesMenuChoice: PagesMenu.Choice?
   #endif
+  /// Whether the page fills the screen, with the title, sections, address and tab bar hidden.
+  @State private var isFullScreen = false
 
   var body: some View {
     NavigationStack {
@@ -31,7 +33,7 @@ struct NomadNetContainerView: View {
       Group {
         switch section {
         case .browse:
-          NomadNetBrowserContent()
+          NomadNetBrowserContent(isFullScreen: $isFullScreen)
         case .peers:
           NomadNetPeersContent { hash in
             nomadNet.navigate(to: hash)
@@ -48,11 +50,11 @@ struct NomadNetContainerView: View {
         #endif
         }
       }
-      .rnsSectionPicker(Self.sections, selection: $section)
+      .rnsSectionPicker(Self.sections, selection: $section, isHidden: isFullScreen)
       // Flush pinned title (no large-title dead space)—matches the
       // Messages tab. Replaces `.navigationTitle`.
       #if os(iOS)
-      .rnsPinnedTitle("NomadNet") {
+      .rnsPinnedTitle("NomadNet", isHidden: isFullScreen) {
         if section == .pages { PagesMenu(choice: $pagesMenuChoice) }
       }
       #else
@@ -125,24 +127,45 @@ enum NomadSection: String, Hashable, CaseIterable {
 // MARK: - NomadNet Peers content
 
 struct NomadNetPeersContent: View {
-  @Environment(\.modelContext) private var context
-  @Query(sort: \NomadNodeEntity.lastSeen, order: .reverse) private var nodes: [NomadNodeEntity]
   @State private var searchText = ""
   let onBrowse: (String) -> Void
 
-  /// Same filter as Destinations ▸ Peers: display name OR destination hash,
-  /// case-insensitively.
-  ///
-  /// Announce-derived nodes often have no name at all, so
-  /// matching the hash is the only way to find one of those.
-  private var filtered: [NomadNodeEntity] {
-    guard let q = RNSSearch.query(searchText) else { return nodes }
-    return nodes.filter { RNSSearch.matches(q, name: $0.displayName, hash: $0.destinationHash) }
+  /// The most nodes the list holds, for the same reason as `LXMFPeersContent.limit`.
+  static let limit = 500
+
+  /// The newest `limit` nodes matching `search` by name or by hash prefix, case-insensitively,
+  /// like the sibling lists.
+  static func descriptor(search: String) -> FetchDescriptor<NomadNodeEntity> {
+    var descriptor = FetchDescriptor<NomadNodeEntity>(
+      sortBy: [SortDescriptor(\.lastSeen, order: .reverse)])
+    if let q = RNSSearch.query(search) {
+      descriptor.predicate = #Predicate {
+        $0.destinationHash.starts(with: q)
+          || ($0.displayName?.localizedStandardContains(q) ?? false)
+      }
+    }
+    descriptor.fetchLimit = limit
+    return descriptor
+  }
+
+  var body: some View { NomadNetPeersList(searchText: $searchText, onBrowse: onBrowse) }
+}
+
+private struct NomadNetPeersList: View {
+  @Environment(\.modelContext) private var context
+  @Query private var nodes: [NomadNodeEntity]
+  @Binding var searchText: String
+  let onBrowse: (String) -> Void
+
+  init(searchText: Binding<String>, onBrowse: @escaping (String) -> Void) {
+    _searchText = searchText
+    self.onBrowse = onBrowse
+    _nodes = Query(NomadNetPeersContent.descriptor(search: searchText.wrappedValue))
   }
 
   var body: some View {
     Group {
-      if nodes.isEmpty {
+      if nodes.isEmpty && RNSSearch.query(searchText) == nil {
         emptyState
       } else {
         nodeList
@@ -151,7 +174,7 @@ struct NomadNetPeersContent: View {
   }
 
   private var nodeList: some View {
-    List(filtered) { node in
+    List(nodes) { node in
       NomadNodeRow(node: node, onBrowse: onBrowse) {
         node.isFavorite.toggle()
         try? context.save()
@@ -164,7 +187,7 @@ struct NomadNetPeersContent: View {
     // above it—after, it would cover the field and a no-results query
     // could never be cleared.
     .overlay {
-      if filtered.isEmpty && !searchText.isEmpty {
+      if nodes.isEmpty {
         ContentUnavailableView.search(text: searchText)
       }
     }

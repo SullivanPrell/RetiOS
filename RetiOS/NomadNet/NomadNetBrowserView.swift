@@ -16,7 +16,9 @@ import SwiftUI
 // NomadNetBrowserContent is the inner content—no NavigationStack—so
 // it can be embedded in NomadNetContainerView without nesting stacks.
 struct NomadNetBrowserContent: View {
+  @Binding var isFullScreen: Bool
   @Environment(NomadNetController.self) private var nomadNet
+  @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var urlInput = ""
   @FocusState private var urlBarFocused: Bool
   /// The page row at the top of the screen, by its index into the page's nodes.
@@ -28,12 +30,66 @@ struct NomadNetBrowserContent: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      urlBar
-      Divider()
+      if !isFullScreen {
+        urlBar
+        Divider()
+      }
       pageContent
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .rnsCanvasBackground()
+    .overlay(alignment: .bottomTrailing) {
+      if isFullScreen { fullScreenControls }
+    }
+    .preference(key: HidesTabBarKey.self, value: isFullScreen)
+  }
+
+  /// An iPhone has room for the address or for every control beside it, not both.
+  private var isCompact: Bool { sizeClass == .compact }
+
+  // MARK: - Full screen
+
+  private var fullScreenControls: some View {
+    HStack(spacing: 0) {
+      if nomadNet.isLoading { ProgressView().frame(width: 44, height: 44) }
+      barButton("Back", systemImage: "chevron.left") { nomadNet.goBack() }
+        .disabled(!nomadNet.canGoBack)
+      barButton("Exit Full Screen", systemImage: "arrow.down.right.and.arrow.up.left") {
+        isFullScreen = false
+      }
+    }
+    .tint(Color.rnsAccent)
+    .background(.regularMaterial, in: Capsule())
+    .padding()
+  }
+
+  private func barButton(
+    _ title: String, systemImage: String, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Image(systemName: systemImage)
+        // Body-sized symbols are only ~17pt—pad the hit region to 44x44pt.
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+    .accessibilityLabel(title)
+  }
+
+  /// Forward, Identify and Favorite, which the compact address bar has no room for.
+  private var moreMenu: some View {
+    Menu {
+      Button("Forward", systemImage: "chevron.right") { nomadNet.goForward() }
+        .disabled(!nomadNet.canGoForward)
+      Toggle(
+        "Identify to This Node", systemImage: "person.fill.checkmark",
+        isOn: Binding(get: { nomadNet.identifyToNode }, set: { nomadNet.setIdentify($0) }))
+      if let hash = currentNodeHash { FavoriteStarButton(hash: hash, inMenu: true) }
+    } label: {
+      Image(systemName: "ellipsis.circle")
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+    .accessibilityLabel("Page Options")
   }
 
   // MARK: - URL bar
@@ -50,14 +106,16 @@ struct NomadNetBrowserContent: View {
       .disabled(!nomadNet.canGoBack)
       .keyboardShortcut("[", modifiers: .command)
 
-      Button(action: { nomadNet.goForward() }) {
-        Image(systemName: "chevron.right")
+      if !isCompact {
+        Button(action: { nomadNet.goForward() }) {
+          Image(systemName: "chevron.right")
+        }
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityLabel("Forward")
+        .disabled(!nomadNet.canGoForward)
+        .keyboardShortcut("]", modifiers: .command)
       }
-      .frame(minWidth: 44, minHeight: 44)
-      .contentShape(Rectangle())
-      .accessibilityLabel("Forward")
-      .disabled(!nomadNet.canGoForward)
-      .keyboardShortcut("]", modifiers: .command)
 
       TextField("hash:path  e.g. abc123…:/page/index.mu", text: $urlInput)
         .textFieldStyle(.roundedBorder)
@@ -79,7 +137,7 @@ struct NomadNetBrowserContent: View {
       // Python NomadNet's per-node "Identify when connecting". Persisted
       // per-node; toggling reloads the page so it takes effect at once.
       // Only meaningful once a page is loaded (there's a node to log in to).
-      if nomadNet.currentURL != nil {
+      if nomadNet.currentURL != nil, !isCompact {
         Button(action: { nomadNet.setIdentify(!nomadNet.identifyToNode) }) {
           Image(systemName: nomadNet.identifyToNode ? "person.fill.checkmark" : "person")
         }
@@ -115,6 +173,14 @@ struct NomadNetBrowserContent: View {
           Image(systemName: urlInput.isEmpty ? "arrow.clockwise" : "arrow.right.circle.fill")
         }
         .accessibilityLabel(urlInput.isEmpty ? "Reload" : "Navigate")
+      }
+
+      if isCompact, nomadNet.currentURL != nil {
+        moreMenu
+        barButton("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
+          urlBarFocused = false
+          isFullScreen = true
+        }
       }
     }
     .padding(.horizontal, 12)
@@ -195,6 +261,8 @@ struct NomadNetBrowserContent: View {
       // Margins, not padding: rows then span the scroll view, so keeping a row at the top
       // after a layout change can't shift the page sideways.
       .contentMargins(16, for: .scrollContent)
+      // Clear of the full-screen controls.
+      .contentMargins(.bottom, isFullScreen ? 76 : 16, for: .scrollContent)
       .modifier(MicronScrollPosition(row: $topRow))
       .background(nomadNet.currentPage?.backgroundColor.map(MicronView.color) ?? .clear)
       // A new page opens at the top, then jumps to its `anchor` variable once laid out
@@ -294,11 +362,13 @@ struct MicronScrollPosition: ViewModifier {
 /// favorite was a table scan, rerun on the main thread after each background announce save.
 struct FavoriteStarButton: View {
   let hash: String
+  let inMenu: Bool
   @Environment(\.modelContext) private var context
   @Query private var starred: [NomadNodeEntity]
 
-  init(hash: String) {
+  init(hash: String, inMenu: Bool = false) {
     self.hash = hash
+    self.inMenu = inMenu
     _starred = Query(Self.descriptor(hash: hash))
   }
 
@@ -308,6 +378,16 @@ struct FavoriteStarButton: View {
 
   var body: some View {
     let isFavorite = !starred.isEmpty
+    if inMenu {
+      Button(
+        isFavorite ? "Remove from Favorites" : "Add to Favorites",
+        systemImage: isFavorite ? "star.slash" : "star", action: toggle)
+    } else {
+      star(isFavorite)
+    }
+  }
+
+  private func star(_ isFavorite: Bool) -> some View {
     Button(action: toggle) {
       Image(systemName: isFavorite ? "star.fill" : "star")
         .foregroundStyle(isFavorite ? Color.rnsWarning : Color.rnsTextMuted)
@@ -356,7 +436,7 @@ struct FavoriteStarButton: View {
 struct NomadNetBrowserView: View {
   var body: some View {
     NavigationStack {
-      NomadNetBrowserContent()
+      NomadNetBrowserContent(isFullScreen: .constant(false))
         .navigationTitle("NomadNet")
         .rnsInlineNavigationTitle()
     }
