@@ -48,10 +48,11 @@ final class ConversationSummaryTests: XCTestCase {
     XCTAssertEqual(summaries.map(\.unread), [2, 0])
   }
 
-  /// A peer announce saves a `PeerEntity` about once a second; only a save that touches a
-  /// message may make the list reload every message.
+  /// A peer announce saves a `PeerEntity` about once a second, which mustn't touch the list.
+  ///
+  /// After any other save, re-reading the changed conversations must match a full load.
   @MainActor
-  func testOnlyASaveThatTouchesAMessageRefreshesTheList() throws {
+  func testUpdatingChangedConversationsMatchesAFullLoad() throws {
     let container = try makeContainer()
     let context = container.mainContext
     var saves: [Notification] = []
@@ -59,17 +60,40 @@ final class ConversationSummaryTests: XCTestCase {
       forName: ModelContext.didSave, object: context, queue: nil
     ) { saves.append($0) }
     defer { NotificationCenter.default.removeObserver(token) }
+    var current: [ConversationSummary] = []
+    func saveAndUpdate(line: UInt = #line) throws {
+      try context.save()
+      let changed = ConversationSummary.messages(
+        in: try XCTUnwrap(saves.last), .insertedIdentifiers, .updatedIdentifiers)
+      XCTAssertFalse(changed.isEmpty, line: line)
+      current = try ConversationSummary.update(current, changed: changed, from: container)
+      XCTAssertEqual(current, try ConversationSummary.load(from: container), line: line)
+    }
 
     context.insert(PeerEntity(destinationHash: String(repeating: "0", count: 32)))
     try context.save()
-    let msg = message("a", "hello", at: 1)
-    context.insert(msg)
-    try context.save()
-    msg.isRead = false
-    try context.save()
-    context.delete(msg)
-    try context.save()
+    XCTAssertEqual(
+      ConversationSummary.messages(
+        in: try XCTUnwrap(saves.last), .insertedIdentifiers, .updatedIdentifiers,
+        .deletedIdentifiers), [])
 
-    XCTAssertEqual(saves.map(ConversationSummary.touchesMessages), [false, true, true, true])
+    context.insert(message("a", "first", at: 10, read: false))
+    context.insert(message("b", "second", at: 20))
+    try saveAndUpdate()
+    let late = message("a", "older than the newest", at: 5, read: false)
+    context.insert(late)
+    try saveAndUpdate()
+    XCTAssertEqual(current.map(\.unread), [0, 2])
+    context.insert(message("a", "newest", at: 30))
+    try saveAndUpdate()
+    XCTAssertEqual(current.map(\.preview), ["newest", "second"])
+    late.isRead = true
+    try saveAndUpdate()
+    XCTAssertEqual(current.map(\.unread), [1, 0])
+
+    context.delete(late)
+    try context.save()
+    XCTAssertEqual(
+      ConversationSummary.messages(in: try XCTUnwrap(saves.last), .deletedIdentifiers).count, 1)
   }
 }

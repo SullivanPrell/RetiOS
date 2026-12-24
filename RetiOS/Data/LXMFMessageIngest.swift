@@ -106,12 +106,12 @@ final class LXMFMessageIngest: @unchecked Sendable {
   ///
   /// Safe to call from any thread.
   func enqueue(_ message: LXMessage) {
-    let senderHex = message.sourceHash.map { String(format: "%02x", $0) }.joined()
-    let recipientHex = message.destinationHash.map { String(format: "%02x", $0) }.joined()
+    let senderHex = message.sourceHash.hexString
+    let recipientHex = message.destinationHash.hexString
     // conversationHash is always the peer's side, never the local one.
     let isInbound = senderHex != myHash
     let peerHex = isInbound ? senderHex : recipientHex
-    let msgHash = message.hash?.map { String(format: "%02x", $0) }.joined() ?? UUID().uuidString
+    let msgHash = message.hash?.hexString ?? UUID().uuidString
     let carriesFields = !message.fields.isEmpty
 
     let incoming = Incoming(

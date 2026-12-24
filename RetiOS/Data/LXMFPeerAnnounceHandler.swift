@@ -73,7 +73,7 @@ final class LXMFPeerAnnounceHandler: AnnounceHandler {
     announcePacketHash: Data, isPathResponse: Bool
   ) {
     // Capture value types here—called on a Transport background thread.
-    let hex = destinationHash.map { String(format: "%02x", $0) }.joined()
+    let hex = destinationHash.hexString
     let displayName = Self.extractDisplayName(from: appData)
     let now = Date()
 

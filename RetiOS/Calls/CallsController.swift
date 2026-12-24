@@ -602,7 +602,7 @@ private final class LXSTCallAnnounceHandler: AnnounceHandler {
     destinationHash: Data, identity: Identity, appData: Data?,
     announcePacketHash: Data, isPathResponse: Bool
   ) {
-    let hex = destinationHash.map { String(format: "%02x", $0) }.joined()
+    let hex = destinationHash.hexString
     onAnnounce(hex)
   }
 }

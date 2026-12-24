@@ -436,7 +436,7 @@ final class NomadNetController {
   /// Static so the browser's `shouldIdentify` predicate can read it without a
   /// MainActor hop.
   static func identifyKey(for destinationHash: Data) -> String {
-    "nnIdentify." + destinationHash.map { String(format: "%02x", $0) }.joined()
+    "nnIdentify." + destinationHash.hexString
   }
 
   func goBack() {
@@ -484,7 +484,7 @@ final class NomadNetController {
     hub.connect()
     // Upsert ChannelEntity so it appears in ChannelsView immediately.
     if let ctx = modelContext {
-      let hexHash = hubHash.map { String(format: "%02x", $0) }.joined()
+      let hexHash = hubHash.hexString
       let desc = FetchDescriptor<ChannelEntity>(
         predicate: #Predicate { $0.channelHash == hexHash }
       )
@@ -750,8 +750,8 @@ final class NomadNetController {
       rrcManager?.findHub(hash: hub.hubHash, destName: hub.destName) === hub
     else { return }
 
-    let hubHex = hub.hubHash.map { String(format: "%02x", $0) }.joined()
-    let senderHex = msg.src?.map { String(format: "%02x", $0) }.joined() ?? ""
+    let hubHex = hub.hubHash.hexString
+    let senderHex = msg.src?.hexString ?? ""
     let ts =
       msg.ts > 0
       ? Date(timeIntervalSince1970: Double(msg.ts) / 1000.0)
@@ -780,7 +780,7 @@ final class NomadNetController {
     }
     // Locally sent messages are echoed back by the hub—they must not inflate
     // the channel's unread badge (ownSrc == rrcManager.identity.hash).
-    let ownHex = rrcManager?.identity?.hash.map { String(format: "%02x", $0) }.joined()
+    let ownHex = rrcManager?.identity?.hash.hexString
     if msg.kind != "system" {
       channel.lastActivity = ts
       if ownHex != senderHex { channel.unreadCount += 1 }
