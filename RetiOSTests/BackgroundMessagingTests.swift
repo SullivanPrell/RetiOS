@@ -198,7 +198,7 @@ final class BackgroundMessagingTests: XCTestCase {
   func testRequestsSurviveTheProviderMessageEncoding() throws {
     let requests: [BackgroundMessaging.Request] = [
       .send(destination: Data([1, 2]), title: "a", content: "b"), .reload, .announce, .sync,
-      .cancelSync, .syncState, .dropPath(destination: Data([3]), cancelling: nil),
+      .cancelSync, .syncState, .holdChats(true), .dropPath(destination: Data([3]), cancelling: nil),
       .dropPath(destination: Data([3]), cancelling: Data([4])),
     ]
     for request in requests {

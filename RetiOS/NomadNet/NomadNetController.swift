@@ -14,6 +14,10 @@ import Observation
 import ReticulumSwift
 import SwiftData
 
+#if os(iOS)
+import UIKit
+#endif
+
 // MARK: - NomadNetAppAdapter
 
 /// Thin adapter satisfying NomadNetworkAppProtocol for use by RRCManager.
@@ -85,6 +89,9 @@ final class NomadNetController {
   /// read this counter.
   private(set) var rrcRevision: Int = 0
 
+  /// The rooms the user keeps connected, by hub.
+  private(set) var heldChats: [HeldHub]
+
   /// Hubs heard on `rrc.hub` announces, newest first, kept across launches.
   private(set) var discoveredHubs: [DiscoveredHub] = []
 
@@ -95,6 +102,7 @@ final class NomadNetController {
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
+    heldChats = HeldHub.load(from: defaults)
     discoveredHubs =
       defaults.data(forKey: Self.discoveredHubsKey)
       .flatMap { try? JSONDecoder().decode([DiscoveredHub].self, from: $0) } ?? []
@@ -168,6 +176,9 @@ final class NomadNetController {
   @ObservationIgnored private var appAdapter: NomadNetAppAdapter?
   @ObservationIgnored private var nodeAnnounceHandler: NomadNetNodeAnnounceHandler?
   @ObservationIgnored private var hubAnnounceHandler: RRCHubAnnounceHandler?
+  @ObservationIgnored private var redialTask: Task<Void, Never>?
+  /// The background node taking the held rooms over, or giving them back.
+  @ObservationIgnored private var handover: Task<Void, Never>?
 
   // MARK: - Setup
 
@@ -220,6 +231,13 @@ final class NomadNetController {
     // redialling their links is not, and an offline UI-test run must not.
     if !StackController.isOfflineUITestRun {
       reconnectHubs()
+      redialTask?.cancel()
+      redialTask = Task { [weak self] in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .seconds(60))
+          self?.redialHeldHubs()
+        }
+      }
     }
 
     // Register nomadnetwork.node announce handler to populate the Peers tab
@@ -496,6 +514,131 @@ final class NomadNetController {
     }
   }
 
+  // MARK: - Rooms kept connected
+
+  func isHeld(_ room: String, on hub: RRCHub) -> Bool {
+    heldChats.contains { $0.matches(hub) && $0.rooms.contains(room) }
+  }
+
+  func setHeld(_ held: Bool, room: String, on hub: RRCHub) {
+    var rooms = Set(heldChats.first { $0.matches(hub) }?.rooms ?? [])
+    if held { rooms.insert(room) } else { rooms.remove(room) }
+    setHeldRooms(rooms, on: hub)
+  }
+
+  private func setHeldRooms(_ rooms: Set<String>, on hub: RRCHub) {
+    heldChats.removeAll { $0.matches(hub) }
+    if !rooms.isEmpty {
+      heldChats.append(
+        HeldHub(hash: hub.hubHash, destName: hub.destName, rooms: rooms.sorted()))
+    }
+    HeldHub.save(heldChats, to: defaults)
+  }
+
+  func leaveRoom(_ room: String, on hub: RRCHub) {
+    setHeld(false, room: room, on: hub)
+    hub.partRoom(room)
+  }
+
+  private var heldHubs: [RRCHub] {
+    (rrcManager?.hubs ?? []).filter { hub in heldChats.contains { $0.matches(hub) } }
+  }
+
+  /// Dials the held hubs that couldn't be reached: `RRCHub` retries a lost link, not a failed
+  /// dial.
+  private func redialHeldHubs() {
+    for hub in heldHubs where hub.status == .failed { hub.connect() }
+  }
+
+  #if os(iOS)
+  /// Has the background node join the held rooms before iOS suspends the app, then leaves them.
+  func handOverHeldChats(to stack: StackController) {
+    guard stack.inBackgroundNode else { return }
+    handover?.cancel()
+    let assertion = UIApplication.shared.beginBackgroundTask()
+    handover = Task {
+      await stack.holdChats(true)
+      // Both stay in the rooms while the node connects, so nothing falls between them.
+      try? await Task.sleep(for: .seconds(10))
+      if !Task.isCancelled { for hub in heldHubs { hub.disconnect() } }
+      UIApplication.shared.endBackgroundTask(assertion)
+    }
+  }
+  #endif
+
+  /// Imports what the background node heard, and has it leave the rooms once the app is in them.
+  func takeBackHeldChats(from stack: StackController) {
+    guard stack.inBackgroundNode else { return }
+    handover?.cancel()
+    handover = Task {
+      importHeldChats()
+      await stack.holdChats(false)
+      // Again once the node has let go, for what it heard while the app reconnected.
+      try? await Task.sleep(for: .seconds(20))
+      if !Task.isCancelled { importHeldChats() }
+    }
+  }
+
+  private func importHeldChats() {
+    guard let group = SharedInstance.container, let container = modelContext?.container,
+      let own = identity?.hash
+    else { return }
+    let directory = BackgroundMessaging.paths(in: group).chats
+    Self.heldImportQueue.async {
+      Self.importHeld(from: directory, into: ModelContext(container), own: own)
+    }
+  }
+
+  private static let heldImportQueue = DispatchQueue(
+    label: "dev.sprell.retios.held-chats-import", qos: .userInitiated)
+
+  /// Stores the room messages in `directory`, then removes their files.
+  nonisolated static func importHeld(from directory: URL, into ctx: ModelContext, own: Data) {
+    let urls = BackgroundMessaging.pending(in: directory)
+    guard !urls.isEmpty else { return }
+    let held = urls.compactMap { url in
+      (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(HeldMessage.self, from: $0) }
+    }
+    // Stored messages already matched, so a sender's quick repeat isn't taken for a copy.
+    var matched: Set<String> = []
+    for (hub, messages) in Dictionary(grouping: held, by: \.hub) {
+      let hubHex = hub.hexString
+      // No channel: the user left this hub.
+      guard
+        let channel = try? ctx.fetch(
+          FetchDescriptor<ChannelEntity>(predicate: #Predicate { $0.channelHash == hubHex })
+        ).first
+      else { continue }
+      for message in messages {
+        let (sender, room, text) = (message.sender.hexString, Optional(message.room), message.text)
+        let heard = Date(timeIntervalSince1970: Double(message.ts) / 1000)
+        // During a handover the app hears it too, and each connection stamps its own arrival.
+        let (from, to) = (heard.addingTimeInterval(-5), heard.addingTimeInterval(5))
+        let copies = FetchDescriptor<ChannelMessageEntity>(
+          predicate: #Predicate {
+            $0.channelHash == hubHex && $0.room == room && $0.senderHash == sender
+              && $0.content == text && $0.timestamp >= from && $0.timestamp <= to
+          })
+        if let copy = try? ctx.fetch(copies).first(where: { !matched.contains($0.messageID) }) {
+          matched.insert(copy.messageID)
+          continue
+        }
+        let id = "\(hubHex):\(message.room):\(message.ts):\(sender)"
+        matched.insert(id)
+        ctx.insert(
+          ChannelMessageEntity(
+            channelHash: hubHex, messageID: id,
+            senderHash: sender, senderNick: message.nick, room: message.room, content: text,
+            timestamp: heard))
+        channel.lastActivity = max(channel.lastActivity, heard)
+        if message.sender != own { channel.unreadCount += 1 }
+      }
+    }
+    // The files are the only copy until the store has them.
+    guard (try? ctx.save()) != nil else { return }
+    for url in urls { try? FileManager.default.removeItem(at: url) }
+  }
+
   /// The live hub behind a `ChannelEntity`, if the manager has it.
   func hub(channelHash: String, destName: String) -> RRCHub? {
     guard let hash = Data(hexString: channelHash) else { return nil }
@@ -555,6 +698,7 @@ final class NomadNetController {
       destName = (try? ctx.fetch(chanDesc))?.first?.destName ?? RRC.defaultDestName
     }
     if let hub = manager.findHub(hash: hashData, destName: destName) {
+      setHeldRooms([], on: hub)
       manager.removeHub(hub)
     }
     // Remove the persisted ChannelEntity + its messages.

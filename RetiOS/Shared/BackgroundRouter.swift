@@ -32,6 +32,8 @@ final class BackgroundRouter: @unchecked Sendable {
   private let paths: BackgroundMessaging.Paths
   private let recall: @Sendable (Data) -> Identity?
   private let answered: @Sendable (Data) -> Bool
+  /// The RRC rooms the user keeps connected.
+  let chats: ChatHolder?
   private let lock = NSLock()
 
   private var storedRouter: LXMRouter?
@@ -77,9 +79,11 @@ final class BackgroundRouter: @unchecked Sendable {
   init(
     transport: Transport, paths: BackgroundMessaging.Paths,
     recall: (@Sendable (Data) -> Identity?)? = nil,
-    answered: (@Sendable (Data) -> Bool)? = nil
+    answered: (@Sendable (Data) -> Bool)? = nil,
+    chats: ChatHolder? = nil
   ) {
     self.transport = transport
+    self.chats = chats
     self.paths = paths
     self.recall = recall ?? { [weak transport] in transport?.recall(identity: $0) }
     // A link the app proved stays in the link table, validated, until it goes stale.
@@ -99,6 +103,10 @@ final class BackgroundRouter: @unchecked Sendable {
     let config = BackgroundMessaging.readConfig(paths)
     lock.withLock { self.config = config }
     let identity = try? Identity.read(fromFile: paths.identity)
+    if let identity {
+      chats?.update(
+        hubs: config.heldChats ?? [], nickname: config.chatNickname, identity: identity)
+    }
     let replaced = lock.withLock { () -> Destination? in
       guard let identity, let storedIdentity, storedIdentity.hash != identity.hash else {
         return nil
@@ -159,6 +167,10 @@ final class BackgroundRouter: @unchecked Sendable {
 
   func handle(_ request: BackgroundMessaging.Request) -> BackgroundMessaging.Reply {
     if request == .reload { return reload() ? .init() : .notRunning }
+    if case .holdChats(let hold) = request {
+      chats?.hold(hold)
+      return .init()
+    }
     guard let router, let hash = deliveryHash, let identity = lock.withLock({ storedIdentity })
     else {
       return .notRunning
@@ -184,7 +196,7 @@ final class BackgroundRouter: @unchecked Sendable {
       if let cancelling { router.cancelOutbound(messageID: cancelling) }
       transport.dropPath(for: destination)
       try? transport.requestPath(for: destination)
-    case .reload, .wake:
+    case .reload, .wake, .holdChats:
       // `.wake` waits for dials, so the extension runs it on its gateway queue.
       break
     }
@@ -284,8 +296,10 @@ final class BackgroundRouter: @unchecked Sendable {
 
   /// Hangs up the gateways, whose traffic would wake the phone again.
   ///
-  /// They stay registered, so the paths learned through them survive.
+  /// They stay registered, so the paths learned through them survive. They stay connected while
+  /// the user keeps an RRC room connected: its hub stores nothing for a member who hangs up.
   func sleep() {
+    guard lock.withLock({ config.heldChats ?? [] }).isEmpty else { return }
     for gateway in gateways { gateway.stop() }
     lock.withLock {
       lastOnline = []

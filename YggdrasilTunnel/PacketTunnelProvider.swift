@@ -238,7 +238,7 @@ extension PacketTunnelProvider {
         localSocketPath: paths.socketPath)
       instance = connection
       instanceStatus = "\(connection.role)"
-      startMessaging(on: connection.reticulum.transport, in: container)
+      startMessaging(on: connection.reticulum, in: container)
       // Each start waits for its first dial, so keep them off the tunnel's start. One block
       // that can't be built doesn't stop the others.
       gatewayQueue.async {
@@ -259,9 +259,11 @@ extension PacketTunnelProvider {
   }
 
   /// Starts the LXMF router, which waits for the app's identity copy, and its schedule.
-  fileprivate func startMessaging(on transport: Transport, in container: URL) {
+  fileprivate func startMessaging(on reticulum: Reticulum, in container: URL) {
+    let paths = BackgroundMessaging.paths(in: container)
     let node = BackgroundRouter(
-      transport: transport, paths: BackgroundMessaging.paths(in: container))
+      transport: reticulum.transport, paths: paths,
+      chats: ChatHolder(reticulum: reticulum, directory: paths.chats))
     node.notify = { sender, preview, peerHash in
       UNUserNotificationCenter.current().add(
         BackgroundMessaging.messageNotification(
@@ -280,6 +282,7 @@ extension PacketTunnelProvider {
       for work in node.due(online: node.onlineGateways, now: Date()) {
         _ = node.handle(work == .announce ? .announce : .sync)
       }
+      node.chats?.redial()
     }
     timer.resume()
     schedule = timer

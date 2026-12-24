@@ -29,8 +29,9 @@ struct BackgroundNodeView: View {
       } footer: {
         Text(
           "Runs this device's Reticulum node in a network extension, so it keeps working while "
-            + "the app is closed. To save battery it disconnects while your phone sleeps: "
-            + "messages arrive when the phone wakes, and calls can be missed. RetiOS connects "
+            + "the app is closed. To save battery it disconnects while your phone sleeps, unless "
+            + "an RRC room is set to stay connected: messages arrive when the phone wakes, and "
+            + "calls can be missed. RetiOS connects "
             + "through it the next time it opens. iOS shows it as a VPN, but it carries none of "
             + "your traffic. Yggdrasil peers and I2P need the app's own node.")
       }

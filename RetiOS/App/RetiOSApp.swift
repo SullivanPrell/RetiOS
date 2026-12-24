@@ -193,6 +193,7 @@ struct RetiOSApp: App {
               reticulum: rns,
               identity: identity,
               modelContext: container.mainContext)
+            nomadNet.takeBackHeldChats(from: stack)
             #if os(iOS)
             nomadNet.syncPageServer(pages: pageStore.pages, name: stack.nodeDisplayName)
             #endif
@@ -228,9 +229,13 @@ struct RetiOSApp: App {
         .onChange(of: scenePhase) { _, phase in
           guard !StackController.isOfflineUITestRun else { return }
           #if os(iOS)
-          if phase == .background { stack.scheduleBackgroundRefresh() }
+          if phase == .background {
+            stack.scheduleBackgroundRefresh()
+            nomadNet.handOverHeldChats(to: stack)
+          }
           #endif
           guard phase == .active else { return }
+          nomadNet.takeBackHeldChats(from: stack)
           nomadNet.reconnectHubs()
           stack.wakeBackgroundNode()
           stack.importFromBackgroundNode()

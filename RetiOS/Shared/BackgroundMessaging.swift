@@ -29,6 +29,8 @@ enum BackgroundMessaging {
     let inbox: URL
     /// One file per outbound message whose state changed: the state's raw byte.
     let states: URL
+    /// One file per RRC room message the node heard (``HeldMessage``).
+    let chats: URL
     /// The settings the app hands the extension.
     let config: URL
   }
@@ -40,6 +42,7 @@ enum BackgroundMessaging {
       identity: messaging.appendingPathComponent("identity"),
       inbox: messaging.appendingPathComponent("inbox", isDirectory: true),
       states: messaging.appendingPathComponent("states", isDirectory: true),
+      chats: messaging.appendingPathComponent("chats", isDirectory: true),
       config: messaging.appendingPathComponent("config.json"))
   }
 
@@ -51,6 +54,11 @@ enum BackgroundMessaging {
     var announceInterval: TimeInterval = 6 * 3_600
     /// The outbound propagation node, hex.
     var propagationNode: String?
+    /// The RRC rooms to keep connected, and the nickname to join them with.
+    ///
+    /// Optional, so a config an older version wrote still decodes.
+    var heldChats: [HeldHub]?
+    var chatNickname: String?
   }
 
   static func readConfig(_ paths: Paths) -> Config {
@@ -79,6 +87,9 @@ enum BackgroundMessaging {
     case dropPath(destination: Data, cancelling: Data?)
     /// Redial the gateways if they're asleep: the app is on screen, so the phone is awake.
     case wake
+    /// Connect to the held RRC rooms because the app is leaving, or let go of them because it's
+    /// back.
+    case holdChats(Bool)
   }
 
   struct Reply: Codable, Equatable {
