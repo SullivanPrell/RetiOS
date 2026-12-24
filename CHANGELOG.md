@@ -46,6 +46,9 @@ and `MARKETING_VERSION` in `project.yml`.
 - A NomadNet page on another node loads the first time. Closing the previous node's link marked the
   new page as out of date, so it arrived and was dropped, and loading never ended until you
   submitted the address again.
+- The background node uses less memory while RetiOS is suspended (ReticulumSwift 1.42.1). Traffic
+  waiting for the app could take it past the 50 MB or so that iOS allows. It also remembers fewer
+  packets and path requests.
 - A page whose link doesn't open, or that gets no answer over a link left open from before, is
   tried once more over a new path and link. A form that may have been sent isn't sent again. While
   the browser waits for a path, it asks again every 7 s.
