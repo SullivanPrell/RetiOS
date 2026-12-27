@@ -33,7 +33,7 @@ final class ContainerMigrationManifestTests: XCTestCase {
       [
         // StackController.bringUp: the stack, with the identity's private key.
         "${ApplicationSupport}/${BundleId}",
-        // The same, from builds before the stack left Documents.
+        // The same, for an install that still has its stack in Documents.
         "${Documents}/reticulum",
         // PersistenceController's unnamed SwiftData store and its
         // `.externalStorage` blobs.

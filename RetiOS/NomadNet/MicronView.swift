@@ -326,10 +326,8 @@ private struct MicronSpansView: View {
 
   var body: some View {
     // NOTE: no trailing `Spacer` here. A `Spacer` would force the HStack to
-    // always fill the available width with content pinned leading, which
-    // silently defeated the `.frame(alignment:)` below—Micron `.center`
-    // and `.right` lines always rendered left. Letting the HStack size to
-    // its intrinsic width lets the frame alignment actually place the line.
+    // fill the available width with its content leading, so the
+    // `.frame(alignment:)` below couldn't center or right-align a line.
     Group {
       if let paragraph = MicronView.paragraph(spans) {
         Text(paragraph).multilineTextAlignment(textAlignment)

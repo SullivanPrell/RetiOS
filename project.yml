@@ -43,11 +43,9 @@ packages:
     url: https://github.com/SullivanPrell/tree-sitter-micron.git
     from: 0.1.0
 
-  # Source editor for the Micron page editor (Pages screen). UIKit-only — its
-  # Package.swift declares `platforms: [.iOS(.v14)]` and its sources are
-  # unguarded `import UIKit`, so it is linked with `destinationFilters: [iOS]`
-  # below and every use site is behind `#if os(iOS)`. See the dependency for
-  # the verification that Xcode really does skip it for the macOS destination.
+  # Source editor for the Micron page editor (Pages screen). UIKit-only: its
+  # sources `import UIKit` unguarded, so it's linked with `destinationFilters: [iOS]`
+  # below, and every use site is behind `#if os(iOS)`.
   Runestone:
     url: https://github.com/simonbs/Runestone.git
     from: 0.5.2
@@ -62,27 +60,14 @@ packages:
 targets:
   RetiOS:
     type: application
-    # Multi-destination target (Xcode 16+ "Multiplatform App" style): one
-    # target compiles natively for iPhone, iPad, AND Mac — replacing the old
-    # `platform: iOS` setup, under which the only way to run on a Mac was
-    # Apple Silicon's "Designed for iPad" compatibility shim (the unmodified
-    # iOS binary in a resizable window — what the BLE mesh logs were actually
-    # exercising). The codebase already has real `#if os(macOS)` branches
-    # (`StackController`'s daemon-probe, `SettingsView`'s `NSPasteboard`
-    # clipboard helper, `RNSBrand`/`IdentityView`'s AppKit imports) that were
-    # previously dead code — `SDKROOT = iphoneos` meant `os(macOS)` could
-    # never be true at compile time. Declaring `macOS` here is what finally
-    # lets that code compile and run for real, as a genuine native Mac app
-    # (its own SDK, AppKit-hosted, proper window chrome) rather than an iPad
+    # One target builds natively for iPhone, iPad, and Mac. On a Mac it's an AppKit-hosted
+    # app, and `#if os(macOS)` code compiles for it.
     # app wearing a Mac's clothes.
     supportedDestinations: [iOS, macOS]
     deploymentTarget:
       iOS: "18.0"
       macOS: "15.0"
-    # Both suites belong to the generated scheme. Stated explicitly rather than
-    # left to inference: `RetiOSTests` was silently absent from it, so
-    # `-only-testing:RetiOSTests` had always failed and the unit tests had never
-    # run outside Xcode.
+    # Named explicitly, because the scheme XcodeGen infers can leave `RetiOSTests` out.
     scheme:
       testTargets:
         - RetiOSTests
@@ -91,28 +76,11 @@ targets:
       - path: RetiOS
     info:
       path: RetiOS/Info.plist
-      # NOTE: kept in sync with the live `Info.plist` BY HAND — `xcodegen
-      # generate` *regenerates* (overwrites, doesn't merge) the file at
-      # `path` from exactly these properties. Letting this drift from the
-      # real file — as it had, until this edit — means the next regenerate
-      # silently regresses every key added straight to the plist via Xcode's
-      # UI back to whatever's written here. Lost like this once already:
-      # the BLE-mesh-aware Bluetooth description, the location-usage string
-      # (Map tab), and the `bluetooth-central`/`bluetooth-peripheral`
-      # background modes BLE Mesh needs to keep meshing while backgrounded.
+      # `xcodegen generate` overwrites the file at `path` with exactly these properties, so
+      # add every Info.plist key here. A key added in Xcode is lost at the next generate.
       properties:
-        # App version — DO NOT hardcode here. These expand at build time from
-        # MARKETING_VERSION / CURRENT_PROJECT_VERSION in the `settings` block
-        # below, which is the single source of truth (kept in sync with the git
-        # tag vX.Y.Z).
-        #
-        # They used to be literals, and that shipped a wrong version: xcodegen
-        # regenerates RetiOS/Info.plist wholesale from this block, so editing
-        # the plist directly and then running `make update` (which calls
-        # scripts/generate.sh) silently reverted it. v0.3.3 went out reporting
-        # "0.3.1 (7)" exactly that way — the plist edit was overwritten by these
-        # two stale lines. Referencing the build settings makes the two
-        # physically incapable of disagreeing.
+        # The version comes from MARKETING_VERSION and CURRENT_PROJECT_VERSION in `settings`
+        # below. Don't write a literal here.
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSBluetoothAlwaysUsageDescription: "RetiOS uses Bluetooth to communicate with RNode LoRa hardware and to mesh directly with nearby devices over BLE."
@@ -142,24 +110,13 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.sprell.retios
-        # THE app version. `info.properties` above references these via
-        # $(MARKETING_VERSION)/$(CURRENT_PROJECT_VERSION), so this block is the
-        # only place a release bump has to happen. Keep in sync with the git tag.
-        #
-        # These were previously set ONLY on the YggdrasilTunnel extension, never
-        # on the app — so bumping "the version" in this file silently bumped the
-        # extension while the app's version came solely from literals in
-        # `info.properties`. That is how v0.3.3 shipped reporting "0.3.1 (7)".
+        # The app version, and the only place a release changes it. Keep it the same as the
+        # git tag (vX.Y.Z).
         MARKETING_VERSION: "0.18.0"
         CURRENT_PROJECT_VERSION: "36"
-        # Apple Developer Team ID, substituted from the DEVELOPMENT_TEAM
-        # environment variable by scripts/generate.sh, which reads it from the
-        # gitignored .xcode-team file. Do NOT hardcode a team here: this file is
-        # public, and a literal was previously kept only in the untracked
-        # project.pbxproj — so every `make generate` silently reverted signing to
-        # blank and broke local Mac and device builds until it was set by hand in
-        # Xcode again. Unset substitutes to "", the open-source default; CI is
-        # unaffected either way (scripts/ci.sh builds CODE_SIGNING_ALLOWED=NO).
+        # Apple Developer Team ID. scripts/generate.sh reads it from the gitignored .xcode-team
+        # file. Don't write a team here, because this file is public. Unset gives "", which is
+        # enough for simulator builds and CI.
         DEVELOPMENT_TEAM: "${DEVELOPMENT_TEAM}"
         CODE_SIGN_STYLE: Automatic
         # App Group + Network Extension (personal VPN) entitlements so the app
@@ -172,12 +129,8 @@ targets:
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": RetiOS/RetiOS-macOS.entitlements
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        # Now that `macOS` is a first-class destination with its own native
-        # build, turn off the "run the iOS binary as-is on Apple Silicon"
-        # compatibility shim — leaving it on would offer two confusingly
-        # similar Mac destinations ("My Mac" and "My Mac (Designed for
-        # iPad)") and risk Xcode/the user picking the wrong one out of habit,
-        # silently undoing the whole point of this change.
+        # Hide the "My Mac (Designed for iPad)" destination, which runs the iOS binary and is
+        # easy to pick instead of the native Mac app.
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
         ENABLE_PREVIEWS: "YES"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -195,18 +148,10 @@ targets:
       # right below. Compiles for both iOS and macOS destinations.
       - package: TreeSitterMicron
         product: TreeSitterMicron
-      # iOS ONLY. Runestone is UIKit-based and this is one multi-destination
-      # target that also builds a native (non-Catalyst) Mac app, so linking it
-      # unconditionally fails the macOS compile with "no such module 'UIKit'".
-      #
-      # `destinationFilters` makes XcodeGen emit `platformFilters = (ios, );` on
-      # the build file. That is documented as a *linking* filter, so it was not
-      # obvious it would also keep Runestone out of the macOS *compile* — it
-      # does: with this in place a macOS build produces no Runestone build
-      # intermediate at all (Intermediates.noindex contains no Runestone.build),
-      # while the iOS build emits Runestone.o, TreeSitter.o and the
-      # Runestone_Runestone.bundle resource bundle. Verified on this project,
-      # not just in a spike; re-verify if XcodeGen is upgraded.
+      # iOS only. Runestone is UIKit-based, so linking it for the Mac app fails with "no such
+      # module 'UIKit'". XcodeGen documents `destinationFilters` as a linking filter, but it
+      # also keeps Runestone out of the macOS compile. Check that again after an XcodeGen
+      # upgrade.
       - package: Runestone
         product: Runestone
         destinationFilters: [iOS]
@@ -239,7 +184,7 @@ targets:
         excludes:
           - "Info.plist"
           - "YggdrasilTunnel.entitlements"
-      # Code both processes compile, such as the shared instance's paths (RI-09).
+      # Code both processes compile, such as the shared instance's paths.
       - path: RetiOS/Shared
     settings:
       base:
@@ -268,10 +213,10 @@ targets:
       - framework: Frameworks/Yggdrasil.xcframework
         embed: true
         codeSignOnCopy: true
-      # The shared instance the app attaches to over the App Group socket (RI-09).
+      # The shared instance the app attaches to over the App Group socket.
       - package: ReticulumSwift
         product: ReticulumSwift
-      # The background node's LXMF router (RI-09 phase 2).
+      # The background node's LXMF router.
       - package: LXMFSwift
         product: LXMF
       # The RRC rooms the background node keeps connected.
@@ -280,13 +225,8 @@ targets:
 
   RetiOSTests:
     type: bundle.unit-test
-    # Multi-destination like the app, not `platform: iOS`. As an iOS-only
-    # target it broke `xcodebuild test -destination platform=macOS` for the
-    # whole scheme — the run failed before any test executed, with
-    # "Could not find test host for RetiOSTests: TEST_HOST evaluates to
-    # .../Debug-iphoneos/RetiOS.app/RetiOS", because the scheme still resolves
-    # every test target's host even under `-only-testing:`. The sources use no
-    # UIKit and no `#if os(iOS)`, so they build for Mac unchanged.
+    # Both destinations, like the app. `xcodebuild` resolves every test target's host, so an
+    # iOS-only target here fails the whole scheme on macOS.
     supportedDestinations: [iOS, macOS]
     deploymentTarget:
       iOS: "18.0"
@@ -302,16 +242,9 @@ targets:
         CODE_SIGN_STYLE: Automatic
         # Substituted from $DEVELOPMENT_TEAM — see the app target above.
         DEVELOPMENT_TEAM: "${DEVELOPMENT_TEAM}"
-        # Hosted by the app, which `@testable import RetiOS` requires. Without
-        # these the autogenerated scheme leaves this target out entirely and
-        # `xcodebuild test -only-testing:RetiOSTests` fails with "isn't a member
-        # of the specified test plan or scheme" — so these tests had never
-        # actually run from the command line.
-        #
-        # `$(BUNDLE_EXECUTABLE_FOLDER_PATH)` is what keeps this working on both
-        # destinations: it expands to `Contents/MacOS` on macOS and to nothing
-        # on iOS. Hard-coding either path is what previously broke the other
-        # platform's run before a single test executed.
+        # The app hosts the tests, which `@testable import RetiOS` requires.
+        # `$(BUNDLE_EXECUTABLE_FOLDER_PATH)` expands to `Contents/MacOS` on macOS and to nothing
+        # on iOS, so one path works for both.
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/RetiOS.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/RetiOS"
         BUNDLE_LOADER: "$(TEST_HOST)"
     dependencies:

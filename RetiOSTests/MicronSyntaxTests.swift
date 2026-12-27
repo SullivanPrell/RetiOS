@@ -119,9 +119,7 @@ final class MicronSyntaxTests: XCTestCase {
     // `first == ">" && line.contains("`<")` drops the whole ">" run and
     // re-treats the line as ordinary. The markers render as nothing—but
     // they still get a token, `.droppedHeadingMarker`, so the editor can
-    // mark them as non-rendering and the linter can warn. Without it a
-    // heading that works and one that silently does not were identical on
-    // screen and both reported "No issues".
+    // mark them as non-rendering and the linter can warn.
     assertTokens(
       ">`<name`data>",
       [

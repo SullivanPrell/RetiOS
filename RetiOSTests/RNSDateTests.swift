@@ -76,14 +76,10 @@ final class RNSDateTests: XCTestCase {
       sevenDaysAgo.formatted(date: .numeric, time: .omitted))
   }
 
-  /// The header above claims every case pins `now`.
+  /// `listTimestamp` uses the injected `now`, never the real clock.
   ///
-  /// It didn't hold:
-  /// `listTimestamp` branched on `isDateInToday`/`isDateInYesterday`, which
-  /// read the real clock and ignored the injected `now`, so this suite agreed
-  /// with the function only on the day it was written—CI went red the next
-  /// morning. Pinning `now` to a fixed date in the past makes any return to
-  /// the real clock fail immediately rather than a day later.
+  /// `isDateInToday` and `isDateInYesterday` read the real clock. A fixed `now` in the past
+  /// makes any use of them fail here.
   func testTodayIsRelativeToTheInjectedNowNotTheRealClock() {
     let fixedNow = cal.date(
       from: DateComponents(

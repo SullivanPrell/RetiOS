@@ -29,18 +29,8 @@ make uitest  # scripts/uitest.sh — RetiOSUITests (catches @Environment injecti
 make ci      # scripts/ci.sh — the exact builds GitHub Actions runs
 ```
 
-`RetiOSTests` is 159 XCTest cases across seven suites, all pure-logic (no stack, no
-network):
-
-| Suite | Covers |
-|-------|--------|
-| `MicronSyntaxTests` | The Micron lexer's token ranges and every linter diagnostic |
-| `MicronPageStoreTests` | Page CRUD, name validation, path-escape refusal, root relocation |
-| `MicronAuthoringTests` | Link/field snippet construction for the builder sheets |
-| `MicronSourceEditorTests` | The editor's tinting policy: prose token kinds must stay untinted |
-| `NetworkGraphTests` | Network-visualizer graph building |
-| `RNSDateTests` | Timestamp formatting |
-| `RetiOSTests` | Smoke test |
+`RetiOSTests` has one file per subject in `RetiOSTests/`. `RetiOSUITests`
+drives the running app.
 
 Both `make test` and `make uitest` pin `ARCHS=arm64`: the vendored xcframeworks
 carry no `x86_64` simulator slice, so an unpinned build fails to link.

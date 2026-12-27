@@ -50,10 +50,11 @@ RetiOS/
 ├── Interfaces/     Interface management + interface directory
 ├── Network/        Path table, announces, ping, network visualizer
 ├── Identity/       Identity detail + Keychain integration
-├── Destinations/   Peers / address book
 ├── Settings/       Settings, logs, propagation-node sync
 ├── Yggdrasil/      YggdrasilConfig + YggdrasilVPNManager (drives YggdrasilTunnel/)
 ├── Data/           SwiftData entities, PersistenceController, announce ingest
+├── Shared/         Code the app and the YggdrasilTunnel extension both compile: shared-instance
+│                   paths, background messaging, held chats, attachments
 ├── Design/         RNSBrand — the design system (row/list/background modifiers,
 │                   brand colors, empty states, badges, toolbar placements)
 ├── Views/          RootView (the tab / sidebar shell)
@@ -91,8 +92,6 @@ The NomadNet tab is a section switcher (`NomadNetContainerView`):
 | Browse | URL bar, history, and the Micron renderer; a star in the URL bar toggles `NomadNodeEntity.isFavorite` for the node being viewed |
 | Peers | Searchable list of announced NomadNet nodes |
 | Favorites | The starred subset of those nodes |
-| RRC | RRC hubs, discovered hubs and chat rooms, via `RRCManager` |
-| Identity | Addresses, QR codes, announce state and the announce interval (`AnnounceSchedule`) |
 | Pages | The `.mu` page library and editor (iOS/iPadOS only) |
 
 ### Micron page authoring (iOS/iPadOS only)

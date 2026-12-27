@@ -708,8 +708,8 @@ private struct MicronScanner {
     // ASCII-only. `Character.isHexDigit` is Unicode-wide and returns true
     // for the fullwidth forms U+FF10…, which a CJK IME produces—but the
     // parser validates with `UInt8(_:radix: 16)`, which is strictly ASCII
-    // and returns nil for them. Accepting them here meant a color tag that
-    // silently does nothing passed the lint as valid.
+    // and returns nil for them. Accepting them here would pass a color tag
+    // that does nothing.
     return characters.allSatisfy { $0.isASCII && $0.isHexDigit }
   }
 
