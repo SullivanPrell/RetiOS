@@ -89,6 +89,11 @@ targets:
         - RetiOSUITests
     sources:
       - path: RetiOS
+      # Shown in Settings ▸ Licenses, with RetiOS/Resources/Licenses.
+      - path: NOTICE
+        buildPhase: resources
+      - path: LICENSE
+        buildPhase: resources
     info:
       path: RetiOS/Info.plist
       # NOTE: kept in sync with the live `Info.plist` BY HAND — `xcodegen
