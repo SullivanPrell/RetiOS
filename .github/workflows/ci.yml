@@ -92,10 +92,6 @@ jobs:
 
       # Crash reports only: artifacts are public and GitHub doesn't mask secrets
       # in them, so don't add the `.xcresult`, whose logs could hold the token.
-      - name: Temporary listing
-        if: failure()
-        run: ls -la ~/Library/Logs/DiagnosticReports
-
       - name: Keep crash reports
         if: failure() && matrix.platform == 'iOS Simulator'
         uses: actions/upload-artifact@v7
