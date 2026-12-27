@@ -41,23 +41,12 @@ struct HubRoomsView: View {
               ChannelRoomView(channelHash: channelHash, destName: destName, room: room)
                 .environment(nomadNet)
             } label: {
-              JoinedRoomRow(
-                room: room,
-                memberCount: hub.getMembers(room: room).count,
-                held: nomadNet.isHeld(room, on: hub),
-                unread: hub.unreadRooms.contains(room),
-                mentioned: hub.mentionRooms.contains(room))
+              JoinedRoomRow(room: room, hub: hub)
             }
             .swipeActions(edge: .trailing) {
               Button("Leave", role: .destructive) { nomadNet.leaveRoom(room, on: hub) }
             }
-            .contextMenu {
-              Button(
-                "Leave Room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive
-              ) {
-                nomadNet.leaveRoom(room, on: hub)
-              }
-            }
+            .contextMenu { LeaveRoomButton { nomadNet.leaveRoom(room, on: hub) } }
           }
         }
       }
@@ -100,8 +89,6 @@ struct HubRoomsView: View {
           action: { showJoinPrompt = true })
       }
     }
-    .navigationTitle(channelName)
-    .rnsInlineNavigationTitle()
     .rrcHubStatus(hub)
     .toolbar {
       #if os(macOS)
@@ -120,6 +107,7 @@ struct HubRoomsView: View {
         }
       }
     }
+    .rnsDetailTitle(channelName, subtitle: hub?.plainStatus)
     .alert("Join Room", isPresented: $showJoinPrompt) {
       TextField("Room name", text: $roomInput)
         .autocorrectionDisabled()
@@ -165,14 +153,28 @@ struct HubRoomsView: View {
 
 // MARK: - JoinedRoomRow
 
-private struct JoinedRoomRow: View {
-  let room: String
-  let memberCount: Int
-  let held: Bool
-  let unread: Bool
-  let mentioned: Bool
+struct LeaveRoomButton: View {
+  let action: () -> Void
 
   var body: some View {
+    Button(
+      "Leave Room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive,
+      action: action)
+  }
+}
+
+struct JoinedRoomRow: View {
+  let room: String
+  let hub: RRCHub
+  @Environment(NomadNetController.self) private var nomadNet
+
+  var body: some View {
+    // `RRCHub` has no observation support; this counter is what refreshes hub state.
+    let _ = nomadNet.rrcRevision
+    let memberCount = hub.getMembers(room: room).count
+    let held = nomadNet.isHeld(room, on: hub)
+    let unread = hub.unreadRooms.contains(room)
+    let mentioned = hub.mentionRooms.contains(room)
     HStack(spacing: 10) {
       Circle()
         .fill(unread ? Color.rnsAccent : .clear)
@@ -211,10 +213,11 @@ private struct JoinedRoomRow: View {
 // MARK: - Connection status
 
 extension View {
-  /// The hub's connection state, and a button that opens ``HubConnectionView``.
+  /// A button that opens ``HubConnectionView``.
   ///
-  /// The state is the window subtitle on macOS, where a status label inside the toolbar's button
-  /// group read as a control (HIG ▸ Toolbars), and the button's colored dot on iOS.
+  /// On iOS its colored dot is the hub's connection state. On macOS that is the subtitle passed to
+  /// `rnsDetailTitle`, because a status label inside the toolbar's button group read as a control
+  /// (HIG ▸ Toolbars).
   func rrcHubStatus(_ hub: RRCHub?) -> some View { modifier(HubStatusModifier(hub: hub)) }
 }
 
@@ -224,9 +227,6 @@ private struct HubStatusModifier: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      #if os(macOS)
-    .navigationSubtitle(hub?.statusText ?? "")
-      #endif
       .toolbar {
         if let hub {
           ToolbarItem(placement: .rnsTrailing) {
@@ -240,7 +240,7 @@ private struct HubStatusModifier: ViewModifier {
               #endif
             }
             .accessibilityLabel("Connection")
-            .accessibilityValue(hub.statusText)
+            .accessibilityValue(hub.plainStatus)
             .help("Choose rooms to stay connected to")
           }
         }
@@ -248,6 +248,20 @@ private struct HubStatusModifier: ViewModifier {
       .sheet(isPresented: $showConnection) {
         if let hub { HubConnectionView(hub: hub) }
       }
+  }
+}
+
+extension RRCHub {
+  var plainStatus: String { Self.plainStatus(statusText) }
+
+  /// `statusText` without the protocol's message names, which it keeps to match NomadNet
+  /// (`RRC.py:456`, `:472`).
+  static func plainStatus(_ text: String) -> String {
+    switch text {
+    case "Identified, sending HELLO": return "Waiting for the hub to answer…"
+    case "WELCOME timeout": return "The hub didn't answer"
+    default: return text
+    }
   }
 }
 
@@ -290,7 +304,7 @@ private struct HubConnectionView: View {
           LabeledContent("Status") {
             HStack(spacing: 6) {
               HubStatusDot(status: hub.status)
-              Text(hub.statusText)
+              Text(hub.plainStatus)
             }
           }
         }

@@ -258,12 +258,20 @@ struct RetiOSApp: App {
     // macOS Preferences window (⌘,). On iOS, Settings is reached via the
     // tab bar / sidebar; the `Settings` scene type is macOS-only.
     #if os(macOS)
-    Settings {
-      appEnvironment(NavigationStack { SettingsView() })
-        .frame(minWidth: 520, minHeight: 560)
+    // Its own window, so the log stays open beside the app. The Window menu lists it.
+    Window("RNS Logs", id: Self.logsWindowID) {
+      appEnvironment(LogsView())
+        .frame(minWidth: 560, minHeight: 320)
     }
+    .defaultSize(width: 900, height: 600)
+
+    Settings { appEnvironment(SettingsView()) }
     #endif
   }
+
+  #if os(macOS)
+  static let logsWindowID = "logs"
+  #endif
 
   // MARK: - Menu-bar commands
   //

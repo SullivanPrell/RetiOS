@@ -24,20 +24,31 @@ struct ConversationsView: View {
   /// NavigationPath drives both user taps (via NavigationLink(value:)) and
   /// programmatic deep links from notification taps.
   @State private var navPath = NavigationPath()
+  /// The peer whose thread or contact page is open beside the Mac's list.
+  @State private var openPeer: String?
+
+  /// The lists' selection, which iOS leaves off because its rows push.
+  private var selection: Binding<String?>? {
+    #if os(macOS)
+    $openPeer
+    #else
+    nil
+    #endif
+  }
 
   var body: some View {
-    NavigationStack(path: $navPath) {
+    RNSListDetail(path: $navPath) {
       // Only the section picker + list scroll below the pinned title.
       // The picker sits inline on iOS and in the window toolbar on Mac—see
       // `rnsSectionPicker`.
       Group {
         switch section {
         case .conversations:
-          ConversationListContent()
+          ConversationListContent(selection: selection)
         case .contacts:
-          ContactsContent()
+          ContactsContent(selection: selection)
         case .peers:
-          LXMFPeersContent()
+          LXMFPeersContent(selection: selection)
         }
       }
       .rnsSectionPicker(
@@ -45,7 +56,7 @@ struct ConversationsView: View {
           ("Messages", MessagesSection.conversations),
           ("Contacts", MessagesSection.contacts),
           ("Peers", MessagesSection.peers),
-        ], selection: $section
+        ], selection: $section, inList: true
       )
       // Flush pinned title with the compose / add-contact action in the
       // header's trailing slot beside the title—matching the Calls tab.
@@ -76,7 +87,12 @@ struct ConversationsView: View {
         guard let hash else { return }
         section = .conversations
         // Replace, not append: the thread may already be open.
+        #if os(macOS)
+        navPath = NavigationPath()
+        openPeer = hash
+        #else
         navPath = NavigationPath([hash])
+        #endif
         notifs.openConversationHash = nil
       }
       // Menu-bar "File ▸ New Message" (⌘N).
@@ -87,6 +103,33 @@ struct ConversationsView: View {
         section = .contacts
         showAddContact = true
       }
+      // Another row replaces whatever the open one pushed.
+      .onChange(of: openPeer) { _, _ in navPath = NavigationPath() }
+    } detail: {
+      openPeerScreen
+        .navigationDestination(for: String.self) { MessageThreadView(peerHash: $0) }
+    }
+  }
+
+  @ViewBuilder
+  private var openPeerScreen: some View {
+    if let openPeer {
+      Group {
+        if section == .contacts {
+          ContactDetailView(hash: openPeer)
+        } else {
+          MessageThreadView(peerHash: openPeer)
+        }
+      }
+      .id(openPeer)
+    } else {
+      RNSEmptyState(
+        title: section == .contacts ? "No Contact Selected" : "No Conversation Selected",
+        systemImage: section == .contacts ? "person.crop.circle" : "message",
+        description: "Choose one from the list."
+      )
+      // Keeps the list's button over the list: without an item here it moves to the far edge.
+      .rnsDetailTitle("")
     }
   }
 
@@ -207,6 +250,7 @@ extension ConversationSummary {
 /// second, that held the main thread for about 2.7 s of every 10 s while this tab sat behind
 /// whatever screen was open.
 private struct ConversationListContent: View {
+  let selection: Binding<String?>?
   @Environment(\.modelContext) private var context
   /// `nil` until the first load, so the empty state doesn't flash at launch.
   @State private var summaries: [ConversationSummary]?
@@ -214,7 +258,7 @@ private struct ConversationListContent: View {
   var body: some View {
     Group {
       if let summaries {
-        ConversationList(summaries: summaries)
+        ConversationList(summaries: summaries, selection: selection)
       } else {
         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
       }
@@ -265,6 +309,7 @@ private struct ConversationListContent: View {
 /// re-scanning every message.
 private struct ConversationList: View {
   let summaries: [ConversationSummary]
+  let selection: Binding<String?>?
   @Environment(\.modelContext) private var context
   @Query private var peers: [PeerEntity]
   @State private var searchText = ""
@@ -274,8 +319,9 @@ private struct ConversationList: View {
   ///
   /// An unfiltered query re-read every stored peer on each announce save, while this tab sat
   /// behind whatever screen was open.
-  init(summaries: [ConversationSummary]) {
+  init(summaries: [ConversationSummary], selection: Binding<String?>?) {
     self.summaries = summaries
+    self.selection = selection
     let wanted = summaries.map(\.peerHash)
     _peers = Query(filter: #Predicate<PeerEntity> { wanted.contains($0.destinationHash) })
   }
@@ -286,10 +332,11 @@ private struct ConversationList: View {
     } else {
       let nameByHash = nameLookup()
       let visible = filtered(nameByHash)
-      List(visible) { item in
-        NavigationLink(value: item.peerHash) {
+      List(visible, selection: selection) { item in
+        RNSDetailLink(value: item.peerHash) {
           ConversationRow(summary: item, displayName: nameByHash[item.peerHash])
         }
+        .tag(item.peerHash)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
           Button(role: .destructive) {
             pendingDeletion = item.peerHash
@@ -367,6 +414,7 @@ private struct ConversationList: View {
     )
     for message in (try? context.fetch(descriptor)) ?? [] { context.delete(message) }
     try? context.save()
+    if selection?.wrappedValue == peerHash { selection?.wrappedValue = nil }
   }
 
   private var emptyState: some View {
@@ -425,6 +473,7 @@ private struct ConversationRow: View, Equatable {
 
 /// LXMF peers from announce history, newest first.
 struct LXMFPeersContent: View {
+  let selection: Binding<String?>?
   @State private var searchText = ""
 
   /// The most peers the list holds.
@@ -448,16 +497,18 @@ struct LXMFPeersContent: View {
     return descriptor
   }
 
-  var body: some View { LXMFPeersList(searchText: $searchText) }
+  var body: some View { LXMFPeersList(searchText: $searchText, selection: selection) }
 }
 
 private struct LXMFPeersList: View {
   @Environment(\.modelContext) private var context
   @Query private var peers: [PeerEntity]
   @Binding var searchText: String
+  let selection: Binding<String?>?
 
-  init(searchText: Binding<String>) {
+  init(searchText: Binding<String>, selection: Binding<String?>?) {
     _searchText = searchText
+    self.selection = selection
     _peers = Query(LXMFPeersContent.descriptor(search: searchText.wrappedValue))
   }
 
@@ -469,10 +520,11 @@ private struct LXMFPeersList: View {
         description: "Peers appear as their LXMF announces arrive across the mesh."
       )
     } else {
-      List(peers) { peer in
-        NavigationLink(value: peer.destinationHash) {
+      List(peers, selection: selection) { peer in
+        RNSDetailLink(value: peer.destinationHash) {
           LXMFPeerRow(peer: peer)
         }
+        .tag(peer.destinationHash)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
           Button {
             peer.isContact.toggle()
@@ -538,6 +590,7 @@ private struct LXMFPeerRow: View {
 /// Distinct from the raw announce-derived
 /// Peers list—contacts are a deliberate, user-curated address book.
 private struct ContactsContent: View {
+  let selection: Binding<String?>?
   @Environment(\.modelContext) private var context
   @Query(filter: #Predicate<PeerEntity> { $0.isContact == true })
   private var contacts: [PeerEntity]
@@ -563,13 +616,14 @@ private struct ContactsContent: View {
       RNSEmptyState(
         title: "No Contacts",
         systemImage: "person.crop.circle.badge.plus",
-        description: "Save a peer as a contact, or tap + to add one by destination hash."
+        description: "Save a peer as a contact, or use + to add one by destination hash."
       )
     } else {
-      List(filtered) { contact in
-        NavigationLink(value: ContactPage(hash: contact.destinationHash)) {
+      List(filtered, selection: selection) { contact in
+        RNSDetailLink(value: ContactPage(hash: contact.destinationHash)) {
           ContactRow(contact: contact)
         }
+        .tag(contact.destinationHash)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
           Button(role: .destructive) {
             contact.isContact = false

@@ -14,6 +14,14 @@ import SwiftUI
 // MARK: - InterfacesView
 
 struct InterfacesView: View {
+  private static let editHint: String = {
+    #if os(macOS)
+    "Right-click a saved interface to edit it."
+    #else
+    "Swipe a saved interface to edit it."
+    #endif
+  }()
+
   @Environment(StackController.self) private var stack
   @State private var showAddSheet = false
   @State private var showDirectorySheet = false
@@ -279,7 +287,8 @@ struct InterfacesView: View {
       Text("Add Interface")
     } footer: {
       Text(
-        "The public directory lists community-run gateways at directory.rns.recipes — pick one to connect with one tap. Add Interface connects to a TCP gateway, Backbone gateway or Yggdrasil peer by address. Swipe a saved interface to edit it."
+        "The public directory lists community-run gateways at directory.rns.recipes. Pick one to connect to it. Add Interface connects to a TCP gateway, Backbone gateway or Yggdrasil peer by address. "
+          + Self.editHint
       )
     }
     .buttonStyle(.plain)

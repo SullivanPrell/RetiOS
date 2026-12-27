@@ -42,7 +42,7 @@ final class SharedInstanceAttachTests: XCTestCase {
     var length = socklen_t(MemoryLayout<sockaddr_in>.size)
     let bound = withUnsafeMutablePointer(to: &address) {
       $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-        bind(listener, $0, length) == 0 && Darwin.listen(listener, 4) == 0
+        Darwin.bind(listener, $0, length) == 0 && Darwin.listen(listener, 4) == 0
           && getsockname(listener, $0, &length) == 0
       }
     }

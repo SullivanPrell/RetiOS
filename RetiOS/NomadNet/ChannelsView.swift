@@ -24,18 +24,20 @@ struct ChannelsView: View {
   @State private var section: RRCSection = .hubs
   @State private var showJoinSheet = false
   @State private var path = NavigationPath()
+  /// The hub or room open beside the Mac's list.
+  @State private var openPage: ChannelPage?
 
   var body: some View {
-    NavigationStack(path: $path) {
+    RNSListDetail(path: $path) {
       Group {
         switch section {
-        case .hubs: ChannelsContent { showJoinSheet = true }
+        case .hubs: ChannelsContent(openPage: $openPage) { showJoinSheet = true }
         case .discovered: DiscoveredHubsContent { section = .hubs }
         }
       }
       .rnsSectionPicker(
         [("Hubs", RRCSection.hubs), ("Discovered", RRCSection.discovered)],
-        selection: $section
+        selection: $section, inList: true
       )
       .rnsPinnedTitle("RRC") {
         Button {
@@ -49,27 +51,49 @@ struct ChannelsView: View {
         JoinChannelSheet()
           .environment(nomadNet)
       }
-      .navigationDestination(for: ChannelPage.self) { page in
-        if let room = page.room {
-          ChannelRoomView(channelHash: page.channelHash, destName: page.destName, room: room)
-            .environment(nomadNet)
-        } else {
-          HubRoomsView(
-            channelHash: page.channelHash,
-            channelName: nomadNet.hub(channelHash: page.channelHash, destName: page.destName)?
-              .name ?? String(page.channelHash.prefix(8)),
-            destName: page.destName
-          )
-          .environment(nomadNet)
-        }
-      }
+      .navigationDestination(for: ChannelPage.self) { screen(for: $0) }
       // `initial`: the link sets the page before this view may exist.
       .onChange(of: notifs.openChannel, initial: true) { _, page in
         guard let page else { return }
         section = .hubs
+        #if os(macOS)
+        path = NavigationPath()
+        openPage = page
+        #else
         path = NavigationPath([page])
+        #endif
         notifs.openChannel = nil
       }
+      // Another row replaces whatever the open one pushed.
+      .onChange(of: openPage) { _, _ in path = NavigationPath() }
+    } detail: {
+      if let openPage {
+        screen(for: openPage).id(openPage)
+      } else {
+        RNSEmptyState(
+          title: "No Room Selected",
+          systemImage: "bubble.left.and.bubble.right",
+          description: "Choose a hub or room from the list."
+        )
+        // Keeps the list's button over the list: without an item here it moves to the far edge.
+        .rnsDetailTitle("")
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func screen(for page: ChannelPage) -> some View {
+    if let room = page.room {
+      ChannelRoomView(channelHash: page.channelHash, destName: page.destName, room: room)
+        .environment(nomadNet)
+    } else {
+      HubRoomsView(
+        channelHash: page.channelHash,
+        channelName: nomadNet.hub(channelHash: page.channelHash, destName: page.destName)?
+          .name ?? String(page.channelHash.prefix(8)),
+        destName: page.destName
+      )
+      .environment(nomadNet)
     }
   }
 }
@@ -101,6 +125,7 @@ struct ChannelsContent: View {
   @Query(sort: \ChannelEntity.lastActivity, order: .reverse)
   private var channels: [ChannelEntity]
   @State private var leaveTarget: ChannelEntity?
+  @Binding var openPage: ChannelPage?
   let onJoin: () -> Void
 
   var body: some View {
@@ -122,7 +147,10 @@ struct ChannelsContent: View {
       titleVisibility: .visible
     ) {
       Button("Leave", role: .destructive) {
-        if let c = leaveTarget { nomadNet.leaveChannel(channelHash: c.channelHash) }
+        if let c = leaveTarget {
+          nomadNet.leaveChannel(channelHash: c.channelHash)
+          if openPage?.channelHash == c.channelHash { openPage = nil }
+        }
         leaveTarget = nil
       }
       Button("Cancel", role: .cancel) { leaveTarget = nil }
@@ -133,6 +161,42 @@ struct ChannelsContent: View {
 
   // MARK: - Subviews
 
+  #if os(macOS)
+  /// Each hub with its joined rooms under it, so a room is one click away.
+  private var channelList: some View {
+    List(selection: $openPage) {
+      ForEach(channels) { channel in
+        let hub = nomadNet.hub(channelHash: channel.channelHash, destName: channel.destName)
+        ChannelRowView(channel: channel, rooms: [])
+          .tag(
+            ChannelPage(channelHash: channel.channelHash, destName: channel.destName, room: nil)
+          )
+          .contextMenu {
+            Button("Leave Hub…", systemImage: "xmark.circle", role: .destructive) {
+              leaveTarget = channel
+            }
+          }
+        if let hub {
+          ForEach(hub.rooms.sorted(), id: \.self) { room in
+            let page = ChannelPage(
+              channelHash: channel.channelHash, destName: channel.destName, room: room)
+            JoinedRoomRow(room: room, hub: hub)
+              .padding(.leading, 24)
+              .tag(page)
+              .contextMenu {
+                LeaveRoomButton {
+                  nomadNet.leaveRoom(room, on: hub)
+                  if openPage == page { openPage = nil }
+                }
+              }
+          }
+        }
+      }
+    }
+    .rnsContentListStyle()
+    .rnsScreenBackground()
+  }
+  #else
   private var channelList: some View {
     List {
       ForEach(channels) { channel in
@@ -161,6 +225,7 @@ struct ChannelsContent: View {
     .rnsContentListStyle()
     .rnsScreenBackground()
   }
+  #endif
 
   private var emptyState: some View {
     #if os(macOS)
@@ -171,7 +236,7 @@ struct ChannelsContent: View {
       Text("No Channels")
         .font(.title2.weight(.semibold))
         .foregroundStyle(Color.rnsTextPrimary)
-      Text("Tap + to join an RRC hub by hash, or browse a NomadNet node that hosts a channel.")
+      Text("Use + to join an RRC hub by hash, or browse a NomadNet node that hosts a channel.")
         .font(.callout)
         .foregroundStyle(Color.rnsTextSecondary)
         .multilineTextAlignment(.center)
@@ -186,7 +251,7 @@ struct ChannelsContent: View {
     ContentUnavailableView {
       Label("No Channels", systemImage: "bubble.left.and.bubble.right")
     } description: {
-      Text("Tap + to join an RRC hub by hash, or browse a NomadNet node that hosts a channel.")
+      Text("Use + to join an RRC hub by hash, or browse a NomadNet node that hosts a channel.")
     } actions: {
       Button("Join a Channel", action: onJoin)
         .buttonStyle(.bordered)
@@ -218,7 +283,7 @@ private struct DiscoveredHubsContent: View {
         title: "No Hubs Heard Yet",
         systemImage: "dot.radiowaves.left.and.right",
         description:
-          "RRC hubs appear here as their announces arrive across the mesh. Tap + to join one by hash."
+          "RRC hubs appear here as their announces arrive across the mesh. Use + to join one by hash."
       )
     } else {
       List(filtered) { hub in

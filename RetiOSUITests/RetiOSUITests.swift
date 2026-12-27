@@ -324,31 +324,22 @@ final class RetiOSUITests: XCTestCase {
   #endif
 
   #if os(macOS)
-  /// macOS-only: the Preferences window is its own scene.
-  ///
-  /// This is the path
-  /// that could not be covered by driving the app by hand, because macOS
-  /// withholds Accessibility permission from ad-hoc automation.
-  func testRNodeScreenIsReachableFromPreferencesScene() {
+  /// Settings is its own scene, so an `@Environment` value it lacks traps only there.
+  func testEachSettingsPaneOpens() {
     let app = launchApp()
     XCTAssertTrue(waitForMainUI(app), "main UI never appeared")
-
-    // ⌘, opens the Settings scene—a different environment from the
-    // WindowGroup the sidebar lives in.
     app.typeKey(",", modifierFlags: .command)
 
-    let interfaces = app.staticTexts["Interfaces"].firstMatch
-    XCTAssertTrue(
-      interfaces.waitForExistence(timeout: 20),
-      "Preferences window never presented Interfaces.\n\(app.debugDescription)")
-    interfaces.click()
-
-    XCTAssertTrue(
-      openRNode(app),
-      "RNode unreachable from Preferences.\n\(app.debugDescription)")
-    XCTAssertEqual(
-      app.state, .runningForeground,
-      "app terminated presenting RNode from the Preferences scene")
+    for pane in ["Propagation Node", "Background Node", "Stamps & Gravity", "General"] {
+      let button = app.toolbars.buttons[pane].firstMatch
+      XCTAssertTrue(
+        button.waitForExistence(timeout: 20), "no \(pane) pane.\n\(app.debugDescription)")
+      button.click()
+      XCTAssertTrue(
+        app.windows[pane].firstMatch.waitForExistence(timeout: 10),
+        "\(pane) never opened.\n\(app.debugDescription)")
+      XCTAssertEqual(app.state, .runningForeground, "app terminated opening \(pane)")
+    }
   }
   #endif
 

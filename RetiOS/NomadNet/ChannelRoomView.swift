@@ -55,23 +55,24 @@ struct ChannelRoomView: View {
           .rnsBarMaterial(.screenBottom)
       }
       .rnsCanvasBackground()
-      .navigationTitle("#\(room)")
-      .rnsInlineNavigationTitle()
-      .toolbarTitleMenu {
-        ForEach(hub?.rooms.sorted() ?? [], id: \.self) { r in
-          Button {
-            room = r
-          } label: {
-            if r == room {
-              Label("#\(r)", systemImage: "checkmark")
-            } else if hub?.unreadRooms.contains(r) == true {
-              Label("#\(r)", systemImage: "circle.fill")
-            } else {
-              Text("#\(r)")
-            }
+      // The Mac lists the rooms beside this one.
+      #if os(iOS)
+    .toolbarTitleMenu {
+      ForEach(hub?.rooms.sorted() ?? [], id: \.self) { r in
+        Button {
+          room = r
+        } label: {
+          if r == room {
+            Label("#\(r)", systemImage: "checkmark")
+          } else if hub?.unreadRooms.contains(r) == true {
+            Label("#\(r)", systemImage: "circle.fill")
+          } else {
+            Text("#\(r)")
           }
         }
       }
+    }
+      #endif
       .rrcHubStatus(hub)
       .toolbar {
         ToolbarItem(placement: .rnsTrailing) {
@@ -84,6 +85,7 @@ struct ChannelRoomView: View {
           .accessibilityLabel("Members, \(members.count)")
         }
       }
+      .rnsDetailTitle("#\(room)", subtitle: hub?.plainStatus)
       .inspector(isPresented: $showMembers) {
         RoomMembersList(hub: hub, room: room, members: members)
           .presentationDetents([.medium, .large])
