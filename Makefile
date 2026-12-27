@@ -11,8 +11,9 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
 
-ci: ## Reproduce CI: build the pinned lockfile versions (iOS Simulator). Run before pushing.
+ci: ## Reproduce CI: build the pinned lockfile versions (iOS Simulator, macOS). Run before pushing.
 	./scripts/ci.sh
+	DESTINATION=generic/platform=macOS ./scripts/ci.sh
 
 test: ## Run the unit-test suite on an iOS Simulator
 	./scripts/test.sh

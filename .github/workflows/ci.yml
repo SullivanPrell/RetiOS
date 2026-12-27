@@ -7,8 +7,12 @@ on:
 
 jobs:
   build:
-    name: Generate & build (iOS Simulator)
+    name: Generate & build (${{ matrix.platform }})
     runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [iOS Simulator, macOS]
     steps:
       - uses: actions/checkout@v4
 
@@ -55,15 +59,21 @@ jobs:
       # via `make ci`, so a green build here is reproducible on any dev machine
       # (and vice-versa). It regenerates the project, installs the committed
       # lockfile (Package.resolved) so the ReticulumSwift stack builds at the
-      # EXACT pinned versions rather than "latest", and builds the iOS Simulator
-      # target pinned to arm64. Bump the pin deliberately with `make update`.
-      # See scripts/ci.sh for the rationale.
-      - name: Build (iOS Simulator)
+      # EXACT pinned versions rather than "latest", and builds the app for this
+      # job's platform, pinned to arm64. Bump the pin deliberately with
+      # `make update`. See scripts/ci.sh for the rationale.
+      #
+      # The Mac app is only compiled, because hosted runners can't run its UI
+      # tests (see below). Nothing else here compiles `#if os(macOS)` code.
+      - name: Build (${{ matrix.platform }})
+        env:
+          DESTINATION: generic/platform=${{ matrix.platform }}
         run: ./scripts/ci.sh
 
       # Unit tests. Kept as its own step so a logic failure is distinguishable
       # at a glance from a UI-test failure below.
       - name: Unit tests (iOS Simulator)
+        if: matrix.platform == 'iOS Simulator'
         run: make test
 
       # UI tests launch the real app and drive it through the accessibility
@@ -77,6 +87,7 @@ jobs:
       # accessibility" after a 60 s wait), which a hosted runner cannot grant
       # itself. See the header of RetiOSUITests.swift.
       - name: UI tests (iOS Simulator)
+        if: matrix.platform == 'iOS Simulator'
         run: make uitest
 
   style:

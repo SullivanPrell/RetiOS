@@ -27,11 +27,13 @@
 # USAGE
 #   scripts/ci.sh            # regenerate, install the pinned lockfile, build (iOS Simulator)
 #   scripts/ci.sh -quiet     # extra args are forwarded to the final `xcodebuild build`
+#   DESTINATION=generic/platform=macOS scripts/ci.sh   # build the Mac app instead
 #
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 SPM_DIR="${SPM_DIR:-.spm}"         # project-local package clone dir, isolated from Xcode's global cache
+DESTINATION="${DESTINATION:-generic/platform=iOS Simulator}"
 RESOLVED="RetiOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 
 step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
@@ -62,15 +64,15 @@ for p in sorted(pins, key=lambda p: (p.get("identity") or p.get("package") or ""
 PY
 fi
 
-step "build (iOS Simulator, arm64) — identical flags to CI"
+step "build ($DESTINATION, arm64) — identical flags to CI"
 # ARCHS=arm64: the bundled xcframeworks (CI2PD, codec2, opus) ship an arm64
 # iOS-simulator slice only, so a generic simulator destination must not also try
-# to build x86_64. CODE_SIGNING_ALLOWED=NO: simulator builds need no signing.
+# to build x86_64. CODE_SIGNING_ALLOWED=NO: a build that's never run needs no signing.
 # -skipPackagePluginValidation: SwiftTerm's build plugin only writes its version info,
 # and a script can't answer Xcode's Trust prompt.
 xcodebuild build \
   -project RetiOS.xcodeproj -scheme RetiOS \
-  -destination 'generic/platform=iOS Simulator' \
+  -destination "$DESTINATION" \
   -clonedSourcePackagesDirPath "$SPM_DIR" \
   -skipPackagePluginValidation \
   ARCHS=arm64 \
