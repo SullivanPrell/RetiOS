@@ -196,29 +196,6 @@ struct SettingsView: View {
     }
   }
 
-  #if os(macOS)
-  /// The key of the local `rnsd`, whose own files the sandbox hides.
-  private var daemonSection: some View {
-    let key = stack.networkSettings.rpcKey ?? ""
-    return Section {
-      SecureField(
-        "RPC key",
-        text: Binding(get: { key }, set: { stack.networkSettings.rpcKey = $0 }),
-        prompt: Text("none"))
-      if !key.isEmpty, stack.networkSettings.rpcKeyData == nil {
-        Label("Enter an even number of hex digits.", systemImage: "exclamationmark.triangle")
-          .foregroundStyle(Color.rnsError)
-      }
-    } header: {
-      Text("Local Daemon")
-    } footer: {
-      Text(
-        "Enter the rpc_key from the config file of the rnsd on this Mac. A change takes "
-          + "effect the next time RetiOS opens.")
-    }
-  }
-  #endif
-
   private var messagingSection: some View {
     Section("Messaging") {
       NavigationLink(destination: PropagationNodeView()) {
@@ -249,6 +226,29 @@ struct SettingsView: View {
       NavigationLink(destination: ToolsView()) {
         Label("RNS Tools", systemImage: "wrench.and.screwdriver.fill")
       }
+    }
+  }
+  #endif
+
+  #if os(macOS)
+  /// The key of the local `rnsd`, whose own files the sandbox hides.
+  private var daemonSection: some View {
+    let key = stack.networkSettings.rpcKey ?? ""
+    return Section {
+      SecureField(
+        "RPC key",
+        text: Binding(get: { key }, set: { stack.networkSettings.rpcKey = $0 }),
+        prompt: Text("none"))
+      if !key.isEmpty, stack.networkSettings.rpcKeyData == nil {
+        Label("Enter an even number of hex digits.", systemImage: "exclamationmark.triangle")
+          .foregroundStyle(Color.rnsError)
+      }
+    } header: {
+      Text("Local Daemon")
+    } footer: {
+      Text(
+        "Enter the rpc_key from the config file of the rnsd on this Mac. A change takes "
+          + "effect the next time RetiOS opens.")
     }
   }
   #endif
