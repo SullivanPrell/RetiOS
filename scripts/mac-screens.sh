@@ -10,8 +10,8 @@
 #===----------------------------------------------------------------------===#
 
 #
-# Capture a screenshot of each top-level macOS screen, for reviewing how the
-# Mac build actually looks.
+# Capture a screenshot of each macOS screen, for reviewing how the Mac build
+# actually looks.
 #
 # Why not XCUITest? An equivalent tour through the accessibility API was tried
 # first and abandoned. It needs two things this doesn't: an Accessibility grant,
@@ -26,15 +26,16 @@
 # id, which works on a background window. It needs only Screen Recording
 # permission, which any machine that can take a screenshot already has.
 #
-# The trade-off is reach: `-startTab` only selects top-level screens. To review
-# a pushed sub-screen (RNode, the Preferences window), drive the app from
-# Xcode.app, which prompts for Accessibility and activates reliably because the
-# user is right there.
+# The trade-off is reach: launch arguments select top-level screens, an open
+# conversation or room, the Settings panes and the logs window. To review
+# anything deeper (RNode, a sheet), drive the app from Xcode.app, which prompts
+# for Accessibility and activates reliably because the user is right there.
 #
 # Every launch uses `-stackOffline YES`, so no interface is ever registered and
 # nothing touches the network or the radios.
 #
-# Usage:  scripts/mac-screens.sh [output-dir]      (default: /tmp/retios-mac)
+# Usage:  scripts/mac-screens.sh [output-dir [screen...]]
+#         (default: /tmp/retios-mac, every screen)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -43,15 +44,26 @@ OUT="${1:-/tmp/retios-mac}"
 DD=".dd-mac"
 APP="$DD/Build/Products/Debug/RetiOS.app"
 BIN="$APP/Contents/MacOS/RetiOS"
-# "tab[:section]". A bare tab starts on that screen's own default segment; the
-# ":section" suffix additionally passes -startSection, which the Tools screen
-# honours. Without it only Tools' default Paths segment was ever photographed,
-# so the Lookup pane had no coverage here at all.
+# Screen names, each with the launch arguments that open it in launch_args.
 # NOTE: no `nomadNet:pages` here — the Micron page editor is iOS/iPadOS only
 # (Runestone is UIKit-only), so `NomadSection` has no `.pages` case on macOS.
 # Asking for it would silently photograph Browse instead of failing, which is
 # worse than not asking.
-SCREENS=(messages calls nomadNet map interfaces tools tools:lookup)
+SCREENS=(messages messages-open calls nomadNet rrc rrc-room interfaces tools tools-lookup
+  identity settings-general settings-propagation settings-background settings-stamps logs)
+[ $# -gt 1 ] && SCREENS=("${@:2}")
+
+launch_args() {
+  case "$1" in
+    # The hash is DemoData.peerAHash.
+    messages-open) echo "-startTab messages -openConversation 0d0d0d00000000000000000000000000" ;;
+    rrc-room) echo "-startTab rrc -openRoom general" ;;
+    tools-lookup) echo "-startTab tools -startSection lookup" ;;
+    settings-*) echo "-openWindow settings -settingsPane ${1#settings-}" ;;
+    logs) echo "-openWindow logs" ;;
+    *) echo "-startTab $1" ;;
+  esac
+}
 
 step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$1"; }
 
@@ -62,6 +74,7 @@ xcodebuild build \
   -project RetiOS.xcodeproj -scheme RetiOS \
   -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$DD" \
+  -skipPackagePluginValidation \
   CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
   CODE_SIGN_ENTITLEMENTS= PROVISIONING_PROFILE_SPECIFIER= \
   > /tmp/retios-mac-build.log 2>&1 \
@@ -91,11 +104,8 @@ PY
 
 for screen in "${SCREENS[@]}"; do
   step "capture $screen"
-  tab="${screen%%:*}"
-  section="${screen#*:}"
-  [ "$section" = "$screen" ] && section=""   # no ":" present
   "$BIN" -ApplePersistenceIgnoreState YES -hasCompletedOnboarding YES -stackOffline YES -seedDemoData YES \
-    -startTab "$tab" ${section:+-startSection "$section"} >/dev/null 2>&1 &
+    $(launch_args "$screen") >/dev/null 2>&1 &
   pid=$!
 
   # Wait for the window rather than sleeping a fixed amount: the first frame
@@ -111,10 +121,11 @@ for screen in "${SCREENS[@]}"; do
     # first frame, so a shorter wait catches every screen mid-"Starting…".
     sleep 4
     wid=$(window_id "$pid")      # re-resolve: SwiftUI can replace the window
-    # ":" is legal in a POSIX filename but Finder renders it as "/", so the
-    # tab:section screens are written with a hyphen instead.
-    screencapture -x -o -l "$wid" "$OUT/${screen/:/-}.png"
-    echo "  → $OUT/${screen/:/-}.png"
+    if screencapture -x -o -l "$wid" "$OUT/$screen.png"; then
+      echo "  → $OUT/$screen.png"
+    else
+      echo "  ✗ couldn't capture '$screen' (is the display locked or asleep?)"
+    fi
   else
     echo "  ✗ no window appeared for '$screen'"
   fi

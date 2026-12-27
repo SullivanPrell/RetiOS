@@ -151,7 +151,7 @@ struct NomadNetBrowserContent: View {
         )
         .help(
           nomadNet.identifyToNode
-            ? "Identified — tap to browse anonymously"
+            ? "Identified — click to browse anonymously"
             : "Identify to this node (log in)")
 
         // Star the node being browsed. Deliberately the same glyph and
@@ -402,7 +402,7 @@ struct FavoriteStarButton: View {
     )
     .help(
       isFavorite
-        ? "Favorited — tap to remove from favorites"
+        ? "Favorited — click to remove from favorites"
         : "Add this node to favorites")
   }
 

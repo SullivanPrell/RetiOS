@@ -193,7 +193,7 @@ final class NomadNetController {
     self.identity = identity
 
     // Adapter feeds RRCHub with Reticulum transport + Identity.
-    let storagePath = URL.documentsDirectory
+    let storagePath = (DemoData.isEnabled ? URL.temporaryDirectory : .documentsDirectory)
       .appending(path: "nomadnet", directoryHint: .isDirectory)
     try? FileManager.default.createDirectory(at: storagePath, withIntermediateDirectories: true)
     let adapter = NomadNetAppAdapter(
@@ -222,6 +222,9 @@ final class NomadNetController {
     // still render in ChannelsView, but findHub() returns nil so the
     // room view can never reconnect or send.
     manager.load()
+    #if DEBUG
+    DemoData.addHub(to: manager)
+    #endif
     // Room discovery and member lists come from the hub's /list and /who replies.
     for hub in manager.hubs {
       hub.setAutoList(true, save: false)

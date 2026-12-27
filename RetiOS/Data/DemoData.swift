@@ -9,6 +9,7 @@
 //===----------------------------------------------------------------------===//
 
 import Foundation
+import NomadNet
 import SwiftData
 
 /// DEBUG-only fixture data, for reviewing screens that only look like anything
@@ -55,6 +56,16 @@ enum DemoData {
   /// Stable hashes for the two scripted conversations.
   static var peerAHash: String { demoHash(0) }
   static var peerBHash: String { demoHash(1) }
+  static var hubHash: String { demoHash(99) }
+
+  #if DEBUG
+  /// Adds the hub behind the fixture's `ChannelEntity`, with two joined rooms.
+  static func addHub(to manager: RRCManager) {
+    guard isEnabled, let hash = Data(hexString: hubHash) else { return }
+    let hub = manager.addHub(hash: hash, name: "Demo Hub")
+    for room in ["general", "radio"] { hub.addRoom(room) }
+  }
+  #endif
 
   @MainActor
   static func seedIfNeeded(_ context: ModelContext) {
@@ -76,6 +87,21 @@ enum DemoData {
     }
 
     let now = Date()
+
+    let hub = hubHash
+    try? context.delete(
+      model: ChannelMessageEntity.self, where: #Predicate { $0.channelHash == hub })
+    try? context.delete(model: ChannelEntity.self, where: #Predicate { $0.channelHash == hub })
+    context.insert(
+      ChannelEntity(channelHash: hub, name: "Demo Hub", destName: RRC.defaultDestName))
+    for (index, text) in ["Anyone on 915 today?", "Yes, two hops from the ridge."].enumerated() {
+      context.insert(
+        ChannelMessageEntity(
+          channelHash: hub, messageID: "\(messagePrefix)room-\(index)",
+          senderHash: demoHash(index), senderNick: ["sully", "relay-west"][index],
+          room: "general", content: text,
+          timestamp: now.addingTimeInterval(Double(index - 5) * 60)))
+    }
 
     // A couple are deliberately nameless—the common case for a peer heard
     // only via an announce.

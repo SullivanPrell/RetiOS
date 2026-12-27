@@ -27,6 +27,12 @@ struct SettingsView: View {
   // on every re-render, causing visible hitches when typing in forms.
   @State private var cachedPathCount: Int = 0
 
+  #if os(macOS)
+  @Environment(\.openWindow) private var openWindow
+  /// Stored, because HIG ▸ Settings asks the window to reopen on the pane it last showed.
+  @AppStorage("settingsPane") private var pane = "general"
+  #endif
+
   // NOTE: deliberately NOT wrapped in its own `NavigationStack` here.
   //
   // `SettingsView` is presented two different ways (see `RootView`):
@@ -44,6 +50,35 @@ struct SettingsView: View {
   // own back-navigation chrome and the inner stack's back button both render.
   // Owning the wrapper at each call site (mirroring `ToolsView`'s existing
   // pattern) lets each presentation context supply exactly one stack.
+  #if os(macOS)
+  /// Toolbar panes with nothing pushed, as HIG ▸ Settings asks of a Mac.
+  ///
+  /// The iOS list in a `NavigationStack` put its back button alone in the middle of the window.
+  /// Identity, Interfaces and Tools are in the main window's sidebar, and the logs have their own
+  /// window.
+  var body: some View {
+    TabView(selection: $pane) {
+      Tab("General", systemImage: "gearshape", value: "general") {
+        rnsSettingsContainer {
+          nodeSection
+          debugSection
+          aboutSection
+        }
+        .task { await pollStats() }
+      }
+      Tab("Propagation Node", systemImage: "tray.and.arrow.down", value: "propagation") {
+        PropagationNodeView()
+      }
+      Tab("Background Node", systemImage: "moon.circle", value: "background") {
+        BackgroundNodeView()
+      }
+      Tab("Stamps & Gravity", systemImage: "seal", value: "stamps") {
+        StampSettingsView()
+      }
+    }
+    .frame(width: 580, height: 540)
+  }
+  #else
   @ViewBuilder
   private var sections: some View {
     nodeSection
@@ -61,13 +96,16 @@ struct SettingsView: View {
       // tabs. Replaces `.navigationTitle`.
       // Settings lists Identity & Addresses itself.
       .rnsPinnedTitle("Settings", identityButton: false)
-      .task {
-        // Initial load + periodic refresh every 5 s.
-        while !Task.isCancelled {
-          await refreshCachedStats()
-          try? await Task.sleep(nanoseconds: 5_000_000_000)
-        }
-      }
+      .task { await pollStats() }
+  }
+  #endif
+
+  /// Loads the stats, then refreshes them every 5 s.
+  private func pollStats() async {
+    while !Task.isCancelled {
+      await refreshCachedStats()
+      try? await Task.sleep(nanoseconds: 5_000_000_000)
+    }
   }
 
   private func refreshCachedStats() async {
@@ -115,21 +153,30 @@ struct SettingsView: View {
           .foregroundStyle(.secondary)
       }
 
+      #if os(macOS)
+      knownPathsRow
+      #else
       NavigationLink(destination: IdentityView()) {
         Label("Identity & Addresses", systemImage: "person.crop.circle")
       }
+      #endif
     }
   }
 
+  private var knownPathsRow: some View {
+    LabeledContent("Known paths") {
+      Text(stack.isRunning ? "\(cachedPathCount)" : "—")
+        .foregroundStyle(.secondary)
+    }
+  }
+
+  #if os(iOS)
   /// How this device reaches the network.
   private var connectivitySection: some View {
     Section("Connectivity") {
-      // iPhone only: iPad and macOS reach Interfaces through the sidebar.
-      #if os(iOS)
       NavigationLink(destination: InterfacesView()) {
         Label("Interfaces", systemImage: "antenna.radiowaves.left.and.right")
       }
-      #endif
 
       NavigationLink(destination: BackgroundNodeView()) {
         LabeledContent {
@@ -140,16 +187,11 @@ struct SettingsView: View {
         }
       }
 
-      #if os(iOS)
       NavigationLink(destination: ShellView()) {
         Label("Remote Shell", systemImage: "terminal")
       }
-      #endif
 
-      LabeledContent("Known paths") {
-        Text(stack.isRunning ? "\(cachedPathCount)" : "—")
-          .foregroundStyle(.secondary)
-      }
+      knownPathsRow
     }
   }
 
@@ -185,6 +227,7 @@ struct SettingsView: View {
       }
     }
   }
+  #endif
 
   private var debugSection: some View {
     Section("Debug") {
@@ -200,9 +243,15 @@ struct SettingsView: View {
         }
       }
 
+      #if os(macOS)
+      LabeledContent("RNS Logs") {
+        Button("Show Logs") { openWindow(id: RetiOSApp.logsWindowID) }
+      }
+      #else
       NavigationLink(destination: LogsView()) {
         Label("RNS Logs", systemImage: "list.bullet.rectangle")
       }
+      #endif
     }
   }
 

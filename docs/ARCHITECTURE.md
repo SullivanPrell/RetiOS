@@ -76,6 +76,8 @@ Network Extension that runs the Yggdrasil node.
 - iPad / Mac: a `NavigationSplitView` whose sidebar lists every section.
   macOS drops Settings from the sidebar because it lives in the standard **⌘,**
   window there.
+  Messages and RRC show their list beside the open conversation or room on macOS
+  (`RNSListDetail`), and push it over the list on iOS.
 
 Each section binds to the relevant controller and to SwiftData-backed entities
 (conversations, peers, NomadNet nodes, channels) where persistence is needed.

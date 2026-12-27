@@ -129,7 +129,7 @@ struct RNodeView: View {
         ContentUnavailableView(
           "No RNodes found",
           systemImage: "antenna.radiowaves.left.and.right",
-          description: Text("Power on an RNode and tap Scan.")
+          description: Text("Power on an RNode, then choose Scan.")
         )
         .listRowBackground(Color.clear)
       } else {

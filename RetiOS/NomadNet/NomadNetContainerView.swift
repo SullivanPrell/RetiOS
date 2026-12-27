@@ -203,7 +203,7 @@ private struct NomadNetPeersList: View {
       title: "No NomadNet Nodes",
       systemImage: "globe.americas",
       description:
-        "NomadNet nodes appear here as their announces arrive across the mesh. Tap Browse to load a node's pages."
+        "NomadNet nodes appear here as their announces arrive across the mesh. Choose Browse to load a node's pages."
     )
   }
 }
@@ -266,7 +266,7 @@ struct NomadNetFavoritesContent: View {
           title: "No Favorites",
           systemImage: "star",
           description:
-            "Tap the star next to a node in the Peers list to pin it here for quick access."
+            "Use the star next to a node in the Peers list to pin it here for quick access."
         )
       } else {
         List(filtered) { node in

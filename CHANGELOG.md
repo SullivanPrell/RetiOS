@@ -7,6 +7,12 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Changed
 
+- **The Mac app follows Mac conventions.** Messages and RRC show the list beside the open
+  conversation or room, and each hub lists its joined rooms. Settings has toolbar panes and reopens
+  on the last one. RNS Logs has its own window, opened from Settings ▸ General. iPhone and iPad keep
+  their layouts.
+- An RRC room replaces the status `Identified, sending HELLO` with `Waiting for the hub to answer…`
+  and `WELCOME timeout` with `The hub didn't answer`.
 - ReticulumSwift 1.42.3, from 1.42.1. An interface with a network name or passphrase signs every
   packet each way, which took about 41 ms of CPU for each and now takes 0.02 ms (iOS Simulator on an
   M1 Pro). Stamp searches take about a ninth of the CPU. Curve25519 now runs on libsodium, which the
@@ -18,6 +24,8 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Fixed
 
+- On the Mac, the back button in Settings floated in the middle of the window, and the sidebar's
+  status row was a square sheet of glass that cut off the sidebar's rounded corners.
 - **Each message sent, received or read made the Messages list read every stored message again.**
   It now reads only the conversation that changed. With 20,000 stored messages, a refresh took
   650 ms of CPU and peaked at 114 MB before, and takes 3 ms and 14 MB after. Launch and deleting a

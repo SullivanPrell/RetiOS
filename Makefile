@@ -20,7 +20,7 @@ test: ## Run the unit-test suite on an iOS Simulator
 uitest: ## Run the XCUITest suite on an iOS Simulator (catches @Environment injection traps)
 	./scripts/uitest.sh
 
-mac-screens: ## Screenshot every top-level macOS screen into /tmp/retios-mac (for reviewing Mac layout)
+mac-screens: ## Screenshot each macOS screen into /tmp/retios-mac (for reviewing Mac layout)
 	./scripts/mac-screens.sh
 
 generate: ## Generate RetiOS.xcodeproj from project.yml + install the pinned lockfile (for Xcode)

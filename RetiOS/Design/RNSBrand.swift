@@ -490,8 +490,7 @@ extension View {
 /// Where an app-drawn bar sits, which decides how far its material reaches.
 enum RNSBarPlacement {
   /// Butted against system chrome inside the window—the NomadNet URL bar
-  /// under the toolbar, a sidebar footer inside a Mac window. Square corners
-  /// are correct there: nothing curved is adjacent.
+  /// under the toolbar. Square corners are correct there: nothing curved is adjacent.
   case interior
   /// Pinned to the bottom edge of the screen, above the home indicator.
   ///
@@ -776,6 +775,77 @@ struct RNSInlineSearchField: View {
   }
 }
 
+/// A list and the screen its rows open.
+///
+/// iOS pushes that screen over the list. The Mac shows the two side by side, as Mail and Messages
+/// do, with `detail` following the list's selection and anything it pushes staying in its own pane.
+struct RNSListDetail<Master: View, Detail: View>: View {
+  @Binding var path: NavigationPath
+  @ViewBuilder let master: Master
+  /// The Mac's right-hand pane, unused on iOS.
+  @ViewBuilder let detail: Detail
+
+  var body: some View {
+    #if os(macOS)
+    HSplitView {
+      master
+        .frame(minWidth: 240, idealWidth: 300, maxWidth: 420, maxHeight: .infinity)
+      NavigationStack(path: $path) { detail }
+        .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+    }
+    #else
+    NavigationStack(path: $path) { master }
+    #endif
+  }
+}
+
+/// A row of an `RNSListDetail` list: a link that pushes `value` on iOS, and plain content on the
+/// Mac, where the row's `.tag` selects it.
+struct RNSDetailLink<Value: Hashable, Label: View>: View {
+  let value: Value
+  @ViewBuilder let label: Label
+
+  var body: some View {
+    #if os(macOS)
+    label
+    #else
+    NavigationLink(value: value) { label }
+    #endif
+  }
+}
+
+extension View {
+  /// Titles a screen that opens from an `RNSListDetail` list.
+  ///
+  /// A Mac window has one title and the list has it, so there the screen's title is a toolbar item
+  /// over its own pane, with `subtitle` under it. Apply it after the screen's `.toolbar`, because
+  /// SwiftUI places the outermost toolbar's items first.
+  func rnsDetailTitle(_ title: String, subtitle: String? = nil) -> some View {
+    #if os(macOS)
+    toolbar {
+      let label = VStack(alignment: .leading, spacing: 0) {
+        Text(title).font(.headline)
+        if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+      }
+      .lineLimit(1)
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(.isHeader)
+      // The screens' own buttons are primary actions, which macOS places before automatic items.
+      if #available(macOS 26, *) {
+        ToolbarItem(placement: .primaryAction) { label.padding(.horizontal, 8) }
+          .sharedBackgroundVisibility(.hidden)
+        ToolbarSpacer(.flexible, placement: .primaryAction)
+      } else {
+        ToolbarItem(placement: .primaryAction) { label }
+        ToolbarItem(placement: .primaryAction) { Spacer() }
+      }
+    }
+    #else
+    navigationTitle(title).rnsInlineNavigationTitle()
+    #endif
+  }
+}
+
 struct RNSSectionPicker<T: Hashable>: View {
   struct Tab: Identifiable {
     let id: Int
@@ -896,6 +966,10 @@ extension View {
   ) -> some View {
     VStack(spacing: 0) {
       RNSInlineSearchField(prompt: prompt, text: text)
+        #if os(macOS)
+      // iOS has the section picker's padding above the field; the Mac has the toolbar's edge.
+      .padding(.top, 8)
+        #endif
       self.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
@@ -911,17 +985,26 @@ extension View {
   /// rendered as a small pill marooned in the middle of an otherwise empty
   /// row across the top of every pane—the most conspicuous phone-ism in the
   /// Mac build. The toolbar is where Finder, Mail and Xcode put exactly this
-  /// control.
+  /// control. A list beside its detail passes `inList`, because the picker is wider than the part
+  /// of the toolbar over the list and pushed its buttons over the detail.
   ///
   /// Apply to the *content*; the modifier arranges the picker around it.
   @ViewBuilder
   func rnsSectionPicker<T: Hashable>(
-    _ tabs: [(String, T)], selection: Binding<T>, isHidden: Bool = false
+    _ tabs: [(String, T)], selection: Binding<T>, isHidden: Bool = false, inList: Bool = false
   ) -> some View {
     #if os(macOS)
-    self.toolbar {
-      ToolbarItem(placement: .principal) {
+    if inList {
+      VStack(spacing: 0) {
         RNSSectionPicker(tabs, selection: selection)
+          .padding(.top, 8)
+        self.frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+    } else {
+      self.toolbar {
+        ToolbarItem(placement: .principal) {
+          RNSSectionPicker(tabs, selection: selection)
+        }
       }
     }
     #else

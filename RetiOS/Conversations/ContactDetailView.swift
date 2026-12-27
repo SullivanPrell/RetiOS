@@ -91,8 +91,7 @@ struct ContactDetailView: View {
     }
     .formStyle(.grouped)
     .rnsScreenBackground()
-    .navigationTitle(peer?.label ?? hash.truncatedHash)
-    .rnsInlineNavigationTitle()
+    .rnsDetailTitle(peer?.label ?? hash.truncatedHash)
     .onAppear { alias = peer?.nickname ?? "" }
     // Saved on leave as well as on Return, not per keystroke: every peer save re-runs the
     // peer lists' queries.

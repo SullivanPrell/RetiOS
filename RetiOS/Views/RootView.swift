@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-Reticulum
 //===----------------------------------------------------------------------===//
 
+import NomadNet
 import SwiftUI
 
 // MARK: - RootView
@@ -41,6 +42,7 @@ struct RootView: View {
       }
       #if os(macOS)
     .frame(minWidth: 820, minHeight: 520)
+    .modifier(LaunchWindow())
       #endif
       .onAppear { showOnboarding = !hasCompletedOnboarding }
       // Asked once the user knows the app, not over the welcome screen.
@@ -85,6 +87,38 @@ struct RootView: View {
     #endif
   }
 }
+
+#if os(macOS)
+/// Opens the window or conversation a DEBUG launch asks for, so `scripts/mac-screens.sh` can
+/// photograph it: `-openWindow settings`, `-openWindow logs`, `-openConversation <hash>` or
+/// `-openRoom <room>`, a room on the demo hub.
+private struct LaunchWindow: ViewModifier {
+  @Environment(\.openWindow) private var openWindow
+  @Environment(\.openSettings) private var openSettings
+
+  func body(content: Content) -> some View {
+    #if DEBUG
+    content.onAppear {
+      let defaults = UserDefaults.standard
+      switch defaults.string(forKey: "openWindow") {
+      case "settings": openSettings()
+      case let id?: openWindow(id: id)
+      case nil: break
+      }
+      if let hash = defaults.string(forKey: "openConversation") {
+        NotificationManager.shared.openConversationHash = hash
+      }
+      if let room = defaults.string(forKey: "openRoom") {
+        NotificationManager.shared.openChannel = ChannelPage(
+          channelHash: DemoData.hubHash, destName: RRC.defaultDestName, room: room)
+      }
+    }
+    #else
+    content
+    #endif
+  }
+}
+#endif
 
 // MARK: - Phone / compact tab bar
 
@@ -222,7 +256,7 @@ private struct SidebarRootView: View {
       #if os(iOS)
       .toolbar { sidebarToolbar }
       #endif
-      .overlay(alignment: .bottom) { stackStatusBar }
+      .rnsBottomBar { stackStatusBar }
     } detail: {
       detailView(for: selection)
     }
@@ -237,6 +271,9 @@ private struct SidebarRootView: View {
   /// the hash is treated as optional—shown whole when it fits, dropped when it
   /// doesn't, and always available via the tooltip. Announce controls live on
   /// the Identity screen.
+  ///
+  /// No material of its own: the sidebar is already glass, and a second, square sheet of it cut off
+  /// the sidebar's rounded bottom corners.
   private var stackStatusBar: some View {
     ViewThatFits(in: .horizontal) {
       statusRow(includeHash: true)
@@ -244,7 +281,6 @@ private struct SidebarRootView: View {
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
-    .rnsBarMaterial()
     .help(stack.identity.map { "Identity \($0.hexHash)" } ?? "Reticulum stack")
   }
 

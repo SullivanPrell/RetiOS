@@ -102,8 +102,6 @@ struct MessageThreadView: View {
           .accessibilityHidden(true)
       }
     }
-    .navigationTitle(peerDisplayName)
-    .rnsInlineNavigationTitle()
     .toolbar {
       // Present only while the peer is *not* a contact. `peers` is a live
       // @Query on this hash, so flipping isContact (or inserting the row in
@@ -123,6 +121,7 @@ struct MessageThreadView: View {
         }
       }
     }
+    .rnsDetailTitle(peerDisplayName)
     // Drives the confirmation's lifetime off the tick rather than a timer
     // captured in a closure: .task(id:) is cancelled automatically if the
     // user navigates away mid-display, so nothing writes to @State after the
