@@ -29,6 +29,7 @@ final class NetworkStampSettingsTests: XCTestCase {
 
   override func tearDown() {
     IfacPassphraseStore.write(nil, for: ifaceName)
+    IfacPassphraseStore.write(nil, for: "rpc_key", service: ifaceName)
     defaults.removePersistentDomain(forName: suite)
     Reticulum.storedDefaultGravity = nil
   }
@@ -122,7 +123,8 @@ final class NetworkStampSettingsTests: XCTestCase {
   func testSettingsSavedWithTheRemovedSwitchesStillLoad() {
     let saved = #"{"enforceStamps":false,"alwaysStampLRs":true,"prValue":14}"#
     defaults.set(Data(saved.utf8), forKey: "networkSettings")
-    XCTAssertEqual(StackController.loadNetworkSettings(from: defaults).prValue, 14)
+    XCTAssertEqual(
+      StackController.loadNetworkSettings(from: defaults, rpcKeyService: ifaceName).prValue, 14)
   }
 
   func testUnsetSettingsLeaveTheLibraryDefaults() {
@@ -134,14 +136,16 @@ final class NetworkStampSettingsTests: XCTestCase {
   }
 
   func testNetworkSettingsPersist() {
-    XCTAssertEqual(StackController.loadNetworkSettings(from: defaults), .init())
+    XCTAssertEqual(
+      StackController.loadNetworkSettings(from: defaults, rpcKeyService: ifaceName), .init())
 
     var settings = StackController.NetworkSettings()
     settings.defaultGravity = 2
     settings.prValue = 14
     settings.deliveryStampValue = 30
-    StackController.persistNetworkSettings(settings, to: defaults)
-    XCTAssertEqual(StackController.loadNetworkSettings(from: defaults), settings)
+    StackController.persistNetworkSettings(settings, to: defaults, rpcKeyService: ifaceName)
+    XCTAssertEqual(
+      StackController.loadNetworkSettings(from: defaults, rpcKeyService: ifaceName), settings)
   }
 
   /// As Python, a blank or malformed `rpc_key` falls back to the derived key
@@ -155,8 +159,26 @@ final class NetworkStampSettingsTests: XCTestCase {
       settings.rpcKey = text
       XCTAssertEqual(settings.rpcKeyData, key, text)
     }
-    StackController.persistNetworkSettings(settings, to: defaults)
-    XCTAssertEqual(StackController.loadNetworkSettings(from: defaults).rpcKey, " 0aFF\n")
+    StackController.persistNetworkSettings(settings, to: defaults, rpcKeyService: ifaceName)
+    XCTAssertEqual(
+      StackController.loadNetworkSettings(from: defaults, rpcKeyService: ifaceName).rpcKey,
+      " 0aFF\n")
+  }
+
+  func testTheRPCKeyIsKeptOutOfUserDefaults() {
+    var settings = StackController.NetworkSettings()
+    settings.rpcKey = "c0ffee"
+    StackController.persistNetworkSettings(settings, to: defaults, rpcKeyService: ifaceName)
+    let stored = String(decoding: defaults.data(forKey: "networkSettings") ?? Data(), as: UTF8.self)
+    XCTAssertFalse(stored.contains("c0ffee"))
+    XCTAssertEqual(
+      StackController.loadNetworkSettings(from: defaults, rpcKeyService: ifaceName).rpcKey, "c0ffee"
+    )
+
+    settings.rpcKey = nil
+    StackController.persistNetworkSettings(settings, to: defaults, rpcKeyService: ifaceName)
+    XCTAssertNil(
+      StackController.loadNetworkSettings(from: defaults, rpcKeyService: ifaceName).rpcKey)
   }
 
   // MARK: - Wanted types and the LXMF stamp value

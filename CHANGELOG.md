@@ -8,7 +8,8 @@ and `MARKETING_VERSION` in `project.yml`.
 ### Added
 
 - **An RPC key setting on the Mac.** Settings ▸ General ▸ Local Daemon takes the `rpc_key` from your
-  `rnsd` config. Without it the daemon refuses the app's calls and logs `RPC auth failed`.
+  `rnsd` config. Without it the daemon refuses the app's calls and logs `RPC auth failed`. The
+  key is kept in the Keychain.
 
 ### Changed
 
