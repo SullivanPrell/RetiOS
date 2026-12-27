@@ -66,12 +66,8 @@ final class CoreBluetoothMeshTransportArbitrationTests: XCTestCase {
   }
 
   func testMissingPeerNonceDefers() {
-    // A peer with no advertised nonce compares as empty, the smallest
-    // possible value, so the local side always defers to it. This can't occur in
-    // practice—anything discovered here already advertised the exact
-    // custom service UUID to be seen at all—but the comparison still
-    // needs to resolve to *something* deterministic rather than
-    // force-unwrapping or crashing.
+    // Other ble-reticulum implementations advertise no nonce. An empty one sorts lowest,
+    // so the local side always defers to it.
     XCTAssertEqual(
       CoreBluetoothMeshTransport.arbitrationDecision(ourNonce: "abcdef", peerNonce: ""),
       .defer

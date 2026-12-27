@@ -19,10 +19,16 @@ and `MARKETING_VERSION` in `project.yml`.
   their layouts.
 - An RRC room replaces the status `Identified, sending HELLO` with `Waiting for the hub to answer…`
   and `WELCOME timeout` with `The hub didn't answer`.
-- ReticulumSwift 1.42.3, from 1.42.1. An interface with a network name or passphrase signs every
-  packet each way, which took about 41 ms of CPU for each and now takes 0.02 ms (iOS Simulator on an
-  M1 Pro). Stamp searches take about a ninth of the CPU. Curve25519 now runs on libsodium, which the
-  app includes.
+- **BLE mesh speaks [ble-reticulum](https://github.com/torlando-tech/ble-reticulum) protocol v2.2**,
+  which Columba and Linux nodes use. RetiOS 0.18.0 and earlier use another Bluetooth service, so
+  they can't mesh with this version: update every device. Each session sends a random 16-byte ID,
+  never the node's Reticulum identity. Android and Linux nodes can't find an iPhone while RetiOS is
+  in the background, because iOS then hides the service from other systems.
+- A device linked in both directions counts as one BLE mesh peer, where it used to count as two.
+- ReticulumSwift 1.43.0, from 1.42.1, LXMFSwift 1.20.3 and NomadNetSwift 2.3.2. An interface with a
+  network name or passphrase signs every packet each way, which took about 41 ms of CPU for each and
+  now takes 0.02 ms (iOS Simulator on an M1 Pro). Stamp searches take about a ninth of the CPU.
+  Curve25519 now runs on libsodium, which the app includes.
 - A conversation or RRC room opens with its newest 100 messages. **Show Earlier Messages** at the
   top loads 100 more. An open one read its whole history again on each save, about once a second
   while announces arrive. With 5,000 messages, that took about 235 ms on the main thread in a
@@ -34,6 +40,11 @@ and `MARKETING_VERSION` in `project.yml`.
   now uses the node's socket and key, with nothing to set.
 - On the Mac, the back button in Settings floated in the middle of the window, and the sidebar's
   status row was a square sheet of glass that cut off the sidebar's rounded corners.
+- **An RRC hub on a slow link could fail as unanswered too early.** The app waited 3 s after each
+  HELLO. It now waits six times the link's round-trip time, and at least 3 s.
+- **Two devices that reached each other only through this one over BLE mesh couldn't open a link**,
+  because Transport never relays a link request back out of the interface it arrived on. Each BLE
+  peer now has its own interface.
 - **Each message sent, received or read made the Messages list read every stored message again.**
   It now reads only the conversation that changed. With 20,000 stored messages, a refresh took
   650 ms of CPU and peaked at 114 MB before, and takes 3 ms and 14 MB after. Launch and deleting a

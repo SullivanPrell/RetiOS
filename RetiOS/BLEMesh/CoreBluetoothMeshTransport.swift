@@ -14,9 +14,10 @@ import ReticulumSwift
 
 // MARK: - CoreBluetoothMeshTransport
 
-/// CoreBluetooth implementation of `BLEMeshTransport`—lets this device mesh
-/// directly with any number of nearby phones running the same app, with no
-/// RNode hardware in between.
+/// CoreBluetooth implementation of `BLEMeshTransport`: meshes with nearby devices that speak
+/// ble-reticulum's protocol v2.2, such as RetiOS, Columba and Linux nodes.
+///
+/// Citations name files in <https://github.com/torlando-tech/ble-reticulum>.
 ///
 /// ## Why dual-role
 ///
@@ -44,41 +45,39 @@ import ReticulumSwift
 ///
 /// ## GATT layout
 ///
-/// A custom "Reticulum Mesh" service—this isn't a Nordic UART link, so it
-/// gets its own UUID space, but mirrors the NUS convention of sequential
-/// service/RX/TX UUIDs for easy recognition:
+/// ```
+/// Service        37145B00-442D-4A94-917F-8F42C5DA28E3
+///   RX char      …28E5  write / write-without-response (central → peripheral)
+///   TX char      …28E4  notify                         (peripheral → central)
+///   Identity     …28E6  read, the peripheral's 16-byte ID
+/// ```
 ///
-/// ```
-/// Service  98196A76—Reticulum Mesh
-///   RX char 98196A77—write / write-without-response (peer → local)
-///   TX char 98196A78—notify                          (local → peer)
-/// ```
+/// ## Handshake
+///
+/// The central reads the peripheral's ID, subscribes to TX, then writes its own ID to RX. The
+/// first 16-byte write from a central is its ID (`BLEInterface.py:1198`), and everything after
+/// that is packet fragments.
 ///
 /// ## Peer identity
 ///
-/// `BLEMeshPeerID` is `CBPeripheral.identifier.uuidString` for links where this
-/// device is central, and `CBCentral.identifier.uuidString` where it is
-/// peripheral. CoreBluetooth assigns these independently per role, so the
-/// *same* physical device can show up under two different peer IDs—once for
-/// each direction in which a connection was initiated. This transport makes
-/// no attempt to reconcile the two: `BLEMeshInterface`'s flood-and-broadcast
-/// model (mirroring `AutoInterface`) and `Transport`'s duplicate-hash
-/// suppression already handle redundant links gracefully—a "phantom" extra
-/// neighbour just means a packet gets flooded down one extra (redundant) edge,
-/// not that anything breaks. Reconciling would require an application-layer
-/// handshake exchanging stable identities, which is out of scope for a radio
-/// transport whose only contract is "ferry bytes to opaque peer IDs".
+/// `BLEMeshPeerID` is the 16-byte ID as hex. CoreBluetooth's own identifiers can't stand in:
+/// they differ by role, and change when a peer's Bluetooth address rotates.
 final class CoreBluetoothMeshTransport: NSObject {
 
   // MARK: - GATT UUIDs
 
   // CBUUID isn't `Sendable`, but nothing mutates one after it's made.
   nonisolated(unsafe) static let meshSvcUUID = CBUUID(
-    string: "98196A76-3A68-4651-AAA0-160700BB0E6C")
+    string: "37145B00-442D-4A94-917F-8F42C5DA28E3")
   /// Write / write-without-response: peer → local, in the GATT peripheral role.
-  nonisolated(unsafe) static let meshRxUUID = CBUUID(string: "98196A77-3A68-4651-AAA0-160700BB0E6C")
+  nonisolated(unsafe) static let meshRxUUID = CBUUID(string: "37145B00-442D-4A94-917F-8F42C5DA28E5")
   /// Notify: local → peer, in the GATT peripheral role.
-  nonisolated(unsafe) static let meshTxUUID = CBUUID(string: "98196A78-3A68-4651-AAA0-160700BB0E6C")
+  nonisolated(unsafe) static let meshTxUUID = CBUUID(string: "37145B00-442D-4A94-917F-8F42C5DA28E4")
+  /// Read: the 16-byte ID of the device in the GATT peripheral role.
+  nonisolated(unsafe) static let meshIdentityUUID = CBUUID(
+    string: "37145B00-442D-4A94-917F-8F42C5DA28E6")
+
+  private static let identityLength = 16
 
   /// Human-readable `CBManagerState` for diagnostic logging—neither
   /// `CBManagerState` nor `CBPeripheralManagerState`/`CBCentralManagerState`
@@ -95,9 +94,9 @@ final class CoreBluetoothMeshTransport: NSObject {
     }
   }
 
-  /// First 8 hex characters of a peer ID—enough to distinguish peers in
-  /// logs without spamming full UUIDs.
-  private static func short(_ peerID: BLEMeshPeerID) -> Substring { peerID.prefix(8) }
+  /// First 8 hex characters of a peer or CoreBluetooth ID—enough to distinguish
+  /// peers in logs without spamming full UUIDs.
+  private static func short(_ id: String) -> Substring { id.prefix(8) }
 
   // MARK: - Connection arbitration
   //
@@ -185,13 +184,8 @@ final class CoreBluetoothMeshTransport: NSObject {
   /// `ourNonce`/`peerNonce` are fixed-length lowercase-hex strings from
   /// `makeArbitrationNonce()`.
   ///
-  /// A missing peer nonce (a peer not running
-  /// this arbitration scheme) compares as the empty string, the smallest
-  /// possible value, so the local side always defers to it. This can't occur in
-  /// practice, since anything reaching this comparison already advertised
-  /// the exact custom service UUID to be discovered at all, but the
-  /// comparison still needs to resolve deterministically rather than
-  /// force-unwrapping.
+  /// Other ble-reticulum implementations advertise no nonce. An empty one sorts lowest, so
+  /// the local side defers, and `recheckDeferrals` dials if the peer hasn't.
   static func arbitrationDecision(ourNonce: String, peerNonce: String) -> ConnectionDecision {
     ourNonce < peerNonce ? .connect : .defer
   }
@@ -204,10 +198,8 @@ final class CoreBluetoothMeshTransport: NSObject {
   /// silently fails, both sides tie (identical nonces—vanishingly
   /// unlikely at `arbitrationNonceByteCount` bytes, but the one case
   /// comparison can't break), or only one side understands arbitration—better
-  /// an occasional redundant link (which
-  /// `BLEMeshInterface`'s flood-and-suppress model absorbs for free, per
-  /// its "Peer identity" doc comment) than two devices deadlocked forever
-  /// each waiting on the other.
+  /// an occasional redundant link, which the handshake detects, than two devices
+  /// deadlocked forever each waiting on the other.
   private static let deferralTimeout: TimeInterval = 8
 
   /// How often `recheckDeferrals` re-evaluates `deferredPeripherals` against
@@ -234,6 +226,10 @@ final class CoreBluetoothMeshTransport: NSObject {
     let peripheral: CBPeripheral
     let displayName: String
     let since: Date
+    /// Set when the handshake found this peer already linked.
+    ///
+    /// There's nothing to heal until that link closes.
+    var linkedPeer: BLEMeshPeerID?
   }
 
   // MARK: - BLEMeshTransport requirements
@@ -242,11 +238,7 @@ final class CoreBluetoothMeshTransport: NSObject {
   var peerDisconnected: (@Sendable (BLEMeshPeerID) -> Void)?
   var peerDataHandler: (@Sendable (BLEMeshPeerID, Data) -> Void)?
 
-  var connectedPeers: [BLEMeshPeerID] {
-    lock.lock()
-    defer { lock.unlock() }
-    return Array(Set(centralLinks.keys).union(subscriptions.keys))
-  }
+  var connectedPeers: [BLEMeshPeerID] { lock.withLock { peerLinks.peers } }
 
   /// Fired whenever the device's Bluetooth radio state changes.
   ///
@@ -271,23 +263,28 @@ final class CoreBluetoothMeshTransport: NSObject {
     let peripheral: CBPeripheral
     let rxChar: CBCharacteristic
     let txChar: CBCharacteristic
+    /// ID read from the peer, or `nil` until then.
+    var peer: BLEMeshPeerID?
   }
 
   private let lock = NSLock()
 
+  /// Links that have finished the handshake.
+  private var peerLinks = MeshPeerLinks()
+  /// IDs written by centrals that dialled in, keyed by `central.identifier.uuidString`.
+  private var handshakes: [String: BLEMeshPeerID] = [:]
   /// Links dialled from here (GATT central role), keyed by `peripheral.identifier.uuidString`.
-  private var centralLinks: [BLEMeshPeerID: CentralLink] = [:]
+  private var centralLinks: [String: CentralLink] = [:]
   /// Centrals subscribed to the local TX characteristic (GATT peripheral role),
   /// keyed by `central.identifier.uuidString`.
   ///
-  /// A central becomes sendable
-  /// only once subscribed—that's what makes `updateValue` deliverable.
-  private var subscriptions: [BLEMeshPeerID: CBCentral] = [:]
-  /// Outbound notification chunks awaiting `CBPeripheralManager.updateValue`
+  /// `updateValue` only reaches a central once it has subscribed.
+  private var subscriptions: [String: CBCentral] = [:]
+  /// Outbound notification fragments awaiting `CBPeripheralManager.updateValue`
   /// admission, drained opportunistically and from
   /// `peripheralManagerIsReady(toUpdateSubscribers:)`.
-  private var pendingNotifications: [BLEMeshPeerID: [Data]] = [:]
-  /// Outbound write-without-response chunks awaiting room in CoreBluetooth's
+  private var pendingNotifications: [String: [Data]] = [:]
+  /// Outbound write-without-response fragments awaiting room in CoreBluetooth's
   /// transmit buffer (GATT central role)—the central-role mirror of
   /// `pendingNotifications`, drained opportunistically and from
   /// `peripheralIsReady(toSendWriteWithoutResponse:)`.
@@ -295,7 +292,7 @@ final class CoreBluetoothMeshTransport: NSObject {
   /// See
   /// `drainCentralWrites` for why this queue is required at all (it's the
   /// actual fix for "sending doesn't work").
-  private var pendingCentralWrites: [BLEMeshPeerID: [Data]] = [:]
+  private var pendingCentralWrites: [String: [Data]] = [:]
   /// Peripherals already issued a `connect(_:)` but not yet finished GATT
   /// setup on—guards against duplicate connection attempts across the
   /// repeated `didDiscover` callbacks CoreBluetooth delivers while a
@@ -325,6 +322,13 @@ final class CoreBluetoothMeshTransport: NSObject {
   /// once per `init` (that is, fresh every time `BLEMeshController.enable`
   /// creates a new transport) and advertised verbatim as the local name.
   private let arbitrationNonce: String = CoreBluetoothMeshTransport.makeArbitrationNonce()
+
+  /// ID this device sends in the handshake.
+  ///
+  /// Any nearby device can read it, so it's random for each session rather than the node's
+  /// Reticulum identity. Peers only use it to recognize a second connection.
+  private let localIdentity = Data(
+    (0..<CoreBluetoothMeshTransport.identityLength).map { _ in UInt8.random(in: .min ... .max) })
 
   /// Periodic, `didDiscover`-independent liveness check for `deferredPeripherals`.
   ///
@@ -377,6 +381,8 @@ extension CoreBluetoothMeshTransport: BLEMeshTransport {
 
     lock.lock()
     let links = Array(centralLinks.values)
+    peerLinks = MeshPeerLinks()
+    handshakes.removeAll()
     centralLinks.removeAll()
     subscriptions.removeAll()
     pendingNotifications.removeAll()
@@ -395,66 +401,75 @@ extension CoreBluetoothMeshTransport: BLEMeshTransport {
     peripheralManager = nil
   }
 
-  /// Routes to whichever GATT role currently links this device to `peer`.
-  ///
-  /// Writes as central, or notifies as peripheral. `BLEMeshInterface` only ever
-  /// calls this with peer IDs it learned from `peerConnected`/`peerDataHandler`,
-  /// but a disconnect can race the call—`unknownPeer`/`notConnected`
-  /// simply propagate to the `try?` in `BLEMeshInterface`, which drops the send
-  /// for that one peer without disrupting the broadcast to the others.
-  func send(_ data: Data, to peer: BLEMeshPeerID) throws {
-    lock.lock()
-    let link = centralLinks[peer]
-    let subscriber = subscriptions[peer]
-    lock.unlock()
+  /// Where a peer's fragments go: its RX characteristic, or a notification to it.
+  private enum Route {
+    case write(CentralLink)
+    case notify(CBCentral)
+  }
 
-    if let link {
-      try writeAsCentral(data, link: link)
-    } else if let subscriber {
-      notifyAsPeripheral(data, peer: peer, central: subscriber)
-    } else {
-      throw CoreBluetoothMeshError.unknownPeer
+  private func route(to peer: BLEMeshPeerID) -> Route? {
+    lock.withLock {
+      switch peerLinks.link(to: peer) {
+      case .central(let linkID): return centralLinks[linkID].map(Route.write)
+      case .peripheral(let linkID): return subscriptions[linkID].map(Route.notify)
+      case nil: return nil
+      }
     }
+  }
+
+  func maximumPayloadLength(for peer: BLEMeshPeerID) -> Int {
+    let length: Int
+    switch route(to: peer) {
+    case .write(let link):
+      length = link.peripheral.maximumWriteValueLength(for: .withoutResponse)
+    case .notify(let central): length = central.maximumUpdateValueLength
+    case nil: length = 0
+    }
+    return min(length, 512)  // the longest GATT attribute value, whatever the MTU
+  }
+
+  /// Queues one fragment on the peer's oldest link.
+  ///
+  /// A disconnect can race the call, and Transport treats the throw as a lost packet.
+  func send(_ data: Data, to peer: BLEMeshPeerID) throws {
+    switch route(to: peer) {
+    case .write(let link): try writeAsCentral(data, link: link)
+    case .notify(let central): notifyAsPeripheral(data, central: central)
+    case nil: throw CoreBluetoothMeshError.unknownPeer
+    }
+  }
+
+  // MARK: - Handshake results
+
+  private func linkUp(_ link: MeshLink, peer: BLEMeshPeerID) {
+    let isFirst = lock.withLock { peerLinks.add(link, to: peer) }
+    guard isFirst else { return }
+    Reticulum.log("[BLEMesh] mesh link UP with peer \(Self.short(peer))…", level: .notice)
+    peerConnected?(peer)
+  }
+
+  private func linkDown(_ link: MeshLink) {
+    guard let peer = lock.withLock({ peerLinks.remove(link) }) else { return }
+    Reticulum.log("[BLEMesh] mesh link DOWN with peer \(Self.short(peer))…", level: .notice)
+    peerDisconnected?(peer)
   }
 }
 
-// MARK: - Outbound: chunking + per-role delivery
+// MARK: - Outbound: per-role delivery
 
 extension CoreBluetoothMeshTransport {
-
-  /// Splits `data` into pieces no larger than `mtu`.
-  ///
-  /// Mirrors the chunking in `BLERNodeTransport.write`. BLE GATT writes and
-  /// notifications are both bound by the link's negotiated MTU; handing
-  /// over an oversized payload would simply be dropped or truncated.
-  private func chunked(_ data: Data, mtu: Int) -> [Data] {
-    guard mtu > 0, data.count > mtu else { return [data] }
-    var pieces: [Data] = []
-    var offset = data.startIndex
-    while offset < data.endIndex {
-      let end = data.index(offset, offsetBy: mtu, limitedBy: data.endIndex) ?? data.endIndex
-      pieces.append(Data(data[offset..<end]))
-      offset = end
-    }
-    return pieces
-  }
 
   /// GATT central role for this peer: write to its RX characteristic
   /// without response.
   ///
-  /// Queues the chunks and kicks off draining. See `drainCentralWrites` for why a blind
+  /// Queues the fragment and kicks off draining. See `drainCentralWrites` for why a blind
   /// write loop drops data here.
   private func writeAsCentral(_ data: Data, link: CentralLink) throws {
     guard link.peripheral.state == .connected else {
       throw CoreBluetoothMeshError.notConnected
     }
-    let peerID = link.peripheral.identifier.uuidString
-    let mtu = link.peripheral.maximumWriteValueLength(for: .withoutResponse)
-    let pieces = chunked(data, mtu: mtu)
-
-    lock.lock()
-    pendingCentralWrites[peerID, default: []].append(contentsOf: pieces)
-    lock.unlock()
+    let linkID = link.peripheral.identifier.uuidString
+    lock.withLock { pendingCentralWrites[linkID, default: []].append(data) }
 
     // Serialize draining onto the CoreBluetooth `queue`. The delegate resume
     // callback (peripheralIsReady) already drains there, so dispatching the
@@ -462,10 +477,10 @@ extension CoreBluetoothMeshTransport {
     // runs at a time. Otherwise the two could interleave: each peeks the same
     // `first` chunk (writing it twice) and each `removeFirst`s (dropping the
     // next), corrupting the fragment stream.
-    queue.async { [weak self] in self?.drainCentralWrites(for: peerID, link: link) }
+    queue.async { [weak self] in self?.drainCentralWrites(for: linkID, link: link) }
   }
 
-  /// Pushes queued chunks for `peerID` through
+  /// Pushes queued fragments for `linkID` through
   /// `writeValue(_:for:type: .withoutResponse)` until either the queue
   /// empties or CoreBluetooth's outbound transmit buffer fills up.
   ///
@@ -492,26 +507,26 @@ extension CoreBluetoothMeshTransport {
   /// write, stop the instant it goes `false`, and resume from
   /// `peripheralIsReady(toSendWriteWithoutResponse:)`—the delegate
   /// callback CoreBluetooth fires exactly when buffer space frees up.
-  private func drainCentralWrites(for peerID: BLEMeshPeerID, link: CentralLink) {
+  private func drainCentralWrites(for linkID: String, link: CentralLink) {
     while true {
       guard link.peripheral.state == .connected else {
         lock.lock()
-        pendingCentralWrites.removeValue(forKey: peerID)
+        pendingCentralWrites.removeValue(forKey: linkID)
         lock.unlock()
         return
       }
       guard link.peripheral.canSendWriteWithoutResponse else { return }
 
       lock.lock()
-      let next = pendingCentralWrites[peerID]?.first
+      let next = pendingCentralWrites[linkID]?.first
       lock.unlock()
 
       guard let next else { return }
       link.peripheral.writeValue(next, for: link.rxChar, type: .withoutResponse)
 
       lock.lock()
-      if pendingCentralWrites[peerID]?.isEmpty == false {
-        pendingCentralWrites[peerID]?.removeFirst()
+      if pendingCentralWrites[linkID]?.isEmpty == false {
+        pendingCentralWrites[linkID]?.removeFirst()
       }
       lock.unlock()
     }
@@ -520,32 +535,29 @@ extension CoreBluetoothMeshTransport {
   /// GATT peripheral role for this peer: notify it on the local TX
   /// characteristic.
   ///
-  /// Queues the chunks and kicks off draining—see
+  /// Queues the fragment and kicks off draining—see
   /// `drainNotifications`.
-  private func notifyAsPeripheral(_ data: Data, peer: BLEMeshPeerID, central: CBCentral) {
-    let pieces = chunked(data, mtu: central.maximumUpdateValueLength)
-
-    lock.lock()
-    pendingNotifications[peer, default: []].append(contentsOf: pieces)
-    lock.unlock()
+  private func notifyAsPeripheral(_ data: Data, central: CBCentral) {
+    let linkID = central.identifier.uuidString
+    lock.withLock { pendingNotifications[linkID, default: []].append(data) }
 
     // Same serialization as writeAsCentral: drainNotifications also runs from
     // peripheralManagerIsReady on `queue`, so dispatch here too—otherwise a
     // concurrent send-path drain and delegate-resume drain duplicate/drop
-    // notification chunks.
-    queue.async { [weak self] in self?.drainNotifications(for: peer, to: central) }
+    // notification fragments.
+    queue.async { [weak self] in self?.drainNotifications(for: linkID, to: central) }
   }
 
-  /// Pushes queued chunks for `peer` through `updateValue` until either the
+  /// Pushes queued fragments for `linkID` through `updateValue` until either the
   /// queue empties or CoreBluetooth's transmit buffer fills up.
   /// `updateValue` returning `false` means "try again later", so draining stops
   /// and waits for `peripheralManagerIsReady(toUpdateSubscribers:)` to resume,
   /// rather than busy-spinning or dropping data.
-  private func drainNotifications(for peer: BLEMeshPeerID, to central: CBCentral) {
+  private func drainNotifications(for linkID: String, to central: CBCentral) {
     guard let pm = peripheralManager else { return }
     while true {
       lock.lock()
-      let next = pendingNotifications[peer]?.first
+      let next = pendingNotifications[linkID]?.first
       let txChar = txCharacteristic
       lock.unlock()
 
@@ -553,8 +565,8 @@ extension CoreBluetoothMeshTransport {
       guard pm.updateValue(next, for: txChar, onSubscribedCentrals: [central]) else { return }
 
       lock.lock()
-      if pendingNotifications[peer]?.isEmpty == false {
-        pendingNotifications[peer]?.removeFirst()
+      if pendingNotifications[linkID]?.isEmpty == false {
+        pendingNotifications[linkID]?.removeFirst()
       }
       lock.unlock()
     }
@@ -587,31 +599,29 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
     advertisementData: [String: Any],
     rssi: NSNumber
   ) {
-    let peerID = peripheral.identifier.uuidString
-    // The advertised local name is the peer's arbitration nonce, never a human-readable
+    let linkID = peripheral.identifier.uuidString
+    // The advertised local name is a RetiOS peer's arbitration nonce, never a human-readable
     // name. For logging,
     // `peripheral.name` (the system-cached Bluetooth device name) is the
     // only identity left to show; "unnamed" only as a last resort.
     let peerNonce = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? ""
     let peerDisplayName = peripheral.name ?? "unnamed"
 
-    lock.lock()
-    let alreadyLinked = centralLinks[peerID] != nil
-    let alreadyConnecting = connectingPeripheralIDs.contains(peripheral.identifier)
-    let decision = connectionDecision(
-      for: peripheral, peerNonce: peerNonce, peerDisplayName: peerDisplayName)
-    if !alreadyLinked && !alreadyConnecting && decision == .connect {
-      connectingPeripheralIDs.insert(peripheral.identifier)
-      deferredPeripherals.removeValue(forKey: peripheral.identifier)
+    let decision: ConnectionDecision? = lock.withLock {
+      guard centralLinks[linkID] == nil,
+        !connectingPeripheralIDs.contains(peripheral.identifier),
+        !isLinkedElsewhere(deferredPeripherals[peripheral.identifier])
+      else { return nil }
+      let decision = connectionDecision(
+        for: peripheral, peerNonce: peerNonce, peerDisplayName: peerDisplayName)
+      if decision == .connect { connectingPeripheralIDs.insert(peripheral.identifier) }
+      return decision
     }
-    lock.unlock()
-
-    guard !alreadyLinked, !alreadyConnecting else { return }
 
     switch decision {
     case .connect:
       Reticulum.log(
-        "[BLEMesh] discovered peer \(Self.short(peerID))… (\"\(peerDisplayName)\", RSSI \(rssi)) — connecting",
+        "[BLEMesh] discovered peer \(Self.short(linkID))… (\"\(peerDisplayName)\", RSSI \(rssi)) — connecting",
         level: .info)
       peripheral.delegate = self
       central.connect(peripheral, options: nil)
@@ -622,9 +632,17 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
       // too). Logged at .info since this is the expected steady-state
       // for roughly half of all pairings, not an anomaly.
       Reticulum.log(
-        "[BLEMesh] discovered peer \(Self.short(peerID))… (\"\(peerDisplayName)\", RSSI \(rssi)) — yielding the connection to them (nonce sorts higher)",
+        "[BLEMesh] discovered peer \(Self.short(linkID))… (\"\(peerDisplayName)\", RSSI \(rssi)) — yielding the connection to them (nonce sorts higher)",
         level: .info)
+    case nil: break
     }
+  }
+
+  /// Whether the handshake found this peer on another link that's still up.
+  ///
+  /// Must be called with `lock` held.
+  private func isLinkedElsewhere(_ deferred: DeferredPeer?) -> Bool {
+    deferred?.linkedPeer.map { peerLinks.link(to: $0) != nil } ?? false
   }
 
   /// Decides whether this device should dial out to a newly discovered peer or
@@ -710,7 +728,9 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
     let now = Date()
     var promoted: [DeferredPeer] = []
     for (id, deferred) in deferredPeripherals
-    where now.timeIntervalSince(deferred.since) >= Self.deferralTimeout {
+    where now.timeIntervalSince(deferred.since) >= Self.deferralTimeout
+      && !isLinkedElsewhere(deferred)
+    {
       guard centralLinks[id.uuidString] == nil, !connectingPeripheralIDs.contains(id) else {
         // A link formed (or is forming) some other way in the
         // meantime—for example, the peer dialled in as planned, or a
@@ -772,7 +792,7 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
     connectingPeripheralIDs.removeAll()
     deferredPeripherals.removeAll()
     lock.unlock()
-    for peerID in dropped { peerDisconnected?(peerID) }
+    for linkID in dropped { linkDown(.central(linkID)) }
   }
 
   func centralManager(
@@ -780,21 +800,19 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
     didDisconnectPeripheral peripheral: CBPeripheral,
     error: Error?
   ) {
-    let peerID = peripheral.identifier.uuidString
+    let linkID = peripheral.identifier.uuidString
     Reticulum.log(
-      "[BLEMesh] GATT link to \(Self.short(peerID))… dropped\(error.map { ": \($0.localizedDescription)" } ?? "")",
+      "[BLEMesh] GATT link to \(Self.short(linkID))… dropped\(error.map { ": \($0.localizedDescription)" } ?? "")",
       level: .notice)
 
+    // `deferredPeripherals` stays: a duplicate link dropped by `didReadIdentity` waits there.
     lock.lock()
     connectingPeripheralIDs.remove(peripheral.identifier)
-    deferredPeripherals.removeValue(forKey: peripheral.identifier)
-    let wasLinked = centralLinks.removeValue(forKey: peerID) != nil
-    pendingCentralWrites.removeValue(forKey: peerID)
+    centralLinks.removeValue(forKey: linkID)
+    pendingCentralWrites.removeValue(forKey: linkID)
     lock.unlock()
 
-    if wasLinked {
-      peerDisconnected?(peerID)
-    }
+    linkDown(.central(linkID))
     // No explicit reconnect loop: scanning never stops, so a peer that
     // wanders back into range is rediscovered and relinked automatically
     //—the same passive-recovery model AutoInterface relies on for its
@@ -807,17 +825,18 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
 extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
 
   func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-    let peerID = peripheral.identifier.uuidString
+    let linkID = peripheral.identifier.uuidString
     guard error == nil,
       let service = peripheral.services?.first(where: { $0.uuid == Self.meshSvcUUID })
     else {
       Reticulum.log(
-        "[BLEMesh] \(Self.short(peerID))… has no mesh service — abandoning link\(error.map { ": \($0.localizedDescription)" } ?? "")",
+        "[BLEMesh] \(Self.short(linkID))… has no mesh service — abandoning link\(error.map { ": \($0.localizedDescription)" } ?? "")",
         level: .warning)
       abandonCentralLink(to: peripheral)
       return
     }
-    peripheral.discoverCharacteristics([Self.meshRxUUID, Self.meshTxUUID], for: service)
+    peripheral.discoverCharacteristics(
+      [Self.meshRxUUID, Self.meshTxUUID, Self.meshIdentityUUID], for: service)
   }
 
   func peripheral(
@@ -826,13 +845,14 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
     error: Error?
   ) {
     let characteristics = service.characteristics ?? []
-    let peerID = peripheral.identifier.uuidString
+    let linkID = peripheral.identifier.uuidString
     guard error == nil,
       let rx = characteristics.first(where: { $0.uuid == Self.meshRxUUID }),
-      let tx = characteristics.first(where: { $0.uuid == Self.meshTxUUID })
+      let tx = characteristics.first(where: { $0.uuid == Self.meshTxUUID }),
+      let identity = characteristics.first(where: { $0.uuid == Self.meshIdentityUUID })
     else {
       Reticulum.log(
-        "[BLEMesh] \(Self.short(peerID))… missing mesh RX/TX characteristics — abandoning link\(error.map { ": \($0.localizedDescription)" } ?? "")",
+        "[BLEMesh] \(Self.short(linkID))… missing mesh characteristics — abandoning link\(error.map { ": \($0.localizedDescription)" } ?? "")",
         level: .warning)
       abandonCentralLink(to: peripheral)
       return
@@ -840,18 +860,9 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
 
     lock.lock()
     connectingPeripheralIDs.remove(peripheral.identifier)
-    centralLinks[peerID] = CentralLink(peripheral: peripheral, rxChar: rx, txChar: tx)
+    centralLinks[linkID] = CentralLink(peripheral: peripheral, rxChar: rx, txChar: tx)
     lock.unlock()
-
-    Reticulum.log(
-      "[BLEMesh] mesh link UP with \(Self.short(peerID))… (we are central)", level: .notice)
-
-    // Enable inbound notifications before announcing the peer as
-    // reachable—mirrors `BLEMeshInterface.start` wiring its callbacks
-    // before `transport.start()`, for the same reason: don't let early
-    // bytes race past the point where this side is ready to receive them.
-    peripheral.setNotifyValue(true, for: tx)
-    peerConnected?(peerID)
+    peripheral.readValue(for: identity)
   }
 
   func peripheral(
@@ -859,11 +870,52 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
     didUpdateValueFor characteristic: CBCharacteristic,
     error: Error?
   ) {
-    guard error == nil,
-      characteristic.uuid == Self.meshTxUUID,
-      let data = characteristic.value
-    else { return }
-    peerDataHandler?(peripheral.identifier.uuidString, data)
+    let linkID = peripheral.identifier.uuidString
+    if characteristic.uuid == Self.meshIdentityUUID {
+      didReadIdentity(error == nil ? characteristic.value : nil, from: peripheral)
+    } else if characteristic.uuid == Self.meshTxUUID, error == nil,
+      let data = characteristic.value,
+      let peer = lock.withLock({ peerLinks.peer(on: .central(linkID)) })
+    {
+      peerDataHandler?(peer, data)
+    }
+  }
+
+  /// Drops a link to a peer that already has one, as ble-reticulum does
+  /// (`BLEInterface.py:1023`), and otherwise subscribes to it.
+  private func didReadIdentity(_ identity: Data?, from peripheral: CBPeripheral) {
+    let linkID = peripheral.identifier.uuidString
+    guard let identity, identity.count == Self.identityLength else {
+      Reticulum.log(
+        "[BLEMesh] \(Self.short(linkID))… sent no valid mesh identity — abandoning link",
+        level: .warning)
+      abandonCentralLink(to: peripheral)
+      return
+    }
+    let peer = identity.hexString
+
+    lock.lock()
+    let isDuplicate = peerLinks.link(to: peer) != nil
+    if isDuplicate {
+      // Each address rotation makes the peer a new peripheral, so keep only the latest.
+      deferredPeripherals = deferredPeripherals.filter { $0.value.linkedPeer != peer }
+      deferredPeripherals[peripheral.identifier] = DeferredPeer(
+        peripheral: peripheral, displayName: peripheral.name ?? "unnamed", since: Date(),
+        linkedPeer: peer)
+    } else {
+      centralLinks[linkID]?.peer = peer
+    }
+    let link = centralLinks[linkID]
+    lock.unlock()
+
+    if isDuplicate {
+      Reticulum.log(
+        "[BLEMesh] \(Self.short(linkID))… is peer \(Self.short(peer))…, already linked — dropping the duplicate",
+        level: .info)
+      abandonCentralLink(to: peripheral)
+    } else if let link {
+      peripheral.setNotifyValue(true, for: link.txChar)
+    }
   }
 
   func peripheral(
@@ -871,9 +923,30 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
     didUpdateNotificationStateFor characteristic: CBCharacteristic,
     error: Error?
   ) {
-    if let error {
-      Reticulum.log("[BLEMesh] notify enable failed: \(error)", level: .error)
+    let link = lock.withLock { centralLinks[peripheral.identifier.uuidString] }
+    guard error == nil, characteristic.isNotifying, let link else {
+      Reticulum.log(
+        "[BLEMesh] notify enable failed\(error.map { ": \($0)" } ?? "") — abandoning link",
+        level: .error)
+      abandonCentralLink(to: peripheral)
+      return
     }
+    peripheral.writeValue(localIdentity, for: link.rxChar, type: .withResponse)
+  }
+
+  /// The handshake is the only write sent with a response.
+  func peripheral(
+    _ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?
+  ) {
+    let linkID = peripheral.identifier.uuidString
+    guard error == nil, let peer = lock.withLock({ centralLinks[linkID]?.peer }) else {
+      Reticulum.log(
+        "[BLEMesh] \(Self.short(linkID))… refused the handshake\(error.map { ": \($0.localizedDescription)" } ?? "") — abandoning link",
+        level: .warning)
+      abandonCentralLink(to: peripheral)
+      return
+    }
+    linkUp(.central(linkID), peer: peer)
   }
 
   /// CoreBluetooth's transmit buffer has drained enough to accept more
@@ -883,12 +956,9 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
   /// story of why this callback existing—and previously going
   /// unimplemented—*is* the "sending doesn't work" bug).
   func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
-    let peerID = peripheral.identifier.uuidString
-    lock.lock()
-    let link = centralLinks[peerID]
-    lock.unlock()
-    guard let link else { return }
-    drainCentralWrites(for: peerID, link: link)
+    let linkID = peripheral.identifier.uuidString
+    guard let link = lock.withLock({ centralLinks[linkID] }) else { return }
+    drainCentralWrites(for: linkID, link: link)
   }
 
   /// GATT setup didn't complete—drop the half-formed link bookkeeping and
@@ -916,15 +986,16 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
     lock.lock()
     let alreadyAdded = serviceAdded
     serviceAdded = peripheral.state == .poweredOn
-    var dropped: [BLEMeshPeerID] = []
+    var dropped: [String] = []
     if peripheral.state != .poweredOn {
       dropped = Array(subscriptions.keys)
       subscriptions.removeAll()
+      handshakes.removeAll()
       pendingNotifications.removeAll()
       txCharacteristic = nil
     }
     lock.unlock()
-    for peerID in dropped { peerDisconnected?(peerID) }
+    for linkID in dropped { linkDown(.peripheral(linkID)) }
 
     radioStateHandler?(peripheral.state)
     guard peripheral.state == .poweredOn, !alreadyAdded else { return }
@@ -945,13 +1016,19 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
       value: nil,
       permissions: []
     )
+    let identity = CBMutableCharacteristic(
+      type: Self.meshIdentityUUID,
+      properties: [.read],
+      value: localIdentity,
+      permissions: [.readable]
+    )
 
     lock.lock()
     txCharacteristic = tx
     lock.unlock()
 
     let service = CBMutableService(type: Self.meshSvcUUID, primary: true)
-    service.characteristics = [rx, tx]
+    service.characteristics = [rx, tx, identity]
     peripheral.add(service)
   }
 
@@ -984,8 +1061,13 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
     _ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]
   ) {
     for request in requests where request.characteristic.uuid == Self.meshRxUUID {
-      if let value = request.value {
-        peerDataHandler?(request.central.identifier.uuidString, value)
+      guard let value = request.value else { continue }
+      let linkID = request.central.identifier.uuidString
+      if let peer = lock.withLock({ peerLinks.peer(on: .peripheral(linkID)) }) {
+        peerDataHandler?(peer, value)
+      } else if value.count == Self.identityLength {
+        lock.withLock { handshakes[linkID] = value.hexString }
+        peripheralLinkMayBeUp(linkID)
       }
     }
     // ATT requires every batched request to be acknowledged exactly once;
@@ -1003,22 +1085,15 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
     didSubscribeTo characteristic: CBCharacteristic
   ) {
     guard characteristic.uuid == Self.meshTxUUID else { return }
-    let peerID = central.identifier.uuidString
+    let linkID = central.identifier.uuidString
+    lock.withLock { subscriptions[linkID] = central }
+    peripheralLinkMayBeUp(linkID)
+  }
 
-    lock.lock()
-    let isNew = subscriptions[peerID] == nil
-    subscriptions[peerID] = central
-    lock.unlock()
-
-    // Subscription is what makes this peer *sendable* (notifications are
-    // the only way to push to a peripheral-role link), so that's the
-    // right moment to announce it—mirrors how the central-role side
-    // waits for characteristic discovery before calling `peerConnected`.
-    if isNew {
-      Reticulum.log(
-        "[BLEMesh] mesh link UP with \(Self.short(peerID))… (we are peripheral)", level: .notice)
-      peerConnected?(peerID)
-    }
+  /// A central is linked once it has both subscribed and sent its ID, in either order.
+  private func peripheralLinkMayBeUp(_ linkID: String) {
+    let peer = lock.withLock { subscriptions[linkID] == nil ? nil : handshakes[linkID] }
+    if let peer { linkUp(.peripheral(linkID), peer: peer) }
   }
 
   func peripheralManager(
@@ -1027,19 +1102,15 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
     didUnsubscribeFrom characteristic: CBCharacteristic
   ) {
     guard characteristic.uuid == Self.meshTxUUID else { return }
-    let peerID = central.identifier.uuidString
+    let linkID = central.identifier.uuidString
 
     lock.lock()
-    let wasSubscribed = subscriptions.removeValue(forKey: peerID) != nil
-    pendingNotifications.removeValue(forKey: peerID)
+    subscriptions.removeValue(forKey: linkID)
+    handshakes.removeValue(forKey: linkID)
+    pendingNotifications.removeValue(forKey: linkID)
     lock.unlock()
 
-    if wasSubscribed {
-      Reticulum.log(
-        "[BLEMesh] mesh link DOWN with \(Self.short(peerID))… (peripheral role — unsubscribed)",
-        level: .notice)
-      peerDisconnected?(peerID)
-    }
+    linkDown(.peripheral(linkID))
   }
 
   func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
@@ -1047,8 +1118,8 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
     let snapshot = subscriptions
     lock.unlock()
 
-    for (peer, central) in snapshot {
-      drainNotifications(for: peer, to: central)
+    for (linkID, central) in snapshot {
+      drainNotifications(for: linkID, to: central)
     }
   }
 }

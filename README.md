@@ -65,7 +65,8 @@ each tab, and reaches Interfaces and Tools from Settings. iPad and Mac put every
 section in a sidebar. On the Mac, Settings lives in the standard
 **⌘,** window instead of the sidebar.
 
-RetiOS also has BLE mesh (phone-to-phone meshing with no RNode hardware), RNode
+RetiOS also has BLE mesh (meshing with nearby RetiOS, Columba and
+[ble-reticulum](https://github.com/torlando-tech/ble-reticulum) nodes, with no RNode hardware), RNode
 pairing over Bluetooth, a full Yggdrasil node (see [YGGDRASIL.md](YGGDRASIL.md)),
 and, on macOS, a daemon-client mode that attaches to a local `rnsd` when one is
 running.

@@ -25,8 +25,8 @@ import ReticulumSwift
 /// scan list: scan → connect → discover services → discover characteristics
 /// → detect firmware → online.
 ///
-/// A BLE mesh has no such device to pick—every nearby phone running this
-/// app *is* a peer, arriving and leaving on its own schedule. So there's
+/// A BLE mesh has no such device to pick—every nearby ble-reticulum device
+/// *is* a peer, arriving and leaving on its own schedule. So there's
 /// nothing to "connect to": the user simply switches meshing on, and from
 /// then on `CoreBluetoothMeshTransport` discovers and links with whoever it
 /// finds, fully automatically. This controller's job shrinks accordingly—it
@@ -131,16 +131,18 @@ final class BLEMeshController: NSObject {
     }
 
     let iface = BLEMeshInterface(name: "ble-mesh", transport: transport)
+    // Before starting: Transport can only register peers it's told about.
+    reticulumTransport?.register(interface: iface)
     do {
       try iface.start()
     } catch {
+      reticulumTransport?.deregister(interface: iface)
       state = .failed(error.localizedDescription)
       return
     }
 
     bleTransport = transport
     meshInterface = iface
-    reticulumTransport?.register(interface: iface)
     onInterfacesChanged?()
     state = .online
     startPeerPolling()
