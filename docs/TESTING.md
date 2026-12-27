@@ -128,6 +128,7 @@ Work through these after each significant change.
 - [ ] **RNode (BLE)** row navigates to the RNode scanner view
 - [ ] **Identity details** row navigates to the Identity detail view
 - [ ] **Known destinations** increments as announces arrive from the mesh
+- [ ] **Licenses** lists every component, and each row opens its full text
 
 ### Messages tab
 
