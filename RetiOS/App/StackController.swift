@@ -210,6 +210,7 @@ final class StackController {
   private static let backgroundNodeKey = "backgroundNodeEnabled"
   private static let propagationNodeKey = "propagationNodeHash"
   nonisolated private static let networkSettingsKey = "networkSettings"
+  nonisolated static let rpcKeyService = "dev.sprell.retios.rpckey"
 
   // MARK: - Network settings
 
@@ -227,6 +228,16 @@ final class StackController {
     var lrStampTimeout: Double?
     var prStampTimeout: Double?
     var deliveryStampValue: Double?
+    /// The daemon's `rpc_key`, as typed.
+    ///
+    /// Only the Mac app has a field for it.
+    var rpcKey: String?
+
+    /// `rpcKey` as bytes, or `nil` when it's blank or isn't hex.
+    var rpcKeyData: Data? {
+      let hex = rpcKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      return hex.isEmpty ? nil : Data(hexString: hex)
+    }
 
     /// Applies the settings to `stack` before any interface or destination exists.
     ///
@@ -257,16 +268,26 @@ final class StackController {
     didSet { Self.persistNetworkSettings(networkSettings, to: defaults) }
   }
 
-  nonisolated static func loadNetworkSettings(from defaults: UserDefaults) -> NetworkSettings {
+  nonisolated static func loadNetworkSettings(
+    from defaults: UserDefaults, rpcKeyService: String = rpcKeyService
+  ) -> NetworkSettings {
     guard let data = defaults.data(forKey: networkSettingsKey),
-      let settings = try? JSONDecoder().decode(NetworkSettings.self, from: data)
+      var settings = try? JSONDecoder().decode(NetworkSettings.self, from: data)
     else { return NetworkSettings() }
+    if settings.rpcKey == nil {
+      settings.rpcKey = IfacPassphraseStore.read("rpc_key", service: rpcKeyService)
+    }
     return settings
   }
 
+  /// Writes the settings with `rpcKey` in the Keychain, or in the JSON if the Keychain refuses it.
   nonisolated static func persistNetworkSettings(
-    _ settings: NetworkSettings, to defaults: UserDefaults
+    _ settings: NetworkSettings, to defaults: UserDefaults, rpcKeyService: String = rpcKeyService
   ) {
+    var settings = settings
+    if IfacPassphraseStore.write(settings.rpcKey, for: "rpc_key", service: rpcKeyService) {
+      settings.rpcKey = nil
+    }
     if let data = try? JSONEncoder().encode(settings) {
       defaults.set(data, forKey: networkSettingsKey)
     }
@@ -421,12 +442,16 @@ final class StackController {
     #if os(macOS)
     let useDaemon = offline ? false : await StackController.probeLocalDaemon()
     let socketPath: String? = nil
+    let rpcKey = networkSettings.rpcKeyData
     #else
     let useDaemon = false
     let socketPath = offline ? nil : await backgroundNodeSocket()
+    let rpcKey =
+      socketPath == nil
+      ? nil : SharedInstance.container.flatMap { try? SharedInstance.rpcKey(in: $0) }
     #endif
 
-    let stack = Reticulum(configuration: .init(storagePath: storage))
+    let stack = Self.makeStack(storage: storage, socketPath: socketPath, rpcKey: rpcKey)
     var clientInterface: LocalInterface?
     do {
       if useDaemon || socketPath != nil {
@@ -655,6 +680,19 @@ final class StackController {
       clientInterface?.stop()
       stack.stop()
     }
+  }
+
+  /// The app's stack, which calls the shared instance with `rpcKey`.
+  ///
+  /// The calls go to `socketPath`, or to the TCP port without one. A `nil` key derives one from
+  /// the app's own identity.
+  nonisolated static func makeStack(storage: URL, socketPath: String?, rpcKey: Data?)
+    -> Reticulum
+  {
+    Reticulum.rpcKey = rpcKey
+    var configuration = Reticulum.Configuration(storagePath: storage)
+    configuration.localSocketPath = socketPath
+    return Reticulum(configuration: configuration)
   }
 
   /// Connects to a shared instance and takes the client role before `stack.start()`.
@@ -1868,22 +1906,24 @@ final class StackController {
 
 // MARK: - IfacPassphraseStore
 
-/// IFAC passphrases in the Keychain, keyed by interface name.
+/// IFAC passphrases in the Keychain, keyed by interface name, and the RPC key in its own service.
 ///
 /// UserDefaults is in unencrypted backups, and on a Mac any process running as
 /// the user can read it. `ThisDeviceOnly` keeps the secret out of backups too.
 enum IfacPassphraseStore {
-  private static func query(_ name: String) -> [String: Any] {
+  static let service = "dev.sprell.retios.ifac"
+
+  private static func query(_ name: String, _ service: String) -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "dev.sprell.retios.ifac",
+      kSecAttrService as String: service,
       kSecAttrAccount as String: name,
       kSecUseDataProtectionKeychain as String: true,
     ]
   }
 
-  static func read(_ name: String) -> String? {
-    var query = query(name)
+  static func read(_ name: String, service: String = service) -> String? {
+    var query = query(name, service)
     query[kSecReturnData as String] = true
     var result: CFTypeRef?
     guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
@@ -1896,10 +1936,10 @@ enum IfacPassphraseStore {
   ///
   /// Returns whether the Keychain now holds exactly that value.
   @discardableResult
-  static func write(_ passphrase: String?, for name: String) -> Bool {
-    SecItemDelete(query(name) as CFDictionary)
+  static func write(_ passphrase: String?, for name: String, service: String = service) -> Bool {
+    SecItemDelete(query(name, service) as CFDictionary)
     guard let passphrase else { return true }
-    var query = query(name)
+    var query = query(name, service)
     query[kSecValueData as String] = Data(passphrase.utf8)
     query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
     return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
