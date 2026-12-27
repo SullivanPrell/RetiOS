@@ -337,7 +337,7 @@ extension AppTab {
 //
 // Presented once (gated on the `hasCompletedOnboarding` AppStorage flag) over
 // the whole app. Full-screen on iOS, a sized sheet on macOS. Composes existing
-// building blocks—`stack.setNodeDisplayName`, the shared `rnsQRImage`, and
+// building blocks—`stack.setNodeDisplayName`, the shared `rnsQRImageAsync`, and
 // `InterfaceDirectory` quick-add—into a 3-step welcome.
 
 private struct OnboardingPresenter: ViewModifier {
@@ -366,11 +366,7 @@ private struct OnboardingView: View {
 
   @State private var step = 0
   @State private var draftName = ""
-  /// Rendered once, off the main thread.
-  ///
-  /// Calling `rnsQRImage` inline in `body`
-  /// re-rendered the whole QR (including a fresh CIContext) on *every* body
-  /// evaluation—on the very first screen a new user ever sees.
+  /// Rendered once, off the main thread, because `body` runs many times.
   @State private var qrImage: Image?
 
   private let lastStep = 2

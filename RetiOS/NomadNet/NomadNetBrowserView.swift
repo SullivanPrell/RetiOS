@@ -428,14 +428,3 @@ struct FavoriteStarButton: View {
     try? context.save()
   }
 }
-
-// Standalone view (used by iPad sidebar detail pane).
-struct NomadNetBrowserView: View {
-  var body: some View {
-    NavigationStack {
-      NomadNetBrowserContent(isFullScreen: .constant(false))
-        .navigationTitle("NomadNet")
-        .rnsInlineNavigationTitle()
-    }
-  }
-}

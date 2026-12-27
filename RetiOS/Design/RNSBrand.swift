@@ -79,13 +79,6 @@ extension Color {
     Color(nsColor: .separatorColor)
     #endif
   }
-  static var rnsBorderStrong: Color {
-    #if canImport(UIKit)
-    Color(uiColor: .opaqueSeparator)
-    #else
-    Color(nsColor: .gridColor)
-    #endif
-  }
 
   // MARK: Text
 
@@ -102,7 +95,6 @@ extension Color {
   // MARK: Accent (RNS blue—from the AccentColor asset, light + dark)
 
   static var rnsAccent: Color { .accentColor }
-  static var rnsAccentBright: Color { .accentColor }
   /// Accent for surfaces carrying white text (4.8:1); the asset's accent is only
   /// 3.5:1 Light and 2.6:1 Dark under white, below the 4.5:1 minimum.
   static var rnsAccentFill: Color { Color(r: 0x1A, g: 0x73, b: 0xD0) }
@@ -1117,27 +1109,11 @@ private func rnsWrap(_ cg: CGImage) -> Image {
 }
 #endif
 
-/// Generates a crisp QR-code SwiftUI `Image` for `string`, or `nil` if Core
-/// Image is unavailable.
+/// Renders `string` as a QR code off the main thread, or returns `nil` without Core Image.
 ///
-/// Cross-platform (UIImage / NSImage under the hood).
-/// Render it with `.interpolation(.none).resizable()` to keep the modules sharp.
-///
-/// Results are cached, but a *cold* call still renders synchronously—never
-/// call this from a `body`. Prefer `rnsQRImageAsync` from a `.task`.
-func rnsQRImage(_ string: String, scale: CGFloat = 6) -> Image? {
-  #if canImport(CoreImage)
-  return rnsQRCGImage(string, scale: scale).map(rnsWrap)
-  #else
-  return nil
-  #endif
-}
-
-/// Renders the QR off the main thread, then hands back the `Image`.
-///
-/// QR generation cost ~170 ms of blocked main thread on first appearance—enough
-/// to stall the navigation push animation and swallow the first taps on
-/// the screen. Cache hits return without leaving the current thread.
+/// A first render takes about 170 ms, long enough to stall a navigation push on the main
+/// thread. Results are cached. Draw the image with `.interpolation(.none).resizable()` to keep
+/// its edges sharp.
 func rnsQRImageAsync(_ string: String, scale: CGFloat = 6) async -> Image? {
   #if canImport(CoreImage)
   return await Task.detached(priority: .userInitiated) {

@@ -40,8 +40,8 @@ private final class NomadNetAppAdapter: NomadNetworkAppProtocol {
 
 // MARK: - NomadNetController
 
-/// Drives NomadNetBrowserView and ChannelsView—owns the browser instance,
-/// the RRCManager, and publishes navigation + channel state to SwiftUI.
+/// Owns the browser and the `RRCManager`, and publishes their state to the NomadNet and
+/// Channels screens.
 @MainActor
 @Observable
 final class NomadNetController {

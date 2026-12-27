@@ -1083,17 +1083,6 @@ final class StackController {
     interfacesRevision &+= 1
   }
 
-  /// Register a newly built interface with the live transport, keeping the
-  /// Interfaces screen in sync.
-  ///
-  /// Every path that adds to `transport.interfaces`
-  /// must go through here (or call `noteInterfacesChanged()`)—see the
-  /// property's note on why an implicit refresh no longer exists.
-  func registerLiveInterface(_ iface: any Interface) {
-    transport?.register(interface: iface)
-    interfacesRevision &+= 1
-  }
-
   /// Signal that `transport.interfaces` changed through a controller that does its own registration
   /// (BLE Mesh and RNode).
   ///
