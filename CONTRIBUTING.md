@@ -37,7 +37,7 @@ enforces it (`-onlyUsePackageVersionsFromResolvedFile`), so a green `make ci`
 means a green CI:
 
 ```sh
-make ci        # reproducible build against the pinned lockfile (iOS Simulator) — run before pushing
+make ci        # reproducible build against the pinned lockfile (iOS Simulator and macOS) — run before pushing
 ```
 
 To move to newer package versions:

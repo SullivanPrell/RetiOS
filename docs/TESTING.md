@@ -26,7 +26,7 @@ open RetiOS.xcodeproj
 ```bash
 make test    # scripts/test.sh — RetiOSTests on an iOS Simulator
 make uitest  # scripts/uitest.sh — RetiOSUITests (catches @Environment injection traps)
-make ci      # scripts/ci.sh — the exact build GitHub Actions runs
+make ci      # scripts/ci.sh — the exact builds GitHub Actions runs
 ```
 
 `RetiOSTests` is 159 XCTest cases across seven suites, all pure-logic (no stack, no

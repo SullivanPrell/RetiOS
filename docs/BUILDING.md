@@ -126,7 +126,7 @@ Full certificate / provisioning / TestFlight / App Store walkthrough:
 ## 6. Verify before pushing
 
 ```sh
-make ci      # exactly what GitHub Actions runs: pinned-version iOS Simulator build
+make ci      # exactly what GitHub Actions runs: pinned-version iOS Simulator and macOS builds
 make test    # RetiOSTests on an iOS Simulator
 make uitest  # XCUITest suite
 ```
