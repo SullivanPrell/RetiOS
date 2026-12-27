@@ -15,26 +15,13 @@ import SwiftData
 
 /// Listens for LXMF delivery announces and upserts PeerEntity records.
 ///
-/// Transport calls `receivedAnnounce` from background threads, often in bursts
-/// (a busy mesh can deliver hundreds of `lxmf.delivery` announces per second).
-/// Writing one SwiftData save per announce would saturate the main thread—every
-/// save re-renders every `@Query` view—and the UI (including the
-/// keyboard / text entry) would starve and appear frozen.
+/// A busy mesh can deliver hundreds of announces per second, and each `save()` re-runs every
+/// `@Query` in the app. So this handler buffers announces in a lock-protected map where the last
+/// one wins, and flushes at most once per `flushInterval` with one fetch and one `save()`.
 ///
-/// To stay responsive under load this handler:
-///   1. Buffers announces in a lock-protected, last-wins map (cheap, any thread).
-///   2. Flushes the buffer at most once per `flushInterval`, doing a single bulk
-///      fetch + single `save()` for the whole batch. So a burst of hundreds of
-///      announces collapses into one inexpensive write per second.
-///
-/// The flush runs on a private serial queue against its own background
-/// `ModelContext`, NOT the main context. Coalescing alone still left a fetch +
-/// `save()` on the main thread once a second for as long as announces kept
-/// arriving—and because every `save()` re-runs every `@Query` in the app, the
-/// main thread was doing database work plus dependent view recomputation
-/// continuously under mesh traffic. That is what made typing feel bad on every
-/// screen, not just the ones showing peers. SwiftData merges the background
-/// save into the main context, so `@Query` views still update.
+/// The flush runs on a private serial queue with its own `ModelContext`, which keeps the database
+/// work off the main thread. SwiftData merges the save into the main context, so `@Query` views
+/// still update.
 final class LXMFPeerAnnounceHandler: AnnounceHandler {
   /// The announce aspect this handler subscribes to.
   public var aspectFilter: String? { "lxmf.delivery" }
@@ -138,9 +125,9 @@ final class LXMFPeerAnnounceHandler: AnnounceHandler {
 
   /// LXMF announce app_data is msgpack([display_name_bytes?, stamp_cost?, ...]).
   ///
-  /// Delegates to the canonical `displayNameFromAppData` from LXMF, which handles
-  /// both bin (.bytes) and legacy str (.string) first elements, plus plain-UTF-8
-  /// fallback for pre-0.5.0 announces.
+  /// Delegates to LXMF's `displayNameFromAppData`, which handles both bin (.bytes) and legacy str
+  /// (.string) first elements, and falls back to plain UTF-8 for announces from LXMF older than
+  /// 0.5.0.
   private static func extractDisplayName(from data: Data?) -> String? {
     displayNameFromAppData(data)
   }

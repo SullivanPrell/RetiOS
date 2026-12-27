@@ -243,12 +243,8 @@ extension ConversationSummary {
 /// Deduplicated list of conversations (latest message per peer), sorted newest-first.
 ///
 /// Loads the summaries off the main thread once, then re-reads only the conversations a save
-/// touches: with 20,000 messages, a full load takes about 650 ms of CPU and 110 MB.
-///
-/// An `@Query` over every message re-ran its fetch on every save in the app, including the
-/// background peer save each announce makes. With 20,000 stored messages and one peer save a
-/// second, that held the main thread for about 2.7 s of every 10 s while this tab sat behind
-/// whatever screen was open.
+/// touches. A full load of 20,000 messages takes about 650 ms of CPU and 110 MB, and an `@Query`
+/// over every message would repeat it on every save in the app.
 private struct ConversationListContent: View {
   let selection: Binding<String?>?
   @Environment(\.modelContext) private var context
@@ -384,12 +380,9 @@ private struct ConversationList: View {
     }
   }
 
-  /// Same match rule as the sibling Peers and Contacts lists: display name or
-  /// hash, case-insensitively.
+  /// Same match rule as the sibling Peers and Contacts lists: display name or hash, ignoring case.
   ///
-  /// Matching on the hash matters more here than in
-  /// those lists—a conversation with a peer that has never announced a name
-  /// has no other handle to search by.
+  /// The hash is the only handle for a peer that never announced a name.
   private func filtered(_ names: [String: String]) -> [ConversationSummary] {
     guard let q = RNSSearch.query(searchText) else { return summaries }
     return summaries.filter { RNSSearch.matches(q, name: names[$0.peerHash], hash: $0.peerHash) }
@@ -596,13 +589,10 @@ private struct ContactsContent: View {
   private var contacts: [PeerEntity]
   @State private var searchText = ""
 
-  /// The user asked for search on the *peers* lists, but a contact list is the
-  /// same shape and sits one segment away; omitting it here would be the more
-  /// surprising inconsistency.
+  /// Uses the same match rule as the sibling lists.
   ///
-  /// Same match rule as the sibling lists. Sorted here rather than in the query:
-  /// SwiftData can't sort by the computed `label`, and sorting by the announced
-  /// name files a contact saved as "Mom" under whatever name she announces.
+  /// Sorted here instead of in the query: SwiftData can't sort by the computed `label`, and sorting
+  /// by the announced name files a contact saved as "Mom" under whatever name she announces.
   private var filtered: [PeerEntity] {
     let sorted = contacts.sorted {
       $0.label.localizedStandardCompare($1.label) == .orderedAscending

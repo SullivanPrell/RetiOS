@@ -15,25 +15,13 @@ import ReticulumSwift
 
 // MARK: - BLEMeshController
 
-/// Manages the BLE mesh radio lifecycle and `BLEMeshInterface` registration—the
-/// BLE-mesh counterpart to `RNodeScannerController`.
+/// Runs the BLE mesh radio and registers its `BLEMeshInterface`.
 ///
-/// ## Why this state machine looks different from RNode's
-///
-/// `RNodeScannerController` walks through a multi-step pairing flow because
-/// it's connecting to *one specific piece of hardware* the user picks from a
-/// scan list: scan → connect → discover services → discover characteristics
-/// → detect firmware → online.
-///
-/// A BLE mesh has no such device to pick—every nearby ble-reticulum device
-/// *is* a peer, arriving and leaving on its own schedule. So there's
-/// nothing to "connect to": the user simply switches meshing on, and from
-/// then on `CoreBluetoothMeshTransport` discovers and links with whoever it
-/// finds, fully automatically. This controller's job shrinks accordingly—it
-/// owns enable/disable, surfaces Bluetooth-availability, and republishes
-/// `BLEMeshInterface.peerCount` for the UI. The actual peer table lives in
-/// `BLEMeshInterface`/`CoreBluetoothMeshTransport`, exactly as the RNode
-/// radio-config readout lives in `RNodeInterface`, not the scanner.
+/// `RNodeScannerController` pairs with one device the user picks from a scan list. A mesh has
+/// nothing to pick: once the user turns it on, `CoreBluetoothMeshTransport` links with every
+/// ble-reticulum device in range. So this controller only owns enable and disable, reports
+/// Bluetooth availability, and republishes `BLEMeshInterface.peerCount` for the UI. The peer table
+/// lives in the interface and the transport.
 @MainActor
 @Observable
 final class BLEMeshController: NSObject {

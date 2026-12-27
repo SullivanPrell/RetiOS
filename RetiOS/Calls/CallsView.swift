@@ -399,22 +399,13 @@ private struct CallRecordRow: View {
 
 // MARK: - Call hash → contact resolution
 
-/// Maps a hash surfaced by `CallsController` onto the `lxmf.delivery` hash that
-/// `PeerEntity.destinationHash` stores, so the other party can be saved as a
-/// contact.
+/// Maps a hash from `CallsController` to the `lxmf.delivery` hash that `PeerEntity.destinationHash`
+/// stores, so the other party can be saved as a contact.
 ///
-/// **An LXST call hash isn't a contact hash.** Two different 16-byte
-/// namespaces show up in this tab, both derived from the same remote Identity but
-/// not interchangeable:
-///
-///   * `lxst.telephony` destination hashes—what LXST announces carry, and what
-///     `LXSTPeer.destinationHash`, an inbound ring, and an outbound dial from
-///     the peers list hold.
-///   * `lxmf.delivery` destination hashes—the only thing `PeerEntity` accepts.
-///
-/// Writing a call hash straight into a `PeerEntity` would mint a contact whose
-/// address routes nowhere and whose messages could never be delivered, so every
-/// contact action here resolves first and is simply unavailable when it cannot.
+/// An LXST call hash isn't a contact hash. Both derive from the same remote identity, but
+/// `lxst.telephony` hashes come from LXST announces, inbound rings and dials, and `PeerEntity`
+/// accepts only `lxmf.delivery` hashes. A contact saved under a call hash could never receive a
+/// message, so every contact action resolves first and isn't offered when that fails.
 enum CallPeerResolver {
   /// The remote party's `lxmf.delivery` destination hash (hex), or nil when the
   /// link to a real Identity cannot be proven.
@@ -428,19 +419,13 @@ enum CallPeerResolver {
     forCallHash hash: Data,
     liveIdentity: Identity? = nil
   ) -> String? {
-    // Case 0—a call is on the line, so the link handshake has already
-    // proven the remote public key. This is the ONLY branch that works for
-    // an inbound call from a peer that hasn't announced LXST this session,
-    // which is precisely the caller a user most wants to save: their call
-    // hash doesn't recall.
+    // Case 0: a call is on the line, so the link handshake has proven the remote public key. It's
+    // the only branch that works for an inbound call from a peer that hasn't announced LXST this
+    // session, because that call hash doesn't recall.
     //
-    // This branch alone falls back to the unproven derivation. The other
-    // case requires an announce of the delivery destination (see
-    // `announcedDeliveryHash`), because it fires passively while a list is
-    // on screen. Here the identity is cryptographically verified and the
-    // user has explicitly asked to save this caller, so deriving their
-    // address is warranted even though whether they run LXMF at all is not yet
-    // knowable.
+    // Only this branch derives the address without an announce (see `announcedDeliveryHash`). The
+    // user explicitly asked to save a caller whose identity is verified, though whether they run
+    // LXMF isn't known yet.
     if let liveIdentity {
       return announcedDeliveryHash(for: liveIdentity)?.hexString
         ?? Destination.hash(
@@ -483,19 +468,10 @@ enum CallPeerResolver {
     }
   }
 
-  /// The identity's `lxmf.delivery` hash, but only if that destination has
-  /// actually been announced.
+  /// The identity's `lxmf.delivery` hash, but only if that destination has announced.
   ///
-  /// The derivation itself always succeeds—a destination hash is a pure
-  /// function of the identity and the name—so returning it unconditionally
-  /// mints an address for a node that may serve no LXMF at all. `rnphone`
-  /// (LXST's own console entry point) is exactly that: it constructs only an
-  /// `lxst.telephony` destination and never imports LXMF. Saving one of those
-  /// as a contact produced a permanent row in Messages ▸ Contacts for an
-  /// address nothing on the network answers, and neither list offers a delete.
-  ///
-  /// Recalling the derived hash is the proof: it succeeds only if that exact
-  /// destination was announced and ingested.
+  /// Deriving the hash always succeeds, even for a node that serves no LXMF, such as `rnphone`.
+  /// Recalling the derived hash proves that the destination announced.
   private static func announcedDeliveryHash(for identity: Identity) -> Data? {
     let derived = Destination.hash(
       identity: identity,

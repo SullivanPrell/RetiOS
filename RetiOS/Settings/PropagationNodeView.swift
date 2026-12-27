@@ -64,12 +64,8 @@ struct PropagationNodeView: View {
 
   private var inputSection: some View {
     Section {
-      // See RNSHashField: the string passed to `TextField(_:text:)` is a
-      // *label*, and macOS forms never put a label inside the field.
-      // Labelled "Propagation node", not "Node hash"—`currentSection`
-      // already renders a `LabeledContent("Node hash")`, and two rows
-      // reading "Node hash" with different meanings (what you are entering
-      // vs. what is saved) is worse than the bug being fixed.
+      // Labelled "Propagation node", because `currentSection` already shows a "Node hash" row for
+      // the saved value.
       RNSHashField(
         "Propagation node",
         prompt: "32 hex characters",

@@ -13,19 +13,11 @@
 import SwiftUI
 import NomadNet
 
-// The Micron page editor: source on one side, the app's real renderer on the
-// other.
+// The Micron page editor: source on one side, the rendered page on the other.
 //
-// iOS/iPadOS only, because `MicronSourceEditor` is—it wraps Runestone, which
-// is UIKit-only. See the header of MicronSourceEditor.swift for the full
-// constraint and for what a Mac version would take.
-//
-// The preview is deliberately `MicronView(page: MicronParser.parsePage(text))`—the
-// parser and renderer the Browse tab uses (NomadNetBrowserView.pageContent). Any
-// other preview would be a second renderer that could disagree with what a peer
-// sees, which is the one thing a page author cannot tolerate. MicronParser is
-// non-throwing and degrades silently on malformed input, so it is safe to run
-// against a half-typed document.
+// iOS and iPadOS only, because `MicronSourceEditor` is. The preview uses the same parser and
+// renderer as the Browse tab, so an author sees what a peer sees. MicronParser never throws, so it
+// can run on a half-typed document.
 struct MicronPageEditorView: View {
   let page: MicronPage
 
@@ -135,15 +127,11 @@ struct MicronPageEditorView: View {
 
   // MARK: - Content
 
-  /// The editor is ALWAYS mounted, and Preview mode collapses it to zero
-  /// width rather than removing it.
+  /// The editor is always mounted, and Preview mode collapses it to zero width.
   ///
-  /// A `switch` over the mode put `editor` in a different `_ConditionalContent`
-  /// branch per case, which is a different structural identity—so every
-  /// Edit↔Split↔Preview switch deallocated the Runestone `TextView` and built
-  /// a fresh one, dropping the caret, the scroll position, the keyboard and
-  /// the whole undo stack. Keeping one instance in one position is what makes
-  /// mode switching non-destructive.
+  /// A `switch` over the mode would give the editor a different structural identity in each case,
+  /// so every mode change would build a new Runestone `TextView` and lose the caret, the scroll
+  /// position and the undo stack.
   private var content: some View {
     HStack(spacing: 0) {
       editor
@@ -379,13 +367,9 @@ struct MicronPageEditorView: View {
 
   /// Debounced autosave.
   ///
-  /// There is no dirty flag and no unsaved-changes dialog:
-  /// this is a file the user is editing in place, and the whole feature is
-  /// worth less if a page they typed is not the page on disk.
-  ///
-  /// The debounce is capped. Restarting the timer on every keystroke means a
-  /// fast typist could go arbitrarily long with nothing on disk; after
-  /// `maxDebounce` from the first unsaved edit, the next keystroke saves.
+  /// The user edits the file in place, so there's no dirty flag and no unsaved-changes dialog. The
+  /// debounce is capped: after `maxDebounce` from the first unsaved edit, the next keystroke saves,
+  /// so a fast typist never goes long with nothing on disk.
   private func scheduleSave() {
     guard canSave else { return }
     let now = Date()
@@ -411,10 +395,8 @@ struct MicronPageEditorView: View {
 
   private func saveNow() {
     guard canSave else { return }
-    // Skip a write that would change nothing. Without this, simply opening
-    // a page wrote it back: `onChange(of: text)` sees the initial "" become
-    // the file's contents and schedules a save, which rewrote the file and
-    // bumped its modification date for a page the user only looked at.
+    // Skip a write that would change nothing. Opening a page also triggers `onChange(of: text)`,
+    // and saving then would bump the file's modification date.
     guard text != savedText else {
       firstUnsavedEdit = nil
       return
@@ -450,9 +432,7 @@ struct MicronPageEditorView: View {
 
 /// Wraps `MicronLinkSnippet`.
 ///
-/// All markup construction lives in that value type
-/// so it can be unit-tested—as `@State private` fields in here it was
-/// unreachable from a test, and it was wrong (see the `.page` case).
+/// That value type builds all the markup, so tests can reach it.
 struct MicronLinkBuilderSheet: View {
   @Environment(\.dismiss) private var dismiss
   let onInsert: (String) -> Void

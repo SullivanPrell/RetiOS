@@ -13,7 +13,7 @@ import LXMF
 import ReticulumSwift
 import UserNotifications
 
-/// LXMF in the background node (RI-09 phase 2, D5).
+/// LXMF in the background node.
 ///
 /// The extension runs the only router, as Sideband's Android service does. The app hands it
 /// requests as provider messages, and reads what it receives from files in the App Group
@@ -56,7 +56,7 @@ enum BackgroundMessaging {
     var propagationNode: String?
     /// The RRC rooms to keep connected, and the nickname to join them with.
     ///
-    /// Optional, so a config an older version wrote still decodes.
+    /// Optional, so a saved config without the key still decodes.
     var heldChats: [HeldHub]?
     var chatNickname: String?
   }

@@ -13,23 +13,14 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// The page library: the "Pages" section of the NomadNet tab.
+// The page library: the "Pages" section of the NomadNet tab. iOS and iPadOS only, because the
+// Micron editor it opens is (see MicronSourceEditor.swift).
 //
-// iOS/iPadOS only. The whole point of the library is the Micron editor it opens
-// into, and that editor is Runestone—UIKit-only, linked with XcodeGen
-// `destinationFilters: [iOS]` (see MicronSourceEditor.swift). Shipping the list
-// on the Mac would mean shipping a second-class editor behind it, so the section
-// is compiled out of the Mac slice entirely; `NomadSection` has no `.pages` case
-// there.
+// PagesContent has no NavigationStack of its own, so it fits in NomadNetContainerView's section
+// switcher.
 //
-// PagesContent is the inner content—no NavigationStack—so it slots into
-// NomadNetContainerView's section switcher alongside Browse / Peers / Favorites
-// / Channels, exactly like ChannelsContent.
-//
-// These are real `.mu` files in Python NomadNet's own directory layout (see
-// MicronPageStore), not database rows. That is what makes the relocatable root
-// work: the Files-app folder picker can point this at a shared NomadNet
-// `storage/pages` and edit pages that are already being served to peers.
+// Pages are real `.mu` files in Python NomadNet's directory layout, so the folder picker can point
+// at a NomadNet node's `storage/pages`.
 struct PagesContent: View {
   @Environment(MicronPageStore.self) private var store
   @Environment(NomadNetController.self) private var nomadNet

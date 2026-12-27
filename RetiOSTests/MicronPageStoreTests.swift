@@ -397,11 +397,9 @@ final class MicronPageStoreTests: XCTestCase {
     // A MicronPage is a plain struct, so a caller can forge one. Every
     // operation re-derives the URL from relativePath and re-checks it.
     let (store, root) = try makeStore()
-    // The victim lives in its own managed temp directory, NOT in `root`'s
-    // parent: that parent is the shared $TMPDIR, so the file survived every
-    // run and could collide with a parallel test process. `relativePath`
-    // still says "../outside.mu"—what is under test is that the store
-    // re-derives the URL from that string rather than trusting `url`.
+    // The victim lives in its own temporary directory, not in `root`'s parent, which is the shared
+    // $TMPDIR. `relativePath` still says "../outside.mu": the store must derive the URL from that
+    // string instead of trusting `url`.
     let outsideDir = try makeTempRoot()
     let victim = outsideDir.appending(path: "outside.mu")
     try writeRaw("do not touch", to: victim)
@@ -490,11 +488,8 @@ final class MicronPageStoreTests: XCTestCase {
 
     XCTAssertTrue(lines.contains { $0.hasPrefix(">") }, "needs a heading")
     XCTAssertTrue(lines.contains("-"), "needs a divider on its own line")
-    // `FT, not `F: six hex digits are the "T" form. The template used to say
-    // "`F00b8ff", which the parser reads as the THREE-nibble tag "00b" plus
-    // the literal text "8ff"—it rendered as "This page is 8ffMicron".
-    // MicronAuthoringTests asserts the whole template lints clean; this pins
-    // the specific tag.
+    // `FT, not `F: `F takes three hex digits, so six would leave three as text.
+    // MicronAuthoringTests checks that the whole template lints clean; this pins the specific tag.
     XCTAssertTrue(template.contains("`FT00b8ff"), "needs a 6-digit foreground colour tag")
     XCTAssertTrue(template.contains("`f"), "a colour tag must be reset")
     XCTAssertTrue(template.contains("`["), "needs a link")

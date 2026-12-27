@@ -10,17 +10,8 @@
 
 import Foundation
 
-// Pure markup construction for the editor's builder sheets.
-//
-// Split out of the sheets themselves so it can be tested. As `@State private`
-// fields inside a `View` this logic was unreachable from a test, and it is
-// exactly the logic worth testing: the sheets emit markup on the user's behalf,
-// so a mistake here is a mistake in every page anyone writes with them. Two real
-// bugs were found by testing these—a link form Python NomadNet rejects
-// outright, and values that truncate the construct they sit in.
-//
-// Both types are value types with defaults, so a caller builds one, sets what it
-// needs, and reads `snippet`.
+// Markup construction for the editor's builder sheets, kept out of the views so tests can reach it.
+// Both types are value types with defaults: build one, set what you need, and read `snippet`.
 
 // MARK: - Link
 
@@ -58,16 +49,10 @@ struct MicronLinkSnippet: Equatable {
   var url: String {
     switch kind {
     case .page:
-      // The leading ":" is required, not cosmetic. Python NomadNet's
-      // `Browser.retrieve_url` splits the URL on ":" and, given a single
-      // component, demands exactly 32 hex characters—so a bare
-      // "/page/about.mu" raises ValueError("Malformed URL") for every
-      // Python peer. ":/page/about.mu" takes the empty-first-component
-      // branch, which resolves against the node being browsed.
-      //
-      // RetiOS's own browser handles both forms (see
-      // NomadNetBrowserView.handleLink), so the bare form looked fine in
-      // the preview pane and was broken only for everyone else.
+      // The leading ":" is required. Python's `Browser.retrieve_url` splits the URL on ":" and
+      // reads a single component as a 32-digit hash, so a bare "/page/about.mu" raises
+      // ValueError("Malformed URL") for every Python peer. RetiOS's own browser accepts both forms,
+      // so the preview doesn't show the mistake.
       let path = target.hasPrefix("/") ? target : "/" + target
       return ":" + path
     case .anchor:

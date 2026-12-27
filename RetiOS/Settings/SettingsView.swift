@@ -33,23 +33,9 @@ struct SettingsView: View {
   @AppStorage("settingsPane") private var pane = "general"
   #endif
 
-  // NOTE: deliberately NOT wrapped in its own `NavigationStack` here.
-  //
-  // `SettingsView` is presented two different ways (see `RootView`):
-  //   - `TabRootView` (compact width): as a `TabView` tab, which provides no
-  //     navigation context of its own—the call site wraps it in
-  //     `NavigationStack { SettingsView() }`.
-  //   - `SidebarRootView` (regular width): as the `detail` of a
-  //     `NavigationSplitView`, which *already* manages its own navigation
-  //     stack for the detail column.
-  //
-  // Nesting a second `NavigationStack` inside `NavigationSplitView`'s detail
-  // produces a duplicated/stacked back button the moment you push a
-  // `NavigationLink` destination (exactly what this view's "Identity",
-  // "Interfaces", "RNode", "BLE Mesh", "Logs" links do)—the split view's
-  // own back-navigation chrome and the inner stack's back button both render.
-  // Owning the wrapper at each call site (mirroring `ToolsView`'s existing
-  // pattern) lets each presentation context supply exactly one stack.
+  // Not wrapped in its own `NavigationStack`. `TabRootView` wraps it at the call site, and
+  // `NavigationSplitView` already manages the detail column's stack for `SidebarRootView`. A second
+  // stack there shows two back buttons.
   #if os(macOS)
   /// Toolbar panes with nothing pushed, as HIG ▸ Settings asks of a Mac.
   ///

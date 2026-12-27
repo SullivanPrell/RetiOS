@@ -14,18 +14,15 @@ import XCTest
 
 @testable import RetiOS
 
-/// `swift_devel/bugs/020`, the RetiOS half (design D5): the 2 Hz sync poll exited only on
-/// `.done` or `.failed`—two states the library might never set—so a misbehaving callee hung
-/// the caller for the lifetime of the process.
+/// The app's 2 Hz sync poll ends even when the router never reaches `.done` or `.failed`.
 ///
-/// The library now bounds its own stalls
-/// (`cleanLinks(syncStallTimeout:)`), but this loop must terminate *independently of that*: a
-/// caller that can only stop when its callee behaves is the same class of fault one level up.
+/// The library bounds its own stalls (`cleanLinks(syncStallTimeout:)`), but this loop must not
+/// depend on that.
 @MainActor
 final class SyncPollBoundTests: XCTestCase {
 
-  /// A router that never reaches a terminal transfer state: freshly built, no propagation
-  /// node configured, state parked at `.idle`—exactly what the poll saw in `bugs/020`.
+  /// A router that never reaches a terminal transfer state: freshly built, with no propagation node
+  /// configured, parked at `.idle`.
   private func stuckRouter() -> LXMRouter {
     LXMRouter(transport: Transport())
   }

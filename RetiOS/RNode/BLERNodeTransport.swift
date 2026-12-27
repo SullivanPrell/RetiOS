@@ -34,14 +34,10 @@ final class BLERNodeTransport: NSObject {
   // RNodeTransport requirement
   var byteHandler: (@Sendable (Data) -> Void)?
 
-  /// RNodeTransport requirement: the interface's device-loss surface.
+  /// Reports device loss to the interface.
   ///
-  /// Required by the protocol rather than defaulted, because a transport that cannot report
-  /// loss leaves its interface Up over a dead radio forever (`bugs/058`). CoreBluetooth
-  /// already delivers the signal—a write attempted on a disconnected peripheral, or a
-  /// notify that fails—so this is a matter of forwarding what the framework says instead of
-  /// dropping it. `RNodeInterface` reacts by going offline and redialling, which is what the
-  /// scanner previously did by hand for disconnects it happened to observe.
+  /// The protocol requires it, because an interface whose transport can't report loss stays Up over
+  /// a dead radio. `RNodeInterface` reacts by going offline and redialing.
   var onTransportError: (@Sendable (Error) -> Void)?
 
   private let peripheral: CBPeripheral

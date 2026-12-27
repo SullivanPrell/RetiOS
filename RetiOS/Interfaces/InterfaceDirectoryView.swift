@@ -127,9 +127,8 @@ struct InterfaceDirectorySheet: View {
     addedNames.contains(entry.name) || stack.savedInterfaces.contains { $0.name == entry.name }
   }
 
-  // `isLoading` was removed: the overlay already uses `entries.isEmpty && loadError == nil`
-  // as the loading sentinel. Keeping a separate Bool caused 4 @State mutations per load
-  // cycle, which destabilised UISearchController (ViewBridge termination warnings).
+  // The overlay treats `entries.isEmpty && loadError == nil` as loading. A separate `isLoading`
+  // flag would add state changes that destabilize UISearchController.
   private func load(force: Bool = false) async {
     guard force || entries.isEmpty else { return }
     if force { loadError = nil }

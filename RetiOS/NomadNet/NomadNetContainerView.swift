@@ -75,14 +75,8 @@ struct NomadNetContainerView: View {
 
 /// The NomadNet tab's segments.
 ///
-/// `.pages` is **iOS/iPadOS only**. The Micron page editor is built on
-/// Runestone, a UIKit-only code editor (see MicronSourceEditor.swift); the Mac
-/// had no equivalent surface, so rather than ship a degraded one the section is
-/// compiled out of the Mac slice entirely. Omitting the *case*—not just the
-/// picker entry—is what makes it unreachable by construction: `allCases` has
-/// no `.pages` on macOS, so the DEBUG `-startSection pages` launch argument
-/// matches nothing there and falls through to `.browse` rather than selecting a
-/// segment with no content behind it.
+/// `.pages` is iOS and iPadOS only, because the Micron editor is (see MicronSourceEditor.swift).
+/// Without the case on macOS, nothing there can select it, including `-startSection pages`.
 enum NomadSection: String, Hashable, CaseIterable {
   case browse, peers, favorites
   #if os(iOS)

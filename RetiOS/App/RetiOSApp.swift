@@ -36,41 +36,23 @@ struct RetiOSApp: App {
   @State private var stack: StackController
   @State private var calls = CallsController()
   @State private var nomadNet = NomadNetController()
-  // Owned here (not as a per-view @StateObject in BLEMeshView) so the mesh
-  // radio—and the UI state that reflects it—survives navigation. A
-  // view-scoped controller would be torn down and recreated every time the
-  // user left and returned to the BLE Mesh screen: the radio it started
-  // would keep running (registered with `stack.transport`), but the fresh
-  // controller would show "Off"/0 peers, and re-toggling would spin up a
-  // *second*, conflicting CoreBluetooth stack on top of the first.
+  // App-scoped so the mesh radio and the UI state that reflects it survive navigation. A
+  // view-scoped controller would leave its radio running, show "Off" when the user returns, and
+  // start a second CoreBluetooth stack on the next toggle.
   @State private var bleMesh = BLEMeshController()
-  // Owned here for the same reason as `bleMesh`, and for a sharper one: a
-  // connected RNode registers a live `RNodeInterface` with `Transport`, and
-  // `Transport.interfaces` holds it strongly. As a view-scoped `@State` the
-  // controller died when the user navigated away from the RNode screen—taking
-  // its `CBCentralManager` (and therefore the disconnect callback that
-  // calls `teardown()`) with it, while the now-dead interface stayed
-  // registered forever. Transport kept selecting it for outbound traffic that
-  // silently went nowhere. App-scoped, the controller outlives navigation, so
-  // teardown always runs and the interface is always deregistered.
-  // Launch creates its `CBCentralManager` only when Bluetooth is already
-  // authorized (`restoreCentral()`), so launch raises no permission prompt.
-  @State private var rnode: RNodeScannerController
-  // The Micron page library. App-scoped rather than owned by PagesContent: it
-  // holds a security-scoped resource open when the user has pointed it at a
-  // folder outside the container (a live NomadNet node's storage/pages, say),
-  // and a view-scoped store would drop that access every time the section
-  // switcher rebuilt the view—the same class of bug the two controllers
-  // above document.
+  // App-scoped because `Transport.interfaces` holds the connected `RNodeInterface` strongly. A
+  // view-scoped controller would take its `CBCentralManager`, and the disconnect callback that
+  // calls `teardown()`, with it, and Transport would keep routing to a dead interface.
   //
-  // iOS-only, because the Pages section is (Runestone is UIKit-only—see
-  // MicronSourceEditor.swift). Not merely unused on the Mac: `init()` calls
-  // `reload()`, which calls `ensureRootExists()`, which *creates*
-  // Documents/nomadnet/pages. Keeping it cross-platform would mkdir a page
-  // library on every Mac launch for a UI that does not exist there. Nothing
-  // reachable on macOS reads `MicronPageStore` from the environment, so
-  // dropping the injection below cannot trap the way a missing model
-  // otherwise would.
+  // Launch creates the `CBCentralManager` only when Bluetooth is already authorized
+  // (`restoreCentral()`), so launch raises no permission prompt.
+  @State private var rnode: RNodeScannerController
+  // The Micron page library. App-scoped because it can hold a security-scoped resource open for a
+  // folder outside the container, which a view-scoped store would drop each time the section
+  // switcher rebuilt the view.
+  //
+  // iOS only, like the Pages section (Runestone needs UIKit). `init()` creates
+  // `Documents/nomadnet/pages`, which a Mac has no use for.
   #if os(iOS)
   @State private var pageStore = MicronPageStore()
   #endif
@@ -111,19 +93,12 @@ struct RetiOSApp: App {
 
   /// Injects every app-owned model plus the shared container and theme.
   ///
-  /// Applied to BOTH scenes deliberately. The macOS Settings (⌘,) scene used
-  /// to inject only three of the six models—safe at the time, because no
-  /// view reachable from it read the others, but `@Environment(T.self)` is
-  /// non-optional and *traps* when the type is absent. One future line under
-  /// RNS Tools or Identity reading `nomadNet` would have become a crash that
-  /// compiles clean, passes tests, and reproduces only in the Preferences
-  /// window. Injecting a model no view reads is free (it creates no
-  /// observation dependency), so there is no reason to keep the scenes apart.
+  /// Both scenes use it, including the macOS Settings scene. `@Environment(T.self)` traps when the
+  /// type is absent, so a scene that skipped a model would crash as soon as one of its views read
+  /// it. Injecting a model that no view reads costs nothing.
   ///
-  /// The split below is by PLATFORM, not by scene, and it is the only kind of
-  /// omission that is safe here: `MicronPageStore` does not exist on macOS at
-  /// all, so no macOS view can read it and the trap above is unreachable. Both
-  /// scenes still get identical environments on whichever platform they run.
+  /// `MicronPageStore` is the one exception: it doesn't exist on macOS, so no macOS view can read
+  /// it.
   private func appEnvironment<C: View>(_ content: C) -> some View {
     let shared =
       content
@@ -206,10 +181,8 @@ struct RetiOSApp: App {
             }
             rnode.setup(transport: transport)
 
-            // An offline UI-test run must stay off the air and off
-            // the radios: enabling BLE mesh here would raise the
-            // system Bluetooth dialog on the developer's own Mac,
-            // which an unattended test must never do.
+            // An offline UI-test run must not raise the system Bluetooth dialog, which enabling BLE
+            // mesh would do.
             if !StackController.isOfflineUITestRun {
               if bleMesh.enableOnStart {
                 let name = stack.nodeDisplayName.isEmpty ? "RetiOS" : stack.nodeDisplayName
@@ -336,18 +309,12 @@ struct RetiOSApp: App {
 // MARK: - macOS application delegate
 
 #if os(macOS)
-/// Keeps the Reticulum stack running without a window, and stops it before
-/// the process exits.
+/// Keeps the Reticulum stack running without a window, and stops it before the process exits.
 ///
-/// `-[NSApplication terminate:]` ends in `exit()`, which runs every static
-/// destructor in the image. The embedded i2pd keeps its router (netDb,
-/// transports, tunnels) in dylib-scope C++ singletons served by a dozen of its
-/// own threads, so an exit that hasn't stopped i2pd first destroys those
-/// singletons *underneath* live threads—a use-after-destruction that shows up
-/// as a SIGSEGV in `i2p::tunnel::Tunnels::Run` on the way out. Stopping the
-/// stack first (`Reticulum.stop()` → `I2PInterface.stop()` → `C_StopI2P`) joins
-/// those threads while they're still healthy, and also lets i2pd flush its netDb
-/// and drop its leaseSets instead of leaving them stale on the I2P network.
+/// `-[NSApplication terminate:]` ends in `exit()`, which runs every static destructor. The embedded
+/// i2pd keeps its router in C++ singletons that its own threads use, so an exit without stopping
+/// i2pd first crashes in `i2p::tunnel::Tunnels::Run`. Stopping the stack first joins those threads,
+/// and lets i2pd flush its netDb and drop its leaseSets.
 @MainActor
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
 

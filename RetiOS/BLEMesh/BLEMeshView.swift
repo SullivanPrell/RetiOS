@@ -17,23 +17,14 @@ import UIKit
 
 // MARK: - BLEMeshView
 
-/// Status & control screen for the BLE mesh radio—the BLE-mesh counterpart
-/// to `RNodeView`.
+/// Status and control screen for the BLE mesh radio.
 ///
-/// Where `RNodeView` walks the user through scanning for and connecting to
-/// one specific piece of hardware, BLE Mesh has nothing to pick: it's a
-/// single on/off toggle. Once enabled, `BLEMeshController` brings up dual-role
-/// CoreBluetooth and `CoreBluetoothMeshTransport` links with whoever it finds,
-/// fully automatically—so this view's job is simply to surface that state
-/// (on/off/unavailable/failed) and a live peer count, mirroring the
-/// "Active interfaces" / radio-readout style used elsewhere in Settings.
+/// There's nothing to pair with, so it's one toggle, the current state (on, off, unavailable or
+/// failed) and a live peer count.
 struct BLEMeshView: View {
   @Environment(StackController.self) private var stack
-  // Owned at the app level (see `RetiOSApp`) and shared via the environment
-  //—not a per-view @State controller. The mesh radio must keep running (and
-  // this view must keep reflecting its real state) whether or not the user
-  // is currently looking at this screen; a view-scoped controller would be
-  // torn down on navigation while its radio kept running headless beneath it.
+  // Owned at the app level (see `RetiOSApp`), because the radio keeps running when the user leaves
+  // this screen.
   @Environment(BLEMeshController.self) private var controller
 
   var body: some View {
@@ -132,17 +123,9 @@ struct BLEMeshView: View {
 
   @ViewBuilder
   private var stateIcon: some View {
-    // NOTE: there is no "bluetooth" SF Symbol—Apple ships none of
-    // `bluetooth`/`bluetooth.circle`/`bluetooth.circle.fill`/`bluetooth.slash`
-    // (likely a Bluetooth-SIG trademark/licensing restriction on the rune);
-    // referencing them silently renders nothing, which is what was here.
-    //
-    // `personalhotspot` is the closest *real* glyph to the original intent:
-    // a deliberately distinct family from `antenna.radiowaves.left.and.right`
-    // (`RNodeView`'s LoRa-radio icons, and "Manage Interfaces" in Settings),
-    // so this screen—specifically about the BLE radio—still reads at a
-    // glance as a different kind of radio. Mirrors `RNodeView`'s online/idle
-    // pairing: filled circle while active, plain outline while idle.
+    // SF Symbols has no Bluetooth glyph, and a missing name renders nothing. `personalhotspot` is
+    // the closest, and it's distinct from the antenna icon that the LoRa radio uses. Like
+    // `RNodeView`, filled while active and outlined while idle.
     switch controller.state {
     case .online:
       Image(systemName: "personalhotspot.circle.fill")

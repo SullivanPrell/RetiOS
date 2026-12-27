@@ -12,8 +12,8 @@ import Foundation
 import LXMF
 import ReticulumSwift
 
-/// The background node's LXMF router (RI-09 phase 2, D5): the only one while the app attaches
-/// through the node, so the user's delivery destination has one owner.
+/// The background node's LXMF router: the only one while the app attaches through the node, so the
+/// user's delivery destination has one owner.
 ///
 /// It writes what it receives to the App Group inbox and each outbound state change to
 /// `states`, and the app imports both. `@unchecked Sendable`: the router calls back from

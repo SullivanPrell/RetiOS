@@ -9,20 +9,14 @@
 //===----------------------------------------------------------------------===//
 
 import Foundation
+// RetiOS's Yggdrasil network extension.
 //
-//  PacketTunnelProvider.swift
-//  YggdrasilTunnel—RetiOS's Yggdrasil network extension.
+// Runs the yggdrasil-go engine (Yggdrasil.xcframework) in a packet tunnel, so the device gets a
+// Yggdrasil IPv6 address. The tunnel routes only 0200::/7. Reticulum reaches Yggdrasil peers over
+// ordinary TCP and Backbone interfaces.
 //
-//  Runs the embedded yggdrasil-go engine (Yggdrasil.xcframework) inside a
-//  Packet Tunnel Provider so the device gains a real Yggdrasil IPv6 presence
-//  (split-tunnel, 0200::/7 only—normal traffic is untouched). RetiOS's
-//  Reticulum stack then rides over that IPv6 exactly like any TCP/Backbone
-//  interface—wire-compatible with Python RNS-over-Yggdrasil nodes.
-//
-//  Ported from the official yggdrasil-network/yggdrasil-ios PacketTunnelProvider
-//  (BSD/MIT), adapted for RetiOS: the extension reads the config JSON straight
-//  from the VPN profile's providerConfiguration and hands it to the engine.
-//
+// Ported from yggdrasil-network/yggdrasil-ios PacketTunnelProvider (BSD/MIT). The config JSON comes
+// from the VPN profile's providerConfiguration.
 import NetworkExtension
 import ReticulumSwift
 import UserNotifications
@@ -35,12 +29,11 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
   /// Whether the engine started; it isn't queried otherwise.
   private var yggdrasilRunning = false
 
-  /// The shared instance the app attaches to over the App Group socket (RI-09), and how its
-  /// start went.
+  /// The shared instance the app attaches to over the App Group socket, and how its start went.
   private var instance: InstanceConnection?
   private var instanceStatus = "not started"
-  /// The LXMF router that owns the user's delivery destination (RI-09 phase 2), and the timer
-  /// that runs its schedule.
+  /// The LXMF router that owns the user's delivery destination, and the timer that runs its
+  /// schedule.
   private var messaging: BackgroundRouter?
   private var schedule: DispatchSourceTimer?
   /// Builds, hangs up and redials the gateways in order, so a short wake can't leave one
@@ -143,7 +136,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
   // MARK: - Sleep
 
-  /// Hangs up the gateways, whose mesh traffic keeps the phone awake (RI-09).
+  /// Hangs up the gateways, whose mesh traffic keeps the phone awake.
   ///
   /// Yggdrasil's peers stay connected.
   override func sleep(completionHandler: @escaping () -> Void) {
@@ -179,7 +172,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     }
     let request = String(data: messageData, encoding: .utf8)
     if request == "instance" {
-      // The footprint counts against the extension's limit, about 50 MiB (RI-09 step 7).
+      // The footprint counts against the extension's limit, about 50 MiB.
       let footprint = Self.footprint().map { String(format: "; %.1f MB", Double($0) / 1e6) } ?? ""
       let sleeps = "; slept \(messaging?.sleeps ?? 0)x"
       completionHandler?((instanceStatus + footprint + sleeps).data(using: .utf8))

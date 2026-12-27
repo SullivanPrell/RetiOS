@@ -12,29 +12,23 @@ import Foundation
 import NomadNet
 import ReticulumSwift
 
-/// Production NomadNetBrowser subclass that performs real page requests
-/// over live RNS Links.
+/// A NomadNetBrowser that requests pages over live RNS links.
 ///
-/// Protocol (mirrors Python Browser.request_page):
-///   1. Check transport has a path to the destination hash.
-///   2. If missing, request a path and *wait* for it to resolve (up to
-///      `firstHopTimeout + timeout`) before proceeding, asking again while it waits.
-///   3. Recall the remote identity, build an outbound Destination.
-///   4. Reuse the page link while it is active and the request goes to the same
-///      node, as `Browser.__load` does (Browser.py:1952-1956); otherwise tear it
-///      down and initiate a new one. Partials get their own links, one per node,
-///      never identified (Browser.py:1304-1324).
-///   5. Once established, call link.request(path:nativeValue:) with the field/var
-///      map INLINE (so a Python node reads it as a dict—see swift_devel/bugs/008;
-///      the old encode()+data: path double-packed it).
-///   6. Hand response bytes to handleResponse(_:url:) for Micron parsing.
+/// The steps mirror Python `Browser.request_page`:
 ///
-/// Threading: every entry point is only ever invoked from `NomadNetController`
-/// (a `@MainActor` type), so it runs on the main thread. The path-wait poll and
-/// every link callback are scheduled back onto the main queue, keeping every
-/// `Transport` access on the same thread as the initial call (Transport is not
-/// internally serialized) and letting the link and request state be read and
-/// written without a lock.
+/// 1. Check that transport has a path to the destination hash.
+/// 2. If not, request one and wait up to `firstHopTimeout + timeout`, asking again while it waits.
+/// 3. Recall the remote identity and build an outbound Destination.
+/// 4. Reuse the page link while it's active and the request goes to the same node
+///    (Browser.py:1952-1956). Otherwise tear it down and open a new one. Partials get their own
+///    links, one per node, that never identify (Browser.py:1304-1324).
+/// 5. Call `link.request(path:nativeValue:)` with the field and variable map inline, so a Python
+///    node reads it as a dict.
+/// 6. Hand the response bytes to `handleResponse(_:url:)` for Micron parsing.
+///
+/// Everything runs on the main thread. `NomadNetController`, a `@MainActor` type, is the only
+/// caller, and the path wait and every link callback go back to the main queue. So the link and
+/// request state needs no lock.
 final class ReticulumNomadNetBrowser: NomadNetBrowser {
 
   private weak var transport: Transport?
@@ -46,15 +40,12 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
   /// Nil → can never identify (always anonymous).
   private let appIdentity: Identity?
 
-  /// Per-node "identify on connect" predicate, mirroring Python NomadNet's
+  /// Whether to identify to a node when its link comes up, mirroring Python's
   /// `directory.should_identify_on_connect(destination_hash)`.
   ///
-  /// Called at link
-  /// establishment with the node's destination hash; return `true` to reveal
-  /// the local identity to that node ("log in"). Nil / `false` → browse anonymously.
-  /// Backed by a persisted per-node toggle in `NomadNetController`, so the
-  /// answer is always fresh for whichever node is actually being contacted—correct
-  /// for navigate, back/forward and reload alike (no pushed state).
+  /// Called with the node's destination hash. `true` reveals the local identity to that node;
+  /// `false` or no closure browses anonymously. `NomadNetController` saves the choice for each
+  /// node.
   var shouldIdentify: ((Data) -> Bool)?
 
   /// How often to re-check `hasPath` while waiting for a path to resolve.
@@ -65,9 +56,8 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
 
   /// Bumped on every page request.
   ///
-  /// A page request still waiting on its path or its response compares against
-  /// this and drops its result if the user has since navigated elsewhere—so a
-  /// late answer can't clobber a newer page.
+  /// A request compares against this and drops its result if the user has navigated elsewhere, so a
+  /// late answer can't replace a newer page.
   private var currentGeneration = 0
 
   /// The link pages and downloads go over.
@@ -155,11 +145,11 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
 
   /// Waits for a path when there is none, then sends the request.
   ///
-  /// Python stops at the first failure and leaves the reader to reload. This tries once more over
-  /// a fresh path and link, which is what a reload gets, when nothing answered on the first link.
+  /// When nothing answers on the first link, it tries once more over a fresh path and link, which
+  /// is what a reload gets. Python stops at the first failure and leaves the reader to reload.
   ///
-  /// A `generation` that is no longer current abandons the wait. `value` replaces the
-  /// field and variable map, for a request that isn't a page.
+  /// A `generation` that isn't current abandons the wait. `value` replaces the field and variable
+  /// map, for a request that isn't a page.
   private func send(
     _ url: NomadNetURL,
     fields: [String: String],
@@ -263,10 +253,8 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     pending.canResend =
       !partial && link.status == .active && fields.isEmpty && url.variables.isEmpty
 
-    // Build the request data as an INLINE msgpack map and submit it via the
-    // nativeValue overload—NOT encode()+data:, which re-wraps the already-packed
-    // Data as a msgpack .bytes value (double-packing), so a Python NomadNet node
-    // reads bytes instead of a dict and drops every field/var. See bugs/008.
+    // Submit the map through `nativeValue`. The `data:` overload would pack the already packed
+    // bytes again, and a Python node drops every field when it reads bytes instead of a dict.
     let requestValue =
       value ?? NomadNetBrowser.encodeValue(fields: fields, variables: url.variables) ?? .nil
     let start: (Link) -> Void = { [weak self] l in
@@ -336,13 +324,10 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     link.onEstablished = { [weak self] l in
       DispatchQueue.main.async {
         guard let self else { return }
-        // Identify the page link to the node ONLY when the per-node toggle is
-        // set, exactly like Python's Browser (which identifies solely when
-        // `should_identify_on_connect(destination_hash)` is true)—never
-        // unconditionally, which would leak the user's identity to every node
-        // they browse. Partial links never identify. Best-effort: a node that
-        // doesn't require identity still serves, and a genuine failure surfaces
-        // via the request path.
+        // Identify only when the per-node toggle is set, like Python's
+        // `should_identify_on_connect(destination_hash)`. Identifying every time would give the
+        // user's identity to every node they browse. Partial links never identify. This is best
+        // effort: a failure surfaces through the request.
         if !partial, self.shouldIdentify?(destHash) == true, let identity = self.appIdentity {
           try? l.identify(as: identity)
         }

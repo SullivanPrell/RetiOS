@@ -9,16 +9,9 @@
 //===----------------------------------------------------------------------===//
 
 import Combine
-//
-//  YggdrasilVPNManager.swift
-//  RetiOS
-//
-//  Drives the YggdrasilTunnel packet-tunnel extension: creates/updates the VPN
-//  profile that carries the node config, starts/stops the tunnel, and polls the
-//  running engine over the NE IPC channel for live status (address, subnet,
-//  public key, peers). Adapted from the reference yggdrasil-ios
-//  CrossPlatformAppDelegate into a SwiftUI-friendly ObservableObject.
-//
+// Drives the YggdrasilTunnel packet-tunnel extension: creates and updates the VPN profile that
+// carries the node config, starts and stops the tunnel, and polls the engine for its address,
+// subnet, public key and peers. Adapted from yggdrasil-ios CrossPlatformAppDelegate.
 import Foundation
 import NetworkExtension
 import Observation
@@ -71,7 +64,7 @@ final class YggdrasilVPNManager {
   private(set) var publicKey: String?
   private(set) var peers: [YggdrasilPeerInfo] = []
   private(set) var lastError: String?
-  /// The extension's shared-instance state and whether the app reached it (RI-09, debug only).
+  /// The extension's shared-instance state and whether the app reached it (debug only).
   private(set) var instanceProbe: String?
   /// True once the VPN profile has been located (or created).
   private(set) var isConfigured: Bool = false
@@ -169,8 +162,8 @@ final class YggdrasilVPNManager {
     manager.protocolConfiguration = proto
     manager.localizedDescription = "RetiOS"
     manager.isEnabled = true
-    // iOS restarts the background node after a reboot, a jetsam kill or a network change
-    // (RI-09 step 5). A user who disconnects it in Settings turns this off.
+    // iOS restarts the background node after a reboot, a jetsam kill or a network change. A user
+    // who disconnects it in Settings turns this off.
     manager.onDemandRules = sharedInstance ? [NEOnDemandRuleConnect()] : nil
     manager.isOnDemandEnabled = sharedInstance
 
@@ -286,8 +279,7 @@ final class YggdrasilVPNManager {
     try? session.sendProviderMessage(Data("retry".utf8), responseHandler: nil)
   }
 
-  /// Asks the background node's LXMF router (RI-09 phase 2); `nil` when the tunnel doesn't
-  /// answer.
+  /// Asks the background node's LXMF router; `nil` when the tunnel doesn't answer.
   func request(_ request: BackgroundMessaging.Request) async -> BackgroundMessaging.Reply? {
     guard let session = manager?.connection as? NETunnelProviderSession,
       let message = try? JSONEncoder().encode(request)

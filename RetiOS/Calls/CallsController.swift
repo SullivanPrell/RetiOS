@@ -65,17 +65,12 @@ struct LXSTPeer: Identifiable {
 
 /// Manages the LXST audio call lifecycle.
 ///
-/// As of the C2 interop fix this is a thin coordinator over LXSTSwift's
-/// `Telephone`, rather than a hand-rolled link flow. `Telephone` owns the
-/// signalling handshake (AVAILABLE → identify → RINGING → CONNECTING →
-/// ESTABLISHED), profile negotiation, and the audio pipeline; it talks to the
-/// `lxst.telephony` destination—the *same* aspect a Python `rnphone`/LXST node
-/// uses—so RetiOS calls now interoperate with Python endpoints. (The previous
-/// implementation used a non-standard `lxst.call` aspect and exchanged no
-/// signalling, so it could only ever call another copy of itself.)
+/// A thin coordinator over LXSTSwift's `Telephone`, which owns the signalling handshake (AVAILABLE
+/// → identify → RINGING → CONNECTING → ESTABLISHED), profile negotiation and the audio pipeline.
+/// `Telephone` talks to the `lxst.telephony` destination, the same aspect Python `rnphone` uses.
 ///
-/// This controller maps `Telephone`'s callbacks onto the `@Published` UI state
-/// and supplies the platform audio backend + microphone-permission gating.
+/// This controller maps `Telephone`'s callbacks onto the UI state, and supplies the platform audio
+/// backend and the microphone permission.
 @MainActor
 @Observable
 final class CallsController {

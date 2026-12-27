@@ -12,42 +12,22 @@ import Foundation
 
 /// A source-range lexer and linter for Micron markup.
 ///
-/// `NomadNet.MicronParser.parse` already understands Micron perfectly well, but it
-/// returns `[MicronNode]` and **no node carries a source offset**. An editor needs
-/// the opposite of an AST: it needs to know that *these UTF-16 units* are a link
-/// URL. So this file re-walks the same grammar and emits ranges instead of nodes.
+/// `NomadNet.MicronParser.parse` returns nodes with no source offsets, and an editor needs ranges.
+/// So this walks the same grammar and emits UTF-16 ranges. Each branch that isn't obvious cites the
+/// `MicronParser.swift` behavior it mirrors: update both together.
 ///
-/// That makes it a second implementation of one grammar, which is a maintenance
-/// hazard—so every non-obvious branch below cites the exact behaviour in
-/// `MicronParser.swift` it is mirroring. When the parser changes, these comments
-/// are the diff list.
-///
-/// Two things worth knowing before reading further:
-///
-/// 1. **The parser's header doc is wrong about the escape prefix.** It claims a
-///    leading `\` makes "the remainder rendered literally (no further markup)".
-///    It does not: `makeOutput` starts with `var escape = preEscape`, and the
-///    very first character processed clears `escape` whatever it is. So a leading
-///    backslash escapes exactly *one* character—the first—and the rest of the
-///    line is parsed for tags as normal.
-///
-/// 2. **Only literal mode and table mode change tokenization.** The style
-///    toggles (bold/italic/underline/color/alignment) bleed across lines, but
-///    they never affect what is or isn't a token, so this lexer ignores them
-///    entirely. `MicronLinter` runs its own tiny pass for the one rule that does
-///    need them (a toggle left open at EOF).
+/// - A leading `\` escapes one character, not the whole line. `makeOutput` starts with `escape =
+///   preEscape`, and the first character clears it.
+/// - Only literal mode and table mode change the tokens. Style toggles carry across lines but don't
+///   affect what a token is, so the lexer ignores them. `MicronLinter` tracks them for its rule
+///   about a toggle left open at the end of the file.
 
 // MARK: - Tokens
 
-/// Lexical classes an editor cares about.
+/// Lexical classes an editor cares about: ranges to color, not `MicronNode` semantics.
 ///
-/// Deliberately *not* a mirror of
-/// `MicronNode`—these are ranges to color, not semantics to render.
-///
-/// Note there is no `text` case: ordinary body text produces no token at all.
-/// `headingText` exists only because heading content is worth coloring as a
-/// unit, and heading content is itself tag-parsed (`parseLine` runs it through
-/// `makeOutput`), so it arrives as runs interleaved with real tags.
+/// Ordinary body text produces no token. `headingText` exists because heading content is worth
+/// coloring as a unit. Headings can contain tags, so it arrives as runs between them.
 enum MicronTokenKind: String, CaseIterable, Sendable {
   case comment, escape
   case literalFence, literalBody
@@ -92,16 +72,10 @@ struct MicronDiagnostic: Equatable, Sendable {
   let message: String
 }
 
-/// A small, opinionated set of lints.
+/// A small set of lints for markup that the parser drops or changes without an error.
 ///
-/// The bar for inclusion is that the parser
-/// *silently* does something other than what the author wrote—Micron has no
-/// error reporting of its own, so a mistyped tag just vanishes from the page and
-/// the author is left staring at a hole. Each message therefore says what
-/// happens, not merely that something is wrong.
-///
-/// Severity is `error` when author content is discarded or swallowed, `warning`
-/// when only the tag itself is lost or degraded.
+/// Each message says what happens to the page. Severity is `error` when author content is lost, and
+/// `warning` when only the tag is.
 enum MicronLinter {
   static func diagnostics(in text: String) -> [MicronDiagnostic] {
     let result = MicronScanner.scan(text, collectDiagnostics: true)
@@ -332,15 +306,10 @@ private struct MicronScanner {
       work = lo + 1
       preEscape = true
     } else if chars[lo] == ">", containsFieldOpener(lo, hi) {
-      // `parseLine`: a heading line that also contains "`<" loses heading
-      // status entirely—the whole run of ">" is dropped and the rest is
-      // parsed as an ordinary line.
-      //
-      // Worth a diagnostic even though nothing the author typed is lost:
-      // the heading silently is not a heading, and the editor's own
-      // palette builds this exact line (tap Heading, then Insert Field,
-      // both of which append to the current line). Emitted as .nonContent
-      // so the dropped ">" run is also visibly marked as not rendering.
+      // `parseLine`: a heading line that also contains "`<" isn't a heading. The parser drops the
+      // run of ">" and reads the rest as an ordinary line. The editor's own palette can build this
+      // line (Heading, then Insert Field). Emitted as .nonContent, so the dropped run is marked as
+      // not rendering.
       let markerStart = work
       while work < hi, chars[work] == ">" { work += 1 }
       if work > markerStart {
@@ -449,9 +418,8 @@ private struct MicronScanner {
 
   /// Mirrors `MicronParser.makeOutput`.
   ///
-  /// Index arithmetic is kept identical to
-  /// the parser's (`i += 7; i += 1` and friends) because the off-by-ones there
-  /// are exactly what decides which characters survive into the page.
+  /// Keep the index arithmetic identical to the parser's (`i += 7; i += 1`): it decides which
+  /// characters reach the page.
   ///
   /// - Parameters:
   ///   - lo: first index of the range to scan.

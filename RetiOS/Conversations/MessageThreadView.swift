@@ -20,9 +20,8 @@ struct MessageThreadView: View {
   @State private var window = MessageWindow()
   @Query private var unread: [MessageEntity]
   @Query private var peers: [PeerEntity]
-  // errorMessage is the only @State here—only changes on send, not on every keystroke.
-  // `draft` has been moved into ComposeBar so that typing only invalidates ComposeBar.body,
-  // not the full message list above.
+  // Changes only on send. The draft lives in ComposeBar, so typing invalidates ComposeBar.body and
+  // not the message list.
   @State private var errorMessage: String?
   // Bumped on a successful send / failed send to drive haptic feedback.
   @State private var sentTick = 0
@@ -54,13 +53,7 @@ struct MessageThreadView: View {
         .frame(maxWidth: RNSLayout.threadWidth)
         .frame(maxWidth: .infinity)
     }
-    // Replaces the entire ScrollViewReader + proxy.scrollTo, which had a
-    // trigger for exactly one of the four cases that need one—see
-    // `rnsBottomScrollAnchor`. In particular the `onAppear` scrollTo raced
-    // the LazyVStack (trailing rows are not materialised on the first
-    // layout pass, so the proxy had no target and the thread opened
-    // part-way up), and neither the keyboard raising nor the compose field
-    // growing to five lines fired anything at all.
+    // Holds the bottom through the first layout, the keyboard and compose-field growth.
     .rnsBottomScrollAnchor(keeping: window.top)
     // Messages-style: drag the list down and the keyboard follows the
     // finger. With the anchor in place this now stays glued to the newest
@@ -77,17 +70,12 @@ struct MessageThreadView: View {
         NotificationManager.shared.visibleConversationHash = nil
       }
     }
-    // `rnsBottomBar` (safeAreaBar on 26) rather than safeAreaInset: it also
-    // extends the scroll view's bottom edge effect into the inset, which is
-    // the fade that was missing under the bar—bubbles used to scroll
-    // under it, and behind the floating tab bar, with no transition at all.
+    // `rnsBottomBar` (safeAreaBar on 26) instead of safeAreaInset: it also extends the scroll
+    // view's bottom edge effect, so bubbles fade out under the bar.
     .rnsBottomBar { composeBar }
     .rnsCanvasBackground()
-    // Transient confirmation. The button vanishing is the primary signal,
-    // but on its own it is ambiguous—a control that disappears the instant
-    // it is tapped reads just as easily as a mis-tap or a glitch, and nothing
-    // else on this screen changes (the title already showed the peer's name).
-    // This says what happened, in the place the user is looking.
+    // Transient confirmation. A button that vanishes on tap can read as a mis-tap, and nothing else
+    // on this screen changes.
     .overlay(alignment: .top) {
       if showContactAdded {
         Label("Added to Contacts", systemImage: "person.crop.circle.badge.checkmark")
@@ -122,10 +110,7 @@ struct MessageThreadView: View {
       }
     }
     .rnsDetailTitle(peerDisplayName)
-    // Drives the confirmation's lifetime off the tick rather than a timer
-    // captured in a closure: .task(id:) is cancelled automatically if the
-    // user navigates away mid-display, so nothing writes to @State after the
-    // view is gone.
+    // Tied to the tick, because `.task(id:)` is cancelled when the user navigates away.
     .task(id: contactAddedTick) {
       guard contactAddedTick > 0 else { return }
       withAnimation { showContactAdded = true }
@@ -139,22 +124,11 @@ struct MessageThreadView: View {
 
   /// The bottom bar: an optional error line, then the compose row.
   ///
-  /// Glass stays on the *container*, which is what HIG ▸ Virtual keyboards
-  /// asks for: "If other views in your app use Liquid Glass, or if your view
-  /// looks out of place above the keyboard, apply Liquid Glass to the view
-  /// that contains your controls to maintain consistency." Putting it on the
-  /// field and the send button individually instead would also run against
-  /// Materials' "use Liquid Glass effects sparingly—overusing this material
-  /// in multiple custom controls can provide a subpar user experience."
+  /// Glass stays on the container, as HIG ▸ Virtual keyboards asks. `.screenBottom` makes the bar's
+  /// bottom corners follow the display's radius.
   ///
-  /// `.screenBottom` is the actual reported fix: the bar's bottom corners now
-  /// follow the display's radius instead of cutting a 90° rectangle across it
-  /// beside the floating capsule tab bar.
-  ///
-  /// No `Divider()` on iOS/macOS 26—`rnsBottomBar` extends the scroll edge
-  /// effect into the inset and that *is* the separation.
-  /// `rnsLegacyBarChrome` puts the hairline back below 26, where there is no
-  /// such effect.
+  /// There's no `Divider()` on version 26, where `rnsBottomBar` extends the scroll edge effect into
+  /// the inset. `rnsLegacyBarChrome` draws the hairline on earlier versions.
   private var composeBar: some View {
     VStack(spacing: 0) {
       if let err = errorMessage {
@@ -341,22 +315,14 @@ private struct ComposeBar: View {
   let onSend: (String, MessageAttachments?) -> Bool
   /// Called when the user edits the draft.
   ///
-  /// The parent uses it to clear a stale
-  /// send error, which otherwise pinned a red caption above the bar for the
-  /// life of the view—and, now that the error line sits inside the bottom
-  /// bar, permanently inflated the bottom safe area with it.
+  /// The parent uses it to clear a stale send error.
   let onDraftChanged: () -> Void
   @State private var draft = ""
   @FocusState private var isFocused: Bool
-  /// Set while `submit()` clears the field, so the programmatic reset is not
-  /// reported as a user edit.
+  /// Set while `submit()` clears the field, so the reset isn't reported as a user edit.
   ///
-  /// Without it, a *failed* send is silent: `sendMessage` assigns
-  /// `errorMessage` and returns, then `submit()` assigns `draft = ""` in the
-  /// same main-actor turn, whose `.onChange` calls back and clears the error
-  /// before it is ever drawn. The red caption this bar was restructured to
-  /// host would exist for at most one frame, leaving the `.error` haptic as
-  /// the only signal that the send failed at all.
+  /// A failed send sets `errorMessage` before `submit()` clears the draft. Without this flag the
+  /// draft's `.onChange` would clear the error before it's drawn.
   @State private var isResettingDraft = false
   @State private var attachments = MessageAttachments()
   @State private var showPhotos = false
@@ -507,14 +473,11 @@ private struct ComposeBar: View {
 
 // MARK: - Delivery icon
 
-/// The message's real transport state, which since `bugs/014` is a claim the network actually
-/// backed rather than one made the instant `send()` returned.
+/// The message's transport state.
 ///
-/// `.delivered` now means the recipient proved receipt. `.sending` means in flight and not yet
-/// proved—a state a message can legitimately sit in for a while. `.outbound` means queued,
-/// including after a delivery timeout returned it for another attempt, and is deliberately
-/// distinguished from `.sending`: a retry the user cannot see reads as a message that silently
-/// stopped moving.
+/// `.delivered` means the recipient proved receipt. `.sending` means in flight and not yet proved,
+/// which can last a while. `.outbound` means queued, including for a retry after a delivery
+/// timeout, and it has its own icon so the user can see the retry.
 private func deliveryIcon(state: Int16) -> some View {
   Group {
     switch state {
@@ -641,11 +604,9 @@ private struct MessageBubble: View {
 
 // MARK: - Attachments
 
-/// Renders the image / file / audio / telemetry attachments carried by an LXMF
-/// message.
+/// Renders the image, file, audio and telemetry attachments of an LXMF message.
 ///
-/// Display-only for now—playback of audio and saving of files are
-/// follow-on work; this surfaces what the C1 fix recovered on the wire.
+/// Display only: it doesn't play audio or save files.
 private struct AttachmentsView: View {
   let attachments: MessageAttachments
   let outbound: Bool

@@ -193,12 +193,9 @@ struct NomadNetBrowserContent: View {
     // publishes no Combine projection. It also fires only on a real change
     // rather than on every assignment, which is what this call site needs.
     .onChange(of: nomadNet.currentURL) { _, _ in syncURLBar() }
-    // `onChange` alone left the address blank on a page that was plainly
-    // loaded. Each branch of the section switcher is its own view identity,
-    // so re-entering Browse rebuilds this view with `urlInput` back at ""—and
-    // the Peers list's Browse button sets `currentURL` and flips the
-    // section in the same update, so the change lands before this view
-    // exists and `onChange` never fires for it. Seed from the loaded page.
+    // Seed from the loaded page. Re-entering Browse rebuilds this view with an empty `urlInput`,
+    // and the Peers list's Browse button sets `currentURL` before this view exists, so `onChange`
+    // alone never fires for it.
     .onAppear { syncURLBar() }
   }
 

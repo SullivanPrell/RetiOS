@@ -10,7 +10,7 @@
 
 import SwiftUI
 
-/// The shared instance in the packet tunnel (RI-09).
+/// The shared instance in the packet tunnel.
 ///
 /// It keeps Reticulum running with the app closed, and shares the tunnel with the Yggdrasil
 /// node but has its own setting.

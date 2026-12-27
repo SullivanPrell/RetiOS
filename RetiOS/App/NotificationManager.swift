@@ -26,20 +26,15 @@ enum AppTab: String, Hashable, CaseIterable {
   case identity = "identity"
   case settings = "settings"
 
-  /// Which screen the sidebar/tab bar starts on.
+  /// Which screen the sidebar or tab bar starts on.
   ///
-  /// Normally Messages. A DEBUG build additionally honours `-startTab <raw>`,
-  /// which exists so a Mac screen can be reviewed with nothing but a launch
-  /// and a screenshot:
+  /// Normally Messages. A DEBUG build also honors `-startTab <raw>`, so `scripts/mac-screens.sh`
+  /// can photograph a Mac screen without the Accessibility grant that XCUITest needs:
   ///
   ///     RetiOS.app/Contents/MacOS/RetiOS -hasCompletedOnboarding YES \
   ///       -stackOffline YES -startTab interfaces
   ///
-  /// The alternative—driving the app through XCUITest—needs an
-  /// Accessibility grant *and* needs to activate the app, which fails
-  /// outright whenever another app is holding focus. Selecting the screen up
-  /// front needs neither: `screencapture -l <windowID>` captures a background
-  /// window just fine. Never compiled into Release.
+  /// Never compiled into Release.
   static var launchSelection: AppTab {
     #if DEBUG
     if let raw = UserDefaults.standard.string(forKey: "startTab"),
@@ -56,17 +51,12 @@ enum AppTab: String, Hashable, CaseIterable {
 
 /// Owns UNUserNotificationCenter interaction for the whole app.
 ///
-/// Responsibilities:
-///   • Request permission once onboarding finishes.
-///   • Register notification categories (MESSAGE, CALL with Accept/Decline actions).
-///   • Schedule / cancel local notifications for inbound messages and calls.
-///   • Act as UNUserNotificationCenterDelegate and translate taps into
-///     `navigateTo` / `openConversationHash` for the view hierarchy to observe.
+/// It requests permission after onboarding, registers the MESSAGE and CALL categories, schedules
+/// and cancels local notifications, and turns taps into `navigateTo` and `openConversationHash` for
+/// the views to observe.
 ///
-/// Designed as a singleton so StackController and CallsController can reach it
-/// without needing the SwiftUI environment.  Use `NotificationManager.shared`
-/// everywhere; read it with `@Environment(NotificationManager.self)` in views
-/// that need to observe it.
+/// A singleton, so StackController and CallsController can reach it without the SwiftUI
+/// environment. Views read it with `@Environment(NotificationManager.self)`.
 @MainActor
 @Observable
 final class NotificationManager: NSObject {
@@ -268,8 +258,7 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
 
   /// Called when the user taps a notification or an action button.
   ///
-  /// The completion-handler form, for the reason `willPresent` gives: tapping a banner crashed
-  /// the app in `-[UIApplication _performBlockAfterCATransactionCommitSynchronizes:]`.
+  /// Uses the completion-handler form for the reason `willPresent` gives.
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     didReceive response: UNNotificationResponse,
@@ -286,10 +275,8 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
       switch (category, actionId) {
 
       case (NotifCategory.call, NotifAction.acceptCall):
-        // Action has .foreground—app comes to foreground automatically.
-        // Answer immediately (the button says "Accept"—making the user
-        // tap Accept a second time in-app was a trap), then show the
-        // active-call UI on the Calls tab.
+        // The action has `.foreground`, so the app comes forward by itself. Answer now, because the
+        // button says "Accept", then show the active call on the Calls tab.
         self.callsController?.acceptIncomingCall()
         self.navigateTo = .calls
 

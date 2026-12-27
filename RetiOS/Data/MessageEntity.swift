@@ -32,7 +32,7 @@ final class MessageEntity {
   var deliveryState: Int16
   /// False for inbound messages the user hasn't viewed yet.
   ///
-  /// Defaulted (not just init-defaulted) so pre-existing rows migrate as read.
+  /// The property itself has a default, so rows stored without the column migrate as read.
   var isRead: Bool = true
 
   /// Cheap indicator that this message carries LXMF `fields` (image, file

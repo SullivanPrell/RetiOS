@@ -82,10 +82,8 @@ enum MicronPageError: LocalizedError {
 ///     page. Python excludes it from `servedpages`; listing it here would let a
 ///     user "edit" an ACL as if it were markup, so it is excluded everywhere.
 ///
-/// Concurrency: `@MainActor` because it publishes `pages` straight into SwiftUI.
-/// File I/O here is small (a Micron page is kilobytes) and synchronous on
-/// purpose—an async store would need every call site to deal with interleaved
-/// edits landing out of order.
+/// `@MainActor` because it publishes `pages` straight into SwiftUI. File I/O is synchronous on
+/// purpose: a page is a few kilobytes, and async writes could land out of order.
 @MainActor
 @Observable
 final class MicronPageStore {
@@ -159,22 +157,11 @@ final class MicronPageStore {
   /// a user-relocated root is arbitrary, so bound it.
   private static let maxScanDepth = 8
 
-  /// A well-formed page to start from: heading, divider, color tag with an
-  /// explicit reset, and a link.
+  /// A small, well-formed page to start from: a heading, a divider, a color tag with an explicit
+  /// reset, and a link.
   ///
-  /// Kept deliberately small—it is a starting
-  /// point, not a tutorial.
-  ///
-  /// Every construct here is asserted lint-clean by
-  /// `MicronPageStoreTests.testStarterTemplateIsWellFormedMicron`. The first
-  /// draft was not: it used `` `F00b8ff ``, which is the THREE-nibble form
-  /// (six digits need `` `FT ``), so it consumed "00b" as the color and
-  /// rendered the leftover "8ff" as text—"This page is 8ffMicron markup".
-  /// It also wrote `` `> `` and `` `- `` in the prose to name those
-  /// characters, and a backtick before an unrecognized character is deleted
-  /// silently, so the sentences came out as "Lines starting with are
-  /// headings, a lone draws a divider". The markup characters are therefore
-  /// spelled out in words rather than shown.
+  /// The prose names markup characters in words, because the parser deletes a backtick before an
+  /// unrecognized character. Six-digit colors need `` `FT ``, not `` `F ``.
   static let starterTemplate: String = """
     >New Page
     -
@@ -286,15 +273,9 @@ final class MicronPageStore {
       previous.stopAccessingSecurityScopedResource()
     }
 
-    // Resolve symlinks for the WORKING path while keeping the URL the
-    // bookmark granted as the scoped one. `fileExists` follows a symlink so
-    // a symlinked folder is accepted here, but
-    // `FileManager.contentsOfDirectory(at:)` then fails with ENOTDIR on the
-    // link itself—the scan came back empty and every containment check
-    // rejected its own children, because `assertInsideRoot` compares
-    // symlink-resolved paths on both sides while `rootURL` was unresolved.
-    // A node operator symlinking storage from another volume is exactly the
-    // case the relocatable root exists for.
+    // Resolve symlinks for the working path, and keep the URL the bookmark granted as the scoped
+    // one. `FileManager.contentsOfDirectory(at:)` fails on a symlink, and `assertInsideRoot`
+    // compares resolved paths. A node operator can symlink storage from another volume.
     rootURL = url.resolvingSymlinksInPath()
     isUsingCustomRoot = true
     lastError = nil
@@ -338,10 +319,8 @@ final class MicronPageStore {
 
   /// Re-resolve the persisted bookmark, if any.
   ///
-  /// Any failure here falls back to
-  /// the default root and reports why: silently editing the wrong directory—or
-  /// worse, editing a stale path that now points somewhere else—is far
-  /// more damaging than losing the user's folder choice.
+  /// Any failure falls back to the default root and reports why. Editing the wrong directory
+  /// without notice is worse than losing the folder choice.
   private func restoreBookmarkedRoot() {
     guard let data = defaults.data(forKey: Self.bookmarkDefaultsKey) else { return }
 
@@ -589,9 +568,8 @@ final class MicronPageStore {
     } catch {
       throw record(MicronPageError.rootUnavailable(error.localizedDescription))
     }
-    // A sibling "<page>.allowed" is intentionally left behind. It is the
-    // operator's access list, not a derivative of the page, and silently
-    // deleting an ACL because a page was removed is a security surprise.
+    // A sibling `<page>.allowed` stays. It's the operator's access list, and deleting it without
+    // notice would be a security surprise.
     reload()
   }
 
@@ -720,19 +698,11 @@ final class MicronPageStore {
 
   // MARK: - Helpers
 
-  /// Micron is line-oriented: every directive is matched at column 0 and a
-  /// trailing CR from a desktop-authored page becomes part of the last token
-  /// on the line, so `"-\r"` stops being a divider and `` `= `` with a trailing
-  /// CR stops closing a literal block.
+  /// Micron is line-oriented, so a trailing CR from a desktop-authored page becomes part of the
+  /// last token on the line: `"-\r"` isn't a divider.
   ///
-  /// Normalise on the way in *and* out so a
-  /// round-trip through the editor cannot reintroduce it.
-  ///
-  /// This walks unicode scalars rather than using `String.contains` /
-  /// `replacingOccurrences`, because CR-LF is a *single Swift grapheme
-  /// cluster*: `"one\r\ntwo".contains("\r")` is `false`, and grapheme-based
-  /// replacement of `"\r"` skips right over it. The obvious two-line
-  /// implementation silently does nothing on exactly the input it exists for.
+  /// Normalize on the way in and out. This walks Unicode scalars, because CR-LF is a single Swift
+  /// `Character`: `"one\r\ntwo".contains("\r")` is `false`.
   static func normalizedLineEndings(_ text: String) -> String {
     guard text.unicodeScalars.contains("\r") else { return text }
 
@@ -767,11 +737,8 @@ final class MicronPageStore {
 
   /// Returns the first free name in `directory`, trying `stem.ext`, then `stem-2.ext`.
   ///
-  /// Throws rather than returning a colliding URL when the search is
-  /// exhausted. It used to `break` with the last candidate it had tested—one
-  /// that exists—and the caller then wrote to it with `.atomic`, which
-  /// silently replaces. A uniquifier whose failure mode is overwriting the
-  /// file it was asked to avoid is worse than no uniquifier.
+  /// Throws when the search is exhausted. Returning a colliding URL would make the caller overwrite
+  /// that file.
   private func uniqueURL(in directory: URL, stem: String, extension ext: String) throws -> URL {
     let fm = FileManager.default
     func candidate(_ suffix: String) -> URL {

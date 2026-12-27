@@ -15,58 +15,20 @@ import UIKit
 import Runestone
 #endif
 
-// MARK: - iOS/iPadOS only (read this before filing a bug)
+// MARK: - iOS and iPadOS only
 //
-// The Micron source editor exists on iOS and iPadOS and nowhere else. That is
-// not an oversight and not a phased rollout—it is a hard platform constraint
-// that the Mac build is now honest about instead of papering over.
+// The editor is Runestone's `TextView`, and Runestone is UIKit-only. XcodeGen links it with
+// `destinationFilters: [iOS]`, so every `Runestone` symbol below must stay inside `#if os(iOS)`.
 //
-// The editor is Runestone's `TextView`: a code-editor surface with a
-// line-number gutter, line-wrap control, a find interaction, and real
-// Tree-sitter syntax highlighting (see MicronTreeSitterLanguage.swift and
-// MicronEditorTheme below). Runestone is UIKit-only. It
-// subclasses `UIScrollView`, conforms to `UITextInput`, and its whole appearance
-// layer (`Theme`, `HighlightedRange`, `DefaultTheme`) is typed in
-// `UIFont`/`UIColor`. Its `Package.swift` declares `platforms: [.iOS(.v14)]` and
-// nothing else. It is linked here with XcodeGen `destinationFilters: [iOS]`
-// precisely so the Mac slice never tries to compile it—so **every** `Runestone`
-// symbol below must stay inside `#if os(iOS)`. Mac Catalyst would build it, but
-// RetiOS ships a native Mac target, not Catalyst.
-//
-// This file used to carry a macOS branch: a plain SwiftUI `TextEditor` in a
-// monospaced face, with no gutter, no coloring and no find bar. It was removed
-// deliberately. A page author cannot tell whether markup is right without seeing
-// it separated from prose, so that surface was not a smaller version of the
-// editor—it was a worse tool wearing the same name. Rather than ship it, the
-// whole Pages section is compiled out of the Mac slice: `NomadSection` has no
-// `.pages` case there (see NomadNetContainerView), and PagesView.swift and
-// MicronPageEditorView.swift are `#if os(iOS)` in their entirety.
-//
-// What would close the gap, in increasing order of cost—kept as the record of
-// what a Mac version would actually take, should anyone want to build one:
-//   1. Raise the macOS floor to 26 and use the attributed `TextEditor`
-//      (`Binding<AttributedString>`), which gives coloring—but still no
-//      gutter. Cheapest real improvement; blocked today by the macOS 15 floor.
-//   2. An `NSViewRepresentable` over `NSTextView` with a `NSTextStorage`
-//      delegate applying the same Tree-sitter-driven colors. Gets coloring
-//      on any macOS.
-//   3. A ruler-view gutter on top of (2). Explicitly out of scope: a
-//      hand-rolled `NSRulerView` that stays aligned through wrapping, folding
-//      and Dynamic Type is a project of its own, and getting it *nearly* right
-//      is worse than not having it.
-//
-// Either (2) or (3) is what "bring Pages to the Mac" means. Re-adding a bare
-// `TextEditor` is not.
+// The Mac app has no Pages section: `NomadSection` has no `.pages` case there, and PagesView.swift
+// and MicronPageEditorView.swift are `#if os(iOS)`. A Mac version needs syntax coloring at least,
+// for example an `NSTextView` with an `NSTextStorage` delegate. A plain `TextEditor` doesn't let an
+// author tell markup from prose.
 
-// MARK: - Tree-sitter capture styling (portable policy)
+// MARK: - Tree-sitter capture styling
 //
-// Which color role and font weight each tree-sitter-micron `highlights.scm`
-// capture name maps to. Plain data only—no UIKit, no Runestone—so this
-// lives outside the `#if os(iOS)` gate below and stays unit-testable on the
-// macOS destination too. `RetiOSTests` builds for both destinations, and this
-// mapping is the one part of the theme that isn't actually iOS-specific—the
-// same reason `MicronTintRole` used to live out here before this file
-// grew real Tree-sitter highlighting.
+// Maps each tree-sitter-micron `highlights.scm` capture name to a color role and font weight. Plain
+// data, outside the `#if os(iOS)` gate, so tests on macOS can reach it.
 
 /// A color role from the RNS brand palette (`Design/RNSBrand.swift`).
 ///
@@ -84,16 +46,11 @@ struct MicronCaptureStyle: Equatable {
   let italic: Bool
 }
 
-/// tree-sitter-micron's `queries/highlights.scm` capture names, mapped to a
-/// color and weight.
+/// The capture names of tree-sitter-micron's `queries/highlights.scm`, mapped to a color and
+/// weight.
 ///
-/// Real, per-construct color (closer to VS Code/Zed)
-/// rather than the Pages editor's earlier background-tint scheme, which this
-/// replaces. Every color is drawn from the existing RNS palette—no new
-/// hues introduced. `rnsWarning`/`rnsError` are deliberately excluded: they
-/// are load-bearing for `MicronLinter`'s actual-problem signal elsewhere in
-/// this screen, and reusing them for ordinary syntax coloring would blur a
-/// distinction the app keeps sharp on purpose.
+/// `rnsWarning` and `rnsError` are left out, because `MicronLinter` uses them for real problems on
+/// the same screen.
 enum MicronCaptureStyling {
   static let styles: [String: MicronCaptureStyle] = [
     "markup.heading": MicronCaptureStyle(color: .accent, bold: true, italic: false),
@@ -121,13 +78,8 @@ enum MicronCaptureStyling {
 
   /// Returns the style for `highlightName`, falling back through its dotted prefixes.
   ///
-  /// Longest dotted-prefix match, per Runestone's own documented pattern
-  /// (`CreatingATheme.md`'s `findLongestMatch`)—for example, a future
-  /// `markup.link.label.something` capture would fall back through
-  /// `markup.link.label`, then `markup.link`, rather than going unstyled.
-  /// Every capture tree-sitter-micron's own `highlights.scm` actually emits
-  /// matches `styles` directly on the first try; the fallback is for
-  /// forwards-compatibility with captures added there later.
+  /// Runestone leaves this fallback to the theme (`CreatingATheme.md`). `styles` covers every
+  /// capture the grammar emits, so the fallback is for captures the grammar adds later.
   static func style(for highlightName: String) -> MicronCaptureStyle? {
     var components = highlightName.components(separatedBy: ".")
     while !components.isEmpty {
@@ -143,25 +95,11 @@ enum MicronCaptureStyling {
 
 // MARK: - The editor
 
-/// A source editor for Micron (`.mu`) documents—a `UIViewRepresentable` over
-/// Runestone's `TextView`.
+/// A source editor for Micron (`.mu`) documents, over Runestone's `TextView`.
 ///
-/// This is the first `*Representable` in RetiOS, so the lifecycle is spelled
-/// out rather than assumed:
-///
-///   `makeCoordinator()` runs once per identity and owns the only long-lived
-///   state—the delegate object. It must not touch the view (there isn't one
-///   yet).
-///
-///   `makeUIView(context:)` runs once. All *static* configuration goes here.
-///   Setting it in `updateUIView` instead would re-apply it on every SwiftUI
-///   invalidation, and several of Runestone's setters have `didSet` side
-///   effects (`isEditable` can force-resign first responder, `theme` triggers a
-///   full re-layout) that are not free to repeat.
-///
-///   `updateUIView(_:context:)` runs on every invalidation of the enclosing
-///   view—which, for a bound `String`, means *every keystroke*. It must
-///   therefore be cheap and, above all, idempotent.
+/// Static configuration belongs in `makeUIView(context:)`. `updateUIView(_:context:)` runs on every
+/// keystroke, and several of Runestone's setters have side effects: `isEditable` can resign first
+/// responder, and `theme` triggers a full layout. So `updateUIView` must be cheap and idempotent.
 struct MicronSourceEditor: UIViewRepresentable {
   @Binding var text: String
   var isEditable: Bool = true
@@ -207,19 +145,11 @@ struct MicronSourceEditor: UIViewRepresentable {
 
     view.isEditable = isEditable
 
-    // `setState` is the documented way to install text + theme, and the
-    // only one that builds the line manager and runs the initial parse in
-    // one shot. `language: .micron` (MicronTreeSitterLanguage.swift) wraps
-    // tree-sitter-micron's compiled grammar via Runestone's public
-    // `TreeSitterLanguage` API, so Runestone parses the document for real
-    // and calls `MicronEditorTheme.textColor(for:)`/`fontTraits(for:)` per
-    // capture—that's where the actual Micron colors come from now.
+    // `setState` is the documented way to install text and theme. It builds the line manager and
+    // runs the first parse, which gives `MicronEditorTheme` the captures to color.
     //
-    // Runestone recommends building the state off the main queue for large
-    // documents. Not done here: a NomadNet page is a few kilobytes, and
-    // hopping queues would mean the view renders empty for a frame on every
-    // externally driven load (file open, page switch). Revisit if this
-    // editor is ever pointed at something big.
+    // shortcut: this builds the state on the main queue, which is fine for a page of a few
+    // kilobytes; move it off the main queue if the editor ever opens large files.
     view.setState(TextViewState(text: text, theme: MicronEditorTheme.shared, language: .micron))
 
     return view
@@ -234,28 +164,13 @@ struct MicronSourceEditor: UIViewRepresentable {
       uiView.isEditable = isEditable
     }
 
-    // The binding round-trip, and the one thing in this file most likely to
-    // be "simplified" back into a bug.
+    // Never assign `uiView.text` here. Runestone's `text` setter swaps the backing `StringView`
+    // without rebuilding the line manager, which leaves layout objects that point into the old
+    // string and can crash. `setState` rebuilds everything and clamps the selection.
     //
-    // NEVER assign `uiView.text` here. Runestone's `text` setter swaps the
-    // backing `StringView` without rebuilding the line manager or clearing
-    // the per-line controllers, which leaves stale layout objects pointing
-    // into a string that no longer exists—the cause of several open
-    // upstream crash reports. `setState` is the supported path and does
-    // rebuild everything (including clamping the selection, so it does not
-    // have to be saved and restored).
-    //
-    // And a reload here is only ever correct for a change that came from
-    // *outside* the editor. When the user types, `textViewDidChange` writes
-    // the binding, SwiftUI re-invalidates, and control lands right back here—at
-    // which point the view's text and the binding are already identical, so
-    // the comparison below is itself the re-entrancy guard. That is why it
-    // compares view-to-binding rather than tracking an "isUpdating" flag:
-    // a flag has to be cleared correctly on every path, and this cannot get
-    // out of sync by construction.
-    //
-    // The comparison bridges an `NSMutableString` to `String` each pass. At
-    // page size that is far cheaper than a needless full re-layout.
+    // Reload only for a change from outside the editor. Typing writes the binding, which brings
+    // control back here with the view and the binding already equal, so this comparison is also the
+    // re-entrancy guard.
     if uiView.text != text {
       // `addUndoAction: true`, NOT the default. `setState` defaults to
       // false, which REPLACES the document without registering an undo
@@ -273,9 +188,8 @@ struct MicronSourceEditor: UIViewRepresentable {
 
   /// Delegate target and owner of the representable's mutable state.
   ///
-  /// A class, and retained by SwiftUI for the lifetime of the view's
-  /// identity, which is what makes it safe for `editorDelegate`—a `weak`
-  /// reference that would otherwise be nil by the time the user typed.
+  /// SwiftUI retains it for the lifetime of the view's identity, which `editorDelegate` needs
+  /// because it's `weak`.
   final class Coordinator: TextViewDelegate {
     var text: Binding<String>
 
@@ -296,28 +210,14 @@ struct MicronSourceEditor: UIViewRepresentable {
 
 // MARK: - Theme
 
-/// Runestone `Theme` wired to the RNS design tokens, so the editor sits in the
-/// app rather than next to it.
+/// Runestone `Theme` wired to the RNS design tokens.
 ///
-/// `Theme` is `AnyObject`-constrained and Runestone holds it for the lifetime
-/// of the state, hence the shared instance: a fresh theme per `setState` would
-/// churn the layout manager's font metrics for no reason.
+/// Shared, because Runestone holds the theme for the lifetime of the state, and a new one per
+/// `setState` would rebuild the font metrics. Runestone passes capture names through unchanged, and
+/// `MicronCaptureStyling` maps them.
 ///
-/// `textColor(for:)`/`fontTraits(for:)` map tree-sitter-micron's
-/// `queries/highlights.scm` capture names to real per-token colors via
-/// `MicronCaptureStyling` (above, outside the iOS gate so the mapping stays
-/// testable on macOS too). Runestone passes capture names through verbatim,
-/// with no fallback matching of its own (confirmed against its source), so
-/// `MicronCaptureStyling.style(for:)` implements the dotted-prefix fallback
-/// Runestone's own `CreatingATheme.md` documents as the theme's
-/// responsibility.
-///
-/// `gutterHairlineWidth`, `pageGuideHairlineWidth` and
-/// `markedTextBackgroundCornerRadius` are intentionally left to the protocol
-/// extension's defaults. Those defaults return Runestone's internal
-/// `hairlineLength` (`1 / UIScreen.main.scale`), which is not reachable from
-/// outside the package; re-deriving it here would hardcode a value that the
-/// package is free to change and would need its own screen-scale lookup.
+/// The hairline widths and the marked-text corner radius keep the protocol's defaults, which use a
+/// Runestone value that isn't public.
 private final class MicronEditorTheme: Theme {
   @MainActor static let shared = MicronEditorTheme()
 

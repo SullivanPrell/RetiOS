@@ -378,15 +378,9 @@ final class MicronSyntaxTests: XCTestCase {
   }
 
   func testAnchorWithEmptyNameResumesAtTheVeryNextCharacter() {
-    // The anchor branch `continue`s without the loop's i += 1, so the
-    // character that ended the name is re-read in text mode.
-    //
-    // The terminator has to be something that PRODUCES A TOKEN, or the test
-    // cannot fail: with a plain "!" the expected output is `[.anchor]`
-    // whether the character is re-read or swallowed, so changing
-    // `index = end; continue` to `index = end + 1`—desyncing the lexer
-    // from the parser—would still pass. A backtick command does produce
-    // one.
+    // The anchor branch continues without the loop's `i += 1`, so the character that ended the name
+    // is read again. The terminator must produce a token, such as a backtick command: with a plain
+    // "!" the test would pass either way.
     assertTokens("`:`!x", [(.anchor, 0, 2), (.styleTag, 2, 2)])
     assertTokens("`:!x", [(.anchor, 0, 2)])
   }

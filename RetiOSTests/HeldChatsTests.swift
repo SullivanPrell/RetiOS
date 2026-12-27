@@ -132,7 +132,7 @@ final class HeldChatsTests: XCTestCase {
     XCTAssertEqual(idle.sleeps, 1)
   }
 
-  /// The config an older version wrote has no held rooms, and still has to load.
+  /// A config without held rooms still loads.
   func testAConfigWithoutHeldRoomsStillLoads() throws {
     try BackgroundMessaging.drop(
       Data(#"{"announce":true,"announceInterval":600,"displayName":"Pocket"}"#.utf8),
