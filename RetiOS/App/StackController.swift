@@ -227,6 +227,16 @@ final class StackController {
     var lrStampTimeout: Double?
     var prStampTimeout: Double?
     var deliveryStampValue: Double?
+    /// The daemon's `rpc_key`, as typed.
+    ///
+    /// Only the Mac app has a field for it.
+    var rpcKey: String?
+
+    /// `rpcKey` as bytes, or `nil` when it's blank or isn't hex.
+    var rpcKeyData: Data? {
+      let hex = rpcKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      return hex.isEmpty ? nil : Data(hexString: hex)
+    }
 
     /// Applies the settings to `stack` before any interface or destination exists.
     ///
@@ -421,12 +431,16 @@ final class StackController {
     #if os(macOS)
     let useDaemon = offline ? false : await StackController.probeLocalDaemon()
     let socketPath: String? = nil
+    let rpcKey = networkSettings.rpcKeyData
     #else
     let useDaemon = false
     let socketPath = offline ? nil : await backgroundNodeSocket()
+    let rpcKey =
+      socketPath == nil
+      ? nil : SharedInstance.container.flatMap { try? SharedInstance.rpcKey(in: $0) }
     #endif
 
-    let stack = Reticulum(configuration: .init(storagePath: storage))
+    let stack = Self.makeStack(storage: storage, socketPath: socketPath, rpcKey: rpcKey)
     var clientInterface: LocalInterface?
     do {
       if useDaemon || socketPath != nil {
@@ -655,6 +669,19 @@ final class StackController {
       clientInterface?.stop()
       stack.stop()
     }
+  }
+
+  /// The app's stack, which calls the shared instance with `rpcKey`.
+  ///
+  /// The calls go to `socketPath`, or to the TCP port without one. A `nil` key derives one from
+  /// the app's own identity.
+  nonisolated static func makeStack(storage: URL, socketPath: String?, rpcKey: Data?)
+    -> Reticulum
+  {
+    Reticulum.rpcKey = rpcKey
+    var configuration = Reticulum.Configuration(storagePath: storage)
+    configuration.localSocketPath = socketPath
+    return Reticulum(configuration: configuration)
   }
 
   /// Connects to a shared instance and takes the client role before `stack.start()`.

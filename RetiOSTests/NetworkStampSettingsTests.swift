@@ -144,6 +144,21 @@ final class NetworkStampSettingsTests: XCTestCase {
     XCTAssertEqual(StackController.loadNetworkSettings(from: defaults), settings)
   }
 
+  /// As Python, a blank or malformed `rpc_key` falls back to the derived key
+  /// (`Reticulum.py:616-622`).
+  func testTheRPCKeySettingIsHex() {
+    var settings = StackController.NetworkSettings()
+    XCTAssertNil(settings.rpcKeyData)
+    for (text, key) in [
+      ("", nil), ("abc", nil), ("zz", nil), ("+1", nil), (" 0aFF\n", Data([0x0a, 0xff])),
+    ] {
+      settings.rpcKey = text
+      XCTAssertEqual(settings.rpcKeyData, key, text)
+    }
+    StackController.persistNetworkSettings(settings, to: defaults)
+    XCTAssertEqual(StackController.loadNetworkSettings(from: defaults).rpcKey, " 0aFF\n")
+  }
+
   // MARK: - Wanted types and the LXMF stamp value
 
   func testTheStackWantsNomadNetNodesAndRRCHubs() {

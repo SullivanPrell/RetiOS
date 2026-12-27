@@ -164,6 +164,30 @@ final class SharedInstanceTests: XCTestCase {
     XCTAssertEqual(ownPaths.count, 0)
   }
 
+  /// The app has its own identity, so its calls need the node's socket and key.
+  func testTheAppsStackCallsTheBackgroundNode() throws {
+    let previous = Reticulum.rpcKey
+    defer { Reticulum.rpcKey = previous }
+    let container = URL(fileURLWithPath: "/tmp/rt-\(UUID().uuidString.prefix(8))")
+    defer { try? FileManager.default.removeItem(at: container) }
+    let paths = SharedInstance.paths(in: container)
+    try FileManager.default.createDirectory(
+      at: paths.configDirectory, withIntermediateDirectories: true)
+    let node = try InstanceConnection.attach(
+      configDirectory: paths.configDirectory, synthesizeInterfaces: false,
+      localSocketPath: paths.socketPath)
+    defer { node.stop() }
+
+    let app = StackController.makeStack(
+      storage: container.appendingPathComponent("app/storage"), socketPath: paths.socketPath,
+      rpcKey: try SharedInstance.rpcKey(in: container))
+    let link = try StackController.attachToSharedInstance(app, socketPath: paths.socketPath)
+    defer { link.stop() }
+    try app.start()
+    defer { app.stop() }
+    XCTAssertTrue(app.wantsDestinationType("nomadnetwork.node"))
+  }
+
   func testTheAppAttachesOnlyWhenTheNodeCarriesEveryInterface() {
     let gateway = StackController.SavedInterface(name: "gw", host: "h", port: 1)
     let yggPeer = StackController.SavedInterface(

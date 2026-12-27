@@ -102,16 +102,18 @@ enum SharedInstance {
     }
   }
 
+  /// The background node's RPC key, from its transport identity in the shared container, as
+  /// `rnstatus` derives it.
+  static func rpcKey(in container: URL) throws -> Data {
+    try RPCClient.authkey(
+      storagePath: InstanceConnection.storagePath(for: paths(in: container).configDirectory))
+  }
+
   /// The client that reads the background node's interface stats over its control socket.
-  ///
-  /// The key comes from the node's transport identity in the shared container, as `rnstatus`
-  /// derives it.
   static func controlClient(in container: URL) throws -> RPCClient {
-    let paths = paths(in: container)
-    return try RPCClient.forInstance(
-      storagePath: InstanceConnection.storagePath(for: paths.configDirectory),
-      // `Reticulum.Configuration.controlSocketPath`: the shared socket's path plus ".rpc".
-      socketPath: paths.socketPath + ".rpc")
+    // `Reticulum.Configuration.controlSocketPath`: the shared socket's path plus ".rpc".
+    RPCClient(
+      authkey: try rpcKey(in: container), socketPath: paths(in: container).socketPath + ".rpc")
   }
 }
 

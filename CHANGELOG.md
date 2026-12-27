@@ -5,6 +5,11 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ## [Unreleased]
 
+### Added
+
+- **An RPC key setting on the Mac.** Settings ▸ General ▸ Local Daemon takes the `rpc_key` from your
+  `rnsd` config. Without it the daemon refuses the app's calls and logs `RPC auth failed`.
+
 ### Changed
 
 - **The Mac app follows Mac conventions.** Messages and RRC show the list beside the open
@@ -24,6 +29,8 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Fixed
 
+- On iPhone and iPad, the app's announce-filter calls never reached the background node. The app
+  now uses the node's socket and key, with nothing to set.
 - On the Mac, the back button in Settings floated in the middle of the window, and the sidebar's
   status row was a square sheet of glass that cut off the sidebar's rounded corners.
 - **Each message sent, received or read made the Messages list read every stored message again.**
