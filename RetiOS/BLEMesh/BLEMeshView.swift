@@ -213,7 +213,7 @@ struct BLEMeshView: View {
   private var aboutSection: some View {
     Section {
       Text(
-        "BLE Mesh lets this device mesh directly with nearby phones running RetiOS over Bluetooth Low Energy — no RNode hardware, router, or internet connection required. Every device that joins extends the reach of the mesh for everyone nearby."
+        "BLE Mesh lets this device mesh directly with nearby devices over Bluetooth Low Energy: RetiOS, Columba, and other ble-reticulum nodes — no RNode hardware, router, or internet connection required. Every device that joins extends the reach of the mesh for everyone nearby."
       )
       .font(.footnote)
       .foregroundStyle(.secondary)

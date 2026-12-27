@@ -140,7 +140,9 @@ struct InterfacesView: View {
         // Offset-keyed rows mis-associate identity when an interface is
         // added/removed (offsets shift), corrupting remove animations
         // and swipe/context-menu state.
-        ForEach(transport.interfaces, id: \.name) { iface in
+        // The BLE Mesh screen counts its peers, which come and go without bumping the revision.
+        ForEach(transport.interfaces.filter { !($0 is BLEMeshPeerInterface) }, id: \.name) {
+          iface in
           interfaceLink(name: iface.name) { InterfaceRow(interface: iface) }
         }
         // The background node runs the saved gateways, so this app has no live object for them.

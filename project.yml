@@ -22,16 +22,16 @@ options:
 packages:
   ReticulumSwift:
     url: https://github.com/SullivanPrell/ReticulumSwift.git
-    from: 1.42.3
+    from: 1.43.0
   LXMFSwift:
     url: https://github.com/SullivanPrell/LXMFSwift.git
-    from: 1.20.2
+    from: 1.20.3
   LXSTSwift:
     url: https://github.com/SullivanPrell/LXSTSwift.git
     from: 1.11.1
   NomadNetSwift:
     url: https://github.com/SullivanPrell/NomadNetSwift.git
-    from: 2.3.1
+    from: 2.3.2
   # The Micron (.mu) Tree-sitter grammar, for real syntax highlighting in the
   # Pages editor. Plain portable C, no UIKit dependency — unlike Runestone
   # below, it is NOT destinationFilters-restricted and should compile for the

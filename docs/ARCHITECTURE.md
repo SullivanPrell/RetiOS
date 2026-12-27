@@ -10,7 +10,7 @@ own the long-lived protocol objects; SwiftUI views observe them.
 | `StackController` | Owns the `Reticulum` stack: brings it up, manages interfaces, persists identity, and (on macOS) probes for a local `rnsd` daemon. |
 | `CallsController` | LXST telephony: drives the `Telephone` session and the audio pipeline for voice calls. |
 | `NomadNetController` | NomadNet browsing (`NomadNetBrowser`) plus the `RRCManager` for chat rooms / channels and hub reconnection. |
-| `BLEMeshController` | Phone-to-phone BLE mesh: connection arbitration and bridging BLE links into the stack. |
+| `BLEMeshController` | BLE mesh over ble-reticulum's protocol: connection arbitration, the identity handshake, and one interface per peer. |
 | `NotificationManager` | Local notifications (message arrival, incoming call) and their actions. |
 | `RNodeScannerController` | BLE scanning and pairing for RNode radios. App-scoped, not view-scoped, so a discovered radio outlives the scanner screen. |
 | `MicronPageStore` | The `.mu` page library backing the NomadNet Pages section: a relocatable root directory (security-scoped bookmark), plus create/rename/duplicate/delete/import/export. |
