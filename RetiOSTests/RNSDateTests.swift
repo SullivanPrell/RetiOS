@@ -12,14 +12,11 @@ import XCTest
 
 @testable import RetiOS
 
-/// Covers the list-row date formatting that replaced `Text(_, style: .relative)`.
+/// Covers the list-row date formatting.
 ///
-/// The bug being locked down: `.relative` renders a bare *duration*, so a
-/// conversation last touched yesterday evening displayed as "21 hr, 3 min"—a
-/// countdown, not a statement about when something happened.
-///
-/// Every case pins an explicit `now` rather than reading the clock, so the
-/// suite can't pass or fail depending on the hour it runs.
+/// `Text(_, style: .relative)` renders a bare duration, such as "21 hr, 3 min", which doesn't say
+/// when something happened. Every case pins an explicit `now`, so the result doesn't depend on the
+/// clock.
 final class RNSDateTests: XCTestCase {
 
   private let cal = Calendar.current

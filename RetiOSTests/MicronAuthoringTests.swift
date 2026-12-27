@@ -12,14 +12,8 @@ import XCTest
 
 @testable import RetiOS
 
-/// Covers the markup the app *generates*—the starter template and the two
-/// builder sheets—against the same lexer and linter the editor shows the
-/// author.
-///
-/// This is the gap that mattered most in review: every construct here is
-/// produced by tapping a button, so a mistake in one is a mistake in every page
-/// a user creates, and none of it was asserted anywhere. Both offending cases
-/// below shipped in the first draft and both are caught by these tests.
+/// Checks the markup the app generates (the starter template and the two builder sheets) against
+/// the lexer and linter that the editor shows the author.
 final class MicronAuthoringTests: XCTestCase {
 
   private func assertLintClean(
@@ -38,13 +32,7 @@ final class MicronAuthoringTests: XCTestCase {
 
   // MARK: - Starter template
 
-  /// The first thing a user ever sees.
-  ///
-  /// The original draft produced four
-  /// warnings and rendered as "This page is 8ffMicron markup" and "Lines
-  /// starting with are headings, a lone draws a divider"—it used the
-  /// 3-nibble `` `F `` with six digits, and wrapped `>` and `-` in backticks,
-  /// which the parser deletes.
+  /// The template is the first page a user sees, so it must parse with no warnings.
   func testStarterTemplateIsWellFormedMicron() {
     assertLintClean(MicronPageStore.starterTemplate, "starterTemplate")
   }

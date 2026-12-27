@@ -168,8 +168,7 @@ final class MicronPageStoreTests: XCTestCase {
   }
 
   func testNormalisationHandlesMixedAndAdjacentLineEndings() {
-    // Regression guard for the CR-LF grapheme-cluster trap: a Swift Character
-    // "\r\n" is one element, so any Character-level scan misses it.
+    // A Swift Character "\r\n" is one element, so a Character-level scan misses it.
     XCTAssertEqual(MicronPageStore.normalizedLineEndings("a\r\nb\rc\nd"), "a\nb\nc\nd")
     XCTAssertEqual(MicronPageStore.normalizedLineEndings("\r\n\r\n"), "\n\n")
     XCTAssertEqual(MicronPageStore.normalizedLineEndings("\n\r"), "\n\n")

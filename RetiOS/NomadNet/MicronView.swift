@@ -382,10 +382,8 @@ private struct MicronSpanView: View {
     }
   }
 
-  /// Link label: underlined, using the markup's own color when it specifies
-  /// one, otherwise the app accent (the default tappable-link color).
-  ///
-  /// Previously a hardcoded `.blue` overrode any markup-specified link color.
+  /// Link label: underlined, in the markup's own color when it sets one, otherwise in the app
+  /// accent.
   private func linkLabel(for link: MicronLink) -> Text {
     let text = styledText(link.label.isEmpty ? link.url : link.label, style: link.style)
       .underline()

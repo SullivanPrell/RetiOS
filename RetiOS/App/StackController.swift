@@ -36,7 +36,7 @@ final class StackController {
 
   /// The wire-level interface type for a saved entry.
   ///
-  /// Defaults to `.tcp` so existing persisted data (pre-multi-kind) decodes unchanged.
+  /// A saved entry with no kind decodes as `.tcp`.
   enum SavedInterfaceKind: String, Codable {
     case tcp
     case backbone

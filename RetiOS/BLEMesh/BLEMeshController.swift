@@ -59,12 +59,8 @@ final class BLEMeshController: NSObject {
 
   /// Traffic counters mirrored from `BLEMeshInterface`.
   ///
-  /// `BLEMeshInterface` is a plain library class, not observable, so a view
-  /// reading `iface.txPackets` directly registers no dependency and never
-  /// refreshes. Previously the rows only updated as a side effect of this
-  /// controller's per-second `peerCount` write; once that became
-  /// assign-on-change the counters froze on screen. Mirroring them into
-  /// observed properties makes the dependency explicit instead of incidental.
+  /// `BLEMeshInterface` isn't observable, so a view that reads `iface.txPackets` directly never
+  /// refreshes.
   private(set) var txPackets: Int = 0
   private(set) var txBytes: Int = 0
   private(set) var rxPackets: Int = 0

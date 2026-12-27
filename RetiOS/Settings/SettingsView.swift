@@ -267,10 +267,7 @@ struct SettingsView: View {
 
   private var aboutSection: some View {
     Section("About") {
-      // The app's own version first—otherwise "About" showed only the
-      // ReticulumSwift library's self-reported constant, which made the
-      // app look like it was at that version (and never surfaced RetiOS's
-      // real version/build at all).
+      // The app's own version comes first, so nobody mistakes the ReticulumSwift version for it.
       LabeledContent("RetiOS") {
         Text(Self.appVersion)
           .foregroundStyle(.secondary)

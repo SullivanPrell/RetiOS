@@ -249,10 +249,7 @@ private struct NetworkToolsView: View {
           foundEntry = nil
         }
       }
-      // Gives the Done key on iOS something to do, and matches the
-      // Return behaviour of the default-action button below.
-      // Previously `.submitLabel(.done)` from `rnsHashFieldStyle()`
-      // labelled a key that was inert.
+      // Gives the Done key on iOS something to do, and matches the default-action button below.
       .onSubmit { if canLookUp { lookUp() } }
 
       // Live progress toward 32, because the placeholder disappears as soon as typing starts.

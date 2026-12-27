@@ -315,7 +315,7 @@ final class RetiOSUITests: XCTestCase {
   }
   #endif
 
-  // MARK: - Regression: RNode controller must outlive navigation
+  // MARK: - The RNode controller outlives navigation
 
   #if os(iOS)
   /// State set on the RNode screen survives leaving and returning.
