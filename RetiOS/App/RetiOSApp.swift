@@ -407,7 +407,3 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
   }
 }
 #endif
-
-#if os(macOS)
-  private let temporaryMacOnlyBreak = undefinedOnTheMac
-#endif
