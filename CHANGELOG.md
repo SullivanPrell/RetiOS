@@ -13,6 +13,11 @@ and `MARKETING_VERSION` in `project.yml`.
 - **An RPC key setting on the Mac.** Settings ▸ General ▸ Local Daemon takes the `rpc_key` from your
   `rnsd` config. Without it the daemon refuses the app's calls and logs `RPC auth failed`. The
   key is kept in the Keychain.
+- **Slash commands in RRC rooms**, as in NomadNet: `/join`, `/part`, `/me`, `/nick`, `/who`,
+  `/list`, `/topic`, `/clear`, `/ping`, and the moderation commands. `/help` lists them all. The
+  app used to send most of them to the room as text.
+- An RRC hub's page shows its message of the day, and its connection sheet the server's name and
+  version.
 
 ### Changed
 
@@ -39,6 +44,17 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Fixed
 
+- **An RRC hub's notices and errors never showed.** They now appear in the strip above the chat,
+  and an action names who did it.
+- A message sent to an RRC room before the hub answered showed as sent, but the hub dropped it.
+  The app now says that the hub isn't connected.
+- Leaving an RRC room kept its messages in memory and its unread mark.
+- iOS could end the app in the background before it saved its paths and known destinations. They're
+  now saved when the app leaves the foreground.
+- On the Mac with a shared `rnsd`, Tools ▸ Paths showed only the app's own paths. It now shows the
+  daemon's.
+- With a shared instance, opening a page or resending a message could freeze the interface while
+  the app waited for the daemon.
 - On iPhone and iPad, the app's announce-filter calls never reached the background node. The app
   now uses the node's socket and key, with nothing to set.
 - On the Mac, the back button in Settings floated in the middle of the window, and the sidebar's

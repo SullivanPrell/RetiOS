@@ -21,17 +21,24 @@ import SwiftUI
 struct ChannelRoomView: View {
   let channelHash: String
   let destName: String
+  /// Shows another room, or none, in place of this one; without it the view does so itself.
+  private let onChangeRoom: ((String?) -> Void)?
 
   @Environment(NomadNetController.self) private var nomadNet
+  @Environment(\.dismiss) private var dismiss
   @State private var room: String
   @State private var composeDraft = ""
   @State private var sendError: String?
   @State private var showMembers = false
   @State private var window = MessageWindow()
 
-  init(channelHash: String, destName: String = RRC.defaultDestName, room: String) {
+  init(
+    channelHash: String, destName: String = RRC.defaultDestName, room: String,
+    onChangeRoom: ((String?) -> Void)? = nil
+  ) {
     self.channelHash = channelHash
     self.destName = destName
+    self.onChangeRoom = onChangeRoom
     _room = State(initialValue: room)
   }
 
@@ -152,8 +159,16 @@ struct ChannelRoomView: View {
     let text = composeDraft.trimmingCharacters(in: .whitespaces)
     guard !text.isEmpty, let hub else { return }
     do {
-      try hub.sendMessage(room: room, text: text)
+      let next = try nomadNet.send(text, in: room, on: hub)
       composeDraft = ""
+      guard next != room else { return }
+      if let onChangeRoom {
+        onChangeRoom(next)
+      } else if let next {
+        room = next
+      } else {
+        dismiss()
+      }
     } catch {
       sendError = error.localizedDescription
     }
@@ -202,7 +217,7 @@ struct RoomMessageList: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      // Hub events (joins, parts) sit in their own strip above the chat.
+      // Room events (joins, parts, notices) sit in their own strip above the chat.
       if !events.isEmpty {
         RoomEventFeed(events: events)
         Divider()
@@ -252,8 +267,9 @@ struct RoomMessageList: View {
 
 // MARK: - RoomEventFeed
 
-/// The room's hub events, pinned above the chat: three lines tall, showing the latest three,
-/// scrolling on its own for the rest. `ChannelRoomView` discards them when the room closes.
+/// The room's events, pinned above the chat: three lines tall, or eight while the latest is a
+/// longer reply, scrolling on its own for the rest. `ChannelRoomView` discards them when the room
+/// closes.
 private struct RoomEventFeed: View {
   let events: [ChannelMessageEntity]
   /// One `SystemLine`: a caption line plus its vertical padding.
@@ -268,7 +284,8 @@ private struct RoomEventFeed: View {
       .frame(maxWidth: RNSLayout.threadWidth)
       .frame(maxWidth: .infinity)
     }
-    .frame(height: lineHeight * CGFloat(min(events.count, 3)))
+    .frame(maxHeight: lineHeight * (events.last?.content.contains("\n") == true ? 8 : 3))
+    .fixedSize(horizontal: false, vertical: true)
     .rnsBottomScrollAnchor()
   }
 }
@@ -316,14 +333,14 @@ private struct RoomMembersList: View {
 
 // MARK: - SystemLine
 
-/// A hub event such as "alice joined", shown centered between messages.
+/// A room event such as "alice joined", shown centered.
 private struct SystemLine: View {
   let message: ChannelMessageEntity
 
   var body: some View {
     HStack(spacing: 4) {
       Text(message.content)
-        .lineLimit(1)
+        .textSelection(.enabled)
       Text(message.timestamp, style: .time)
     }
     .font(.caption)

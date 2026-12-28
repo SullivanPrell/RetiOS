@@ -58,7 +58,7 @@ final class NomadNetPageLoadTests: XCTestCase {
   override func setUp() async throws {
     root = FileManager.default.temporaryDirectory.appendingPathComponent(
       "load-\(UUID().uuidString)")
-    stack = Reticulum(configuration: .init(storagePath: root, shareInstance: false))
+    stack = Reticulum(configuration: .init(storagePath: root))
     try stack.start()
     remote = Transport()
     // This is about loading pages, so neither end grinds proof-of-work stamps.

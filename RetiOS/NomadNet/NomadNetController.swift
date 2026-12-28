@@ -98,8 +98,13 @@ final class NomadNetController {
   static let discoveredHubsKey = "rrcDiscoveredHubs"
   @ObservationIgnored private let defaults: UserDefaults
 
-  init(defaults: UserDefaults = .standard) {
+  init(
+    defaults: UserDefaults = .standard, rrcManager: RRCManager? = nil,
+    modelContext: ModelContext? = nil
+  ) {
     self.defaults = defaults
+    self.rrcManager = rrcManager
+    self.modelContext = modelContext
     heldChats = HeldHub.load(from: defaults)
     discoveredHubs =
       defaults.data(forKey: Self.discoveredHubsKey)
@@ -541,6 +546,16 @@ final class NomadNetController {
   func leaveRoom(_ room: String, on hub: RRCHub) {
     setHeld(false, room: room, on: hub)
     hub.partRoom(room)
+    hub.removeRoom(room)
+  }
+
+  /// Deletes a room's messages from this device.
+  func clearRoom(_ room: String, on hub: RRCHub) {
+    hub.clearMessages(room)
+    guard let modelContext else { return }
+    let (channelHash, room) = (hub.hubHash.hexString, Optional(room))
+    Self.delete(
+      #Predicate { $0.channelHash == channelHash && $0.room == room }, in: modelContext)
   }
 
   private var heldHubs: [RRCHub] {
@@ -677,13 +692,14 @@ final class NomadNetController {
 
   static func discardRoomEvents(in ctx: ModelContext, channelHash: String, room: String) {
     let r: String? = room
-    let desc = FetchDescriptor<ChannelMessageEntity>(
-      predicate: #Predicate {
-        $0.channelHash == channelHash && $0.room == r && $0.senderHash == ""
-      })
-    let events = (try? ctx.fetch(desc)) ?? []
-    guard !events.isEmpty else { return }
-    for event in events { ctx.delete(event) }
+    delete(
+      #Predicate { $0.channelHash == channelHash && $0.room == r && $0.senderHash == "" }, in: ctx)
+  }
+
+  private static func delete(_ messages: Predicate<ChannelMessageEntity>, in ctx: ModelContext) {
+    let found = (try? ctx.fetch(FetchDescriptor(predicate: messages))) ?? []
+    guard !found.isEmpty else { return }
+    for message in found { ctx.delete(message) }
     try? ctx.save()
   }
 
@@ -737,24 +753,26 @@ final class NomadNetController {
     try? ctx.save()
   }
 
-  /// Deterministic dedup ID: hub + room + timestamp + sender, plus the text for hub events,
+  /// Deterministic dedup ID: hub + room + timestamp + sender, plus the text for room events,
   /// which have no sender and can share a millisecond.
   nonisolated static func messageID(hubHex: String, msg: RRCMessage, senderHex: String) -> String {
     let id = "\(hubHex):\(msg.room ?? ""):\(msg.ts):\(senderHex)"
-    return msg.kind == "system" ? id + ":" + msg.text : id
+    return msg.isChat ? id : id + ":" + msg.text
   }
 
   /// Persist an inbound RRC message to SwiftData and bump the channel unread count.
-  private func handleRRCMessage(hub: RRCHub, msg: RRCMessage) {
-    // "system" carries the hub's join and leave lines, shown inline in the room.
-    guard msg.kind == "msg" || msg.kind == "action" || msg.kind == "system",
+  ///
+  /// The rest (joins, parts, notices, errors) is a room event, stored without a sender. One for
+  /// no room has nowhere to show.
+  func handleRRCMessage(hub: RRCHub, msg: RRCMessage) {
+    guard msg.isChat || msg.room != nil,
       let ctx = modelContext,
       // A message queued before the user left this hub must not bring its channel back.
       rrcManager?.findHub(hash: hub.hubHash, destName: hub.destName) === hub
     else { return }
 
     let hubHex = hub.hubHash.hexString
-    let senderHex = msg.src?.hexString ?? ""
+    let senderHex = msg.isChat ? msg.src?.hexString ?? "" : ""
     let ts =
       msg.ts > 0
       ? Date(timeIntervalSince1970: Double(msg.ts) / 1000.0)
@@ -784,7 +802,7 @@ final class NomadNetController {
     // Locally sent messages are echoed back by the hub. They must not inflate
     // the channel's unread badge (ownSrc == rrcManager.identity.hash).
     let ownHex = rrcManager?.identity?.hash.hexString
-    if msg.kind != "system" {
+    if msg.isChat {
       channel.lastActivity = ts
       if ownHex != senderHex { channel.unreadCount += 1 }
     }
@@ -797,7 +815,7 @@ final class NomadNetController {
         senderHash: senderHex,
         senderNick: msg.nick,
         room: msg.room,
-        content: msg.text,
+        content: msg.storedText,
         timestamp: ts
       ))
     try? ctx.save()

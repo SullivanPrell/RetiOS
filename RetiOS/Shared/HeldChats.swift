@@ -43,6 +43,21 @@ struct HeldMessage: Codable {
   let ts: Int64
 }
 
+extension RRCMessage {
+  /// Whether a member said this; notices, errors and system lines come from the hub or the app.
+  var isChat: Bool { kind == "msg" || kind == "action" }
+
+  /// The text to store, which says what the kind would: a stored message has none.
+  var storedText: String {
+    switch kind {
+    case "action": return "* \(nick ?? src.map { String($0.hexString.prefix(8)) } ?? "?") \(text)"
+    case "notice": return NomadNetUtil.stripMicron(text)
+    case "error": return "Error: " + text
+    default: return text
+    }
+  }
+}
+
 /// Keeps the chosen rooms connected from the background node while the app is away.
 ///
 /// A hub stores nothing for a member who isn't connected, so a message it relays while iOS has
@@ -141,11 +156,11 @@ final class ChatHolder: @unchecked Sendable {
   }
 
   private static func keep(_ message: RRCMessage, from hub: RRCHub, in directory: URL) {
-    guard message.kind == "msg" || message.kind == "action", let room = message.room,
+    guard message.isChat, let room = message.room,
       let data = try? JSONEncoder().encode(
         HeldMessage(
           hub: hub.hubHash, room: room, sender: message.src ?? Data(), nick: message.nick,
-          text: message.text, ts: message.ts))
+          text: message.storedText, ts: message.ts))
     else { return }
     try? BackgroundMessaging.drop(
       data, at: directory.appendingPathComponent("\(message.ts)-\(UUID().uuidString)"))

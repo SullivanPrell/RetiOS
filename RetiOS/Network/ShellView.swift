@@ -125,10 +125,12 @@ struct ShellView: View {
     guard let hash = Data(hexString: destination), let transport = stack.transport,
       let identity = stack.identity
     else { return }
-    shell.connect(
-      transport: transport, identity: identity, destination: hash,
-      timeout: PathLookup.timeout(for: stack))
-    showTerminal = true
+    Task {
+      let timeout = await PathLookup.timeout(for: stack.reticulum)
+      shell.connect(
+        transport: transport, identity: identity, destination: hash, timeout: timeout)
+      showTerminal = true
+    }
   }
 }
 

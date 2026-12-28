@@ -50,9 +50,10 @@ enum PathLookup {
   }
 
   /// Python's `limit = time.time()+max(timeout, reticulum.get_medium_path_timeout())`.
-  @MainActor
-  static func timeout(for stack: StackController) -> TimeInterval {
-    max(Transport.pathRequestTimeout, stack.reticulum?.getMediumPathTimeout() ?? 0)
+  ///
+  /// `async`, because a shared instance is asked for it and may take seconds to answer.
+  static func timeout(for reticulum: Reticulum?) async -> TimeInterval {
+    max(Transport.pathRequestTimeout, reticulum?.getMediumPathTimeout() ?? 0)
   }
 }
 

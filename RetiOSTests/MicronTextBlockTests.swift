@@ -102,7 +102,7 @@ final class MicronTextBlockTests: XCTestCase {
     let text = MicronText()
     let row = "│" + String(repeating: " ", count: 78) + "│"
     _ = text.show(
-      MicronParser.parse(Array(repeating: row, count: 200).joined(separator: "\n")),
+      MicronParser.parsePage(Array(repeating: row, count: 200).joined(separator: "\n")).nodes,
       foreground: nil)
     let start = ContinuousClock.now
     for index in 0..<200 { _ = text.top(ofRow: index, width: .infinity) }
@@ -113,9 +113,9 @@ final class MicronTextBlockTests: XCTestCase {
   @MainActor
   func testTheNaturalWidthFollowsTheText() {
     let text = MicronText()
-    _ = text.show(MicronParser.parse("────"), foreground: nil)
+    _ = text.show(MicronParser.parsePage("────").nodes, foreground: nil)
     let short = text.naturalWidth
-    _ = text.show(MicronParser.parse("────────"), foreground: nil)
+    _ = text.show(MicronParser.parsePage("────────").nodes, foreground: nil)
     XCTAssertGreaterThan(text.naturalWidth, short)
   }
 

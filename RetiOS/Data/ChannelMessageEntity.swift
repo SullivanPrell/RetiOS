@@ -13,25 +13,26 @@ import SwiftData
 
 /// A single message received in an RRC chat room.
 ///
-/// Mirrors `RRCMessage`: kind, room, src, nick, text, ts.
+/// Mirrors `RRCMessage`, except its kind, which `RRCMessage.storedText` puts in the text.
 /// `channelHash` links back to the parent `ChannelEntity.channelHash`.
 @Model
 final class ChannelMessageEntity {
   /// Hub destination hash (hex): foreign key to `ChannelEntity.channelHash`.
   var channelHash: String
-  /// RRC message ID (hex of `RRC.Envelope.id`).
+  /// Hub, room, time and sender, and the text of a room event
+  /// (`NomadNetController.messageID(hubHex:msg:senderHex:)`).
   ///
   /// Used for deduplication.
   @Attribute(.unique) var messageID: String
-  /// Sender identity hash (hex of `RRC.Envelope.src`).
+  /// Sender identity hash (hex).
   ///
-  /// Empty for system messages.
+  /// Empty for room events: joins, parts, notices, errors and command replies.
   var senderHash: String
   /// Sender nickname from the T_MSG `nick` field, if present.
   var senderNick: String?
   /// Room sub-name, when the hub hosts multiple rooms.
   var room: String?
-  /// Plain-text message body.
+  /// Plain-text message body (`RRCMessage.storedText`).
   var content: String
   /// Unix timestamp from the envelope (milliseconds → converted to Date).
   var timestamp: Date
