@@ -7,6 +7,9 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Added
 
+- **Settings ▸ Licenses** shows the app's notice and the license of every component in it. On the
+  Mac it has its own window, opened from Settings ▸ General. The notice now covers Yggdrasil,
+  SwiftTerm and ble-reticulum, which it left out.
 - **An RPC key setting on the Mac.** Settings ▸ General ▸ Local Daemon takes the `rpc_key` from your
   `rnsd` config. Without it the daemon refuses the app's calls and logs `RPC auth failed`. The
   key is kept in the Keychain.

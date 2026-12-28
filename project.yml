@@ -72,6 +72,11 @@ targets:
         - RetiOSUITests
     sources:
       - path: RetiOS
+      # Shown in Settings ▸ Licenses, with RetiOS/Resources/Licenses.
+      - path: NOTICE
+        buildPhase: resources
+      - path: LICENSE
+        buildPhase: resources
     info:
       path: RetiOS/Info.plist
       # `xcodegen generate` overwrites the file at `path` with these properties alone, so

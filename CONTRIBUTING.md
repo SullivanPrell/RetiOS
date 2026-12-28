@@ -62,6 +62,8 @@ Switch `project.yml` to local package paths, or add local packages in Xcode. See
 - SwiftUI + `@Observable` controllers; keep protocol work in the packages.
 - Don't assume iOS. The app also builds natively for Mac and has
   `#if os(macOS)` branches (daemon probe, AppKit clipboard, etc.).
+- A new dependency needs its license text in `RetiOS/Resources/Licenses`, named after the package,
+  and an entry in `NOTICE`. Settings ▸ Licenses lists the folder.
 - Add Info.plist keys and build settings in `project.yml`, not the generated project.
 - Run the [manual test checklist](docs/TESTING.md) for UI-affecting changes, and
   `xcodebuild test` for the unit tests.

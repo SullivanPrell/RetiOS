@@ -238,12 +238,20 @@ struct RetiOSApp: App {
     }
     .defaultSize(width: 900, height: 600)
 
+    // Its own window for the back button, which a settings pane has no place for.
+    Window("Licenses", id: Self.licensesWindowID) {
+      NavigationStack { LicensesView() }
+        .frame(minWidth: 480, minHeight: 320)
+    }
+    .defaultSize(width: 640, height: 600)
+
     Settings { appEnvironment(SettingsView()) }
     #endif
   }
 
   #if os(macOS)
   static let logsWindowID = "logs"
+  static let licensesWindowID = "licenses"
   #endif
 
   // MARK: - Menu-bar commands

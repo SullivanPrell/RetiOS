@@ -276,6 +276,15 @@ struct SettingsView: View {
         Text(Reticulum.version)
           .foregroundStyle(.secondary)
       }
+      #if os(macOS)
+      LabeledContent("Licenses") {
+        Button("Show Licenses") { openWindow(id: RetiOSApp.licensesWindowID) }
+      }
+      #else
+      NavigationLink(destination: LicensesView()) {
+        Label("Licenses", systemImage: "doc.text")
+      }
+      #endif
     }
   }
 

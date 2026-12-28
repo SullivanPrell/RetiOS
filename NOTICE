@@ -9,9 +9,20 @@ Mark Qvist's Reticulum ecosystem:
   LXST       — https://github.com/markqvist/LXST
   NomadNet   — https://github.com/markqvist/NomadNet
 
-via the ReticulumSwift, LXMFSwift, LXSTSwift, and NomadNetSwift packages. Those
-packages bundle additional third-party components (i2pd, codec2, opus, libsodium); see each
-package's NOTICE / THIRD-PARTY documentation for their licenses.
+via the ReticulumSwift, LXMFSwift, LXSTSwift, and NomadNetSwift packages.
+
+RetiOS/Resources/Licenses/ holds the license text of every component named below.
+The app includes those files and this one, and shows them in Settings > Licenses.
+
+Third-party components inside those packages:
+
+  i2pd 2.60.0    — BSD 3-Clause. https://github.com/PurpleI2P/i2pd
+                   Statically links Boost 1.90.0 (Boost Software License 1.0) and
+                   OpenSSL 3.3.2 (Apache License 2.0).
+  libsodium      — ISC, by way of swift-sodium 0.12.0.
+                   https://github.com/jedisct1/libsodium
+  codec2 1.2.0   — GNU LGPL v2.1. https://github.com/drowe67/codec2
+  opus 1.6.1     — BSD 3-Clause. https://gitlab.xiph.org/xiph/opus
 
 Third-party components linked into the app (source code incorporated):
 
@@ -27,36 +38,30 @@ Third-party components linked into the app (source code incorporated):
     A dependency of Runestone, pulled in transitively and therefore subject
     to the same iOS-only linkage.
 
-  MIT License — applies to both Runestone and tree-sitter above.
-  Reproduced in full because the MIT terms require the permission notice, not
-  just the copyright line, to accompany the distributed software:
+  SwiftTerm 1.99.6 — https://github.com/migueldeicaza/SwiftTerm
+    MIT License. Copyright (c) 2019-2026 Miguel de Icaza, with code from
+    xterm.js and others named in its license.
+    The terminal behind Settings > Remote Shell, on iOS and iPadOS only.
 
-    Permission is hereby granted, free of charge, to any person obtaining a
-    copy of this software and associated documentation files (the "Software"),
-    to deal in the Software without restriction, including without limitation
-    the rights to use, copy, modify, merge, publish, distribute, sublicense,
-    and/or sell copies of the Software, and to permit persons to whom the
-    Software is furnished to do so, subject to the following conditions:
+  tree-sitter-micron 0.1.0 — https://github.com/SullivanPrell/tree-sitter-micron
+    MIT License. The Micron grammar behind the page editor's highlighting.
 
-    The above copyright notice and this permission notice shall be included in
-    all copies or substantial portions of the Software.
+  Yggdrasil 0.5.14 — https://github.com/yggdrasil-network/yggdrasil-go
+    GNU LGPL v3 with an exception that allows static linking. Built from the
+    unmodified library source with newer dependencies. The Yggdrasil node
+    (YggdrasilTunnel/) runs it. The Go modules compiled into it are under the
+    MPL 2.0 (ironwood, phony), BSD, MIT and ISC licenses.
 
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-    DEALINGS IN THE SOFTWARE.
+  ble-reticulum — https://github.com/torlando-tech/ble-reticulum
+    MIT License. Copyright (c) 2025 torlando-tech. The BLE mesh follows its
+    protocol and its source.
 
 Fonts bundled with the app (RetiOS/Resources/Fonts/):
 
   UbuntuSansMono Nerd Font Mono — Regular, Bold, Italic, Bold Italic
     Ubuntu Sans Mono 1.100 — https://github.com/canonical/Ubuntu-Sans-Mono-fonts
     Copyright 2011, 2022, 2023 Canonical Ltd. Licensed under the Ubuntu Font
-    Licence 1.0, reproduced in full in RetiOS/Resources/Fonts/UbuntuFontLicence.txt,
-    which ships inside the app beside the fonts. Ubuntu and Canonical are
-    registered trademarks of Canonical Ltd.
+    Licence 1.0. Ubuntu and Canonical are registered trademarks of Canonical Ltd.
     Nerd Fonts 3.5.1 (https://github.com/ryanoasis/nerd-fonts) patched it; RetiOS
     ships the patched files unmodified. The patch adds these icon sets:
       Codicons 0.0.45 (Microsoft)          — CC BY 4.0
@@ -66,7 +71,7 @@ Fonts bundled with the app (RetiOS/Resources/Fonts/):
       IEC, extra glyphs from Hack                             — MIT
       Material Design Icons (Templarian)                      — Apache 2.0
       Pomicons 1.001, Weather Icons 2.0.10                    — OFL 1.1
-      Font Logos 1.3.0                                        — no license stated
+      Font Logos 1.3.0                                        — Unlicense
     The Micron page renderer (RetiOS/NomadNet/MicronView.swift) draws pages in it.
 
 Acknowledgements (inspiration only):
@@ -82,5 +87,5 @@ Acknowledgements (inspiration only):
                        — feature and UX ideas.
 
 RetiOS's own source is under the Reticulum License (see LICENSE). A built app
-also links NomadNetSwift (GPL-3.0) and LXSTSwift (license unresolved; upstream
+also links NomadNetSwift (GPL-3.0) and LXSTSwift (no license granted; upstream
 LXST is CC BY-NC-ND 4.0), so the terms of a distributed binary are unresolved.
