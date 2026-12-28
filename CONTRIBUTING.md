@@ -5,7 +5,7 @@ lives in the packages ([ReticulumSwift](https://github.com/SullivanPrell/Reticul
 [LXMFSwift](https://github.com/SullivanPrell/LXMFSwift),
 [LXSTSwift](https://github.com/SullivanPrell/LXSTSwift),
 [NomadNetSwift](https://github.com/SullivanPrell/NomadNetSwift)); RetiOS is the
-SwiftUI experience on top. Protocol bugs usually belong in a package repo.
+SwiftUI app that uses them. Protocol bugs usually belong in a package repo.
 
 ## Setup
 
@@ -20,7 +20,7 @@ make generate && open RetiOS.xcodeproj
 `RetiOS.xcodeproj` is generated and gitignored, so never commit it. Edit
 `project.yml` (sources, Info.plist keys, settings) and run `make generate`.
 
-**Always `make generate`, never a bare `xcodegen generate`.** The bare command
+**Run `make generate`, not a bare `xcodegen generate`.** The bare command
 writes a literal `${DEVELOPMENT_TEAM}` into the project: XcodeGen substitutes
 an environment variable only when it's set, and `.xcode-team` is
 read by `scripts/generate.sh`, not by XcodeGen. It also skips installing the
@@ -31,8 +31,8 @@ pinned dependency lockfile (see below). Your team ID belongs in the gitignored
 
 Dependency versions are pinned in a committed lockfile, `Package.resolved`
 (at the repo root, since the generated `RetiOS.xcodeproj` is gitignored). CI and
-every dev machine build the exact same ReticulumSwift-stack versions. `make generate` installs the lockfile into the
-generated project, and CI and `make ci` run the same `scripts/ci.sh`, which
+every dev machine build the same ReticulumSwift-stack versions. `make generate`
+installs the lockfile into the generated project, and CI and `make ci` run the same `scripts/ci.sh`, which
 enforces it (`-onlyUsePackageVersionsFromResolvedFile`), so a green `make ci`
 means a green CI:
 
@@ -46,7 +46,7 @@ To move to newer package versions:
 make update    # resolve the stack to the latest in-range versions, verify the build, rewrite Package.resolved
 ```
 
-`make update` prints exactly which versions changed; review the diff and commit
+`make update` prints which versions changed; review the diff and commit
 `Package.resolved`. Nothing else changes what RetiOS builds against, so a
 dependency bump is always a reviewable commit. (Resolution is isolated to a
 gitignored `.spm/` cache; binary xcframeworks are reused between runs, so updates
@@ -60,8 +60,8 @@ Switch `project.yml` to local package paths, or add local packages in Xcode. See
 ## Conventions
 
 - SwiftUI + `@Observable` controllers; keep protocol work in the packages.
-- Don't assume iOS. The app builds natively for Mac, not just `Designed for iPad`, and
-  has real `#if os(macOS)` branches (daemon probe, AppKit clipboard, etc.).
+- Don't assume iOS. The app also builds natively for Mac and has
+  `#if os(macOS)` branches (daemon probe, AppKit clipboard, etc.).
 - Add Info.plist keys and build settings in `project.yml`, not the generated project.
 - Run the [manual test checklist](docs/TESTING.md) for UI-affecting changes, and
   `xcodebuild test` for the unit tests.

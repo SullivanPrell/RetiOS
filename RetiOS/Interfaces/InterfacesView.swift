@@ -210,13 +210,13 @@ struct InterfacesView: View {
               .foregroundStyle(.secondary)
           }
         }
-        // Without this, only the label/trailing text is hittable and the
-        // Spacer gap in the row's middle is a dead zone—tapping the
-        // visual center of the row does nothing. Make the whole row tap.
+        // Without this, only the label/trailing text is hittable and the Spacer
+        // gap in the row's middle is a dead zone: tapping the visual center of
+        // the row does nothing. Make the whole row tap.
         .contentShape(Rectangle())
       }
 
-      // Yggdrasil—run an embedded node (system VPN packet tunnel).
+      // Yggdrasil: run an embedded node (system VPN packet tunnel).
       Button {
         showYggdrasilNodeSheet = true
       } label: {
@@ -239,7 +239,7 @@ struct InterfacesView: View {
         .contentShape(Rectangle())
       }
 
-      // Yggdrasil—dial a specific peer over its IPv6 address.
+      // Yggdrasil: dial a specific peer over its IPv6 address.
       Button {
         showYggdrasilSheet = true
       } label: {
@@ -530,7 +530,7 @@ struct InterfaceEditorSheet: View {
           }
         }
 
-        // IFAC—the segment credentials. Optional, and left blank for the public
+        // IFAC: the segment credentials. Optional, and left blank for the public
         // network. An interface on an IFAC-protected segment *without* them comes up,
         // reports Up and passes nothing, so the fields exist rather than the setting
         // being unreachable from the app.
@@ -931,7 +931,7 @@ struct YggdrasilNodeSheet: View {
   }
 
   /// Enabling a node with no peers and no LAN discovery yields a valid address
-  /// that can reach no one—warn before that surprises the user.
+  /// that can reach no one, so warn first.
   private var hasNoReachability: Bool {
     enabled
       && !multicastEnabled

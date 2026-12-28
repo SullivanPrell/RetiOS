@@ -40,7 +40,7 @@ final class StackController {
   enum SavedInterfaceKind: String, Codable {
     case tcp
     case backbone
-    case yggdrasil  // TCP over an IPv6 Yggdrasil address—stored separately for icon/label
+    case yggdrasil  // TCP over an IPv6 Yggdrasil address, stored separately for icon/label
   }
 
   /// A user-added client interface whose config survives app restarts.
@@ -304,7 +304,7 @@ final class StackController {
   /// Live state of an inbound propagation-node sync (mirrors the router's
   /// state machine; polled while a sync runs since LXMRouter is not observable).
   private(set) var propagationSyncState: PropagationTransferState = .idle
-  /// 0.0–1.0 progress of the current propagation sync.
+  /// 0.0 to 1.0 progress of the current propagation sync.
   private(set) var propagationSyncProgress: Double = 0
   @ObservationIgnored private var syncPollTask: Task<Void, Never>?
   /// 16-byte hash of the local lxmf.delivery destination (available after bringUp).
@@ -334,7 +334,7 @@ final class StackController {
   /// Coalesces inbound LXMF messages into batched SwiftData writes.
   ///
   /// Held so it
-  /// outlives `bringUp`—the router's callback captures it.
+  /// outlives `bringUp`: the router's callback captures it.
   @ObservationIgnored private var messageIngest: LXMFMessageIngest?
   /// Where imports from the background node are written.
   @ObservationIgnored private var modelContainer: ModelContainer?
@@ -416,12 +416,12 @@ final class StackController {
 
     // Enable wire-compatible bz2 compression for Resource transfers. Without
     // this, `Resource.compressor` stays `NoCompressor`, whose `decompress`
-    // returns nil—so any COMPRESSED resource sent by a Python peer (large
-    // NomadNet pages, large LXMF messages, RRC resources—all of which
-    // Python bz2-compresses) fails to assemble ("decompression failed"),
-    // tearing down the link ("Link closed before the page loaded"). Small
-    // single-packet responses are unaffected, which masked this. Set once,
-    // before any resource activity; idempotent across bring-up retries.
+    // returns nil, so any COMPRESSED resource sent by a Python peer (large
+    // NomadNet pages, large LXMF messages, RRC resources, all of which Python
+    // bz2-compresses) fails to assemble ("decompression failed"), tearing down
+    // the link ("Link closed before the page loaded"). Small single-packet
+    // responses are unaffected. Set once, before any resource activity;
+    // idempotent across bring-up retries.
     Resource.compressor = BZip2Compressor()
 
     let offline = StackController.isOfflineUITestRun
@@ -446,11 +446,11 @@ final class StackController {
       try stack.start()
       networkSettings.apply(to: stack)
 
-      // Acquire the identity up front—before registering any interfaces
-      // or starting the Yggdrasil tunnel. A failure here (for example, a corrupt
+      // Acquire the identity up front: before registering any interfaces or
+      // starting the Yggdrasil tunnel. A failure here (for example, a corrupt
       // on-disk identity file) would otherwise jump to `catch` with the
-      // AutoInterface / saved gateways / I2P daemon / VPN already running
-      // and no handle to stop them, leaving the app wedged at "Starting…".
+      // AutoInterface / saved gateways / I2P daemon / VPN already running and no
+      // handle to stop them, leaving the app wedged at "Starting…".
       let id = try stack.loadOrCreateIdentity()
 
       if offline {
@@ -509,7 +509,7 @@ final class StackController {
           }
         }
 
-        // Restore I2P configuration—requires CI2PD.xcframework.
+        // Restore I2P configuration: requires CI2PD.xcframework.
         // After running build_ci2pd_ios.sh the guard below is extended to include iOS.
         loadSavedI2PConfig()
         #if os(macOS) || os(iOS)
@@ -523,10 +523,10 @@ final class StackController {
             connectable: i2pConfig.connectable,
             peers: i2pConfig.peers)
           stack.transport.register(interface: i2pIface)
-          // Not `try?`: starting the daemon can now fail for a reason
-          // worth reading—i2pd's globals are process-wide and can't be
-          // re-initialised once shut down—and a silent failure here
-          // looks exactly like a peer that won't connect.
+          // Not `try?`: starting the daemon can fail (i2pd's globals are
+          // process-wide and can't be
+          // re-initialised once shut down), and a silent failure here looks
+          // like a peer that won't connect.
           do {
             try i2pIface.start()
             Reticulum.log(
@@ -541,13 +541,13 @@ final class StackController {
         }
         #endif
 
-        // Restore the Yggdrasil node (system-VPN packet tunnel). The engine
-        // runs in the YggdrasilTunnel extension; this step discovers any existing
-        // VPN profile and (re)start it if the user left it enabled. Once the
-        // tunnel is up the device carries a real Yggdrasil IPv6, and Reticulum
-        // rides over it via ordinary TCP/Backbone interfaces pointed at
-        // Yggdrasil addresses (the "Add Yggdrasil Peer" flow)—wire-compatible
-        // with Python RNS-over-Yggdrasil nodes.
+        // Restore the Yggdrasil node (system-VPN packet tunnel). The engine runs
+        // in the YggdrasilTunnel extension; this step discovers any existing VPN
+        // profile and (re)start it if the user left it enabled. Once the tunnel
+        // is up the device carries a real Yggdrasil IPv6, and Reticulum rides
+        // over it via ordinary TCP/Backbone interfaces pointed at Yggdrasil
+        // addresses (the "Add Yggdrasil Peer" flow), wire-compatible with Python
+        // RNS-over-Yggdrasil nodes.
         #if os(macOS) || os(iOS)
         loadSavedYggdrasilConfig()
         await yggdrasilVPN.refreshManager()
@@ -639,10 +639,10 @@ final class StackController {
 
       #if DEBUG
       // Interop-test hook: when launched by `make mobile-verify`
-      // (RETIOS_INTEROP_TCP set), re-announce LXMF a few times after
-      // bring-up so the Python oracle reliably catches an announce once
-      // the seeded TCP link finishes connecting—the single startup
-      // announce above can race the link coming up. DEBUG-only, env-gated.
+      // (RETIOS_INTEROP_TCP set), re-announce LXMF a few times after bring-up
+      // so the Python oracle reliably catches an announce once the seeded TCP
+      // link finishes connecting, because the single startup announce above can
+      // race the link coming up. DEBUG-only, env-gated.
       if ProcessInfo.processInfo.environment["RETIOS_INTEROP_TCP"] != nil {
         Task { @MainActor [weak self] in
           for _ in 0..<20 where !Task.isCancelled {
@@ -811,9 +811,9 @@ final class StackController {
     if let data = try? JSONEncoder().encode(config) {
       defaults.set(data, forKey: Self.savedI2PConfigKey)
     }
-    // Only nag when the edit really is stranded. Before bring-up there is
-    // nothing to reconcile—`bringUp()` reads the saved config on its way
-    // past—and re-saving identical settings changes nothing either way.
+    // Warn only when the edit is stranded. Before bring-up there is nothing to
+    // reconcile (`bringUp()` reads the saved config on its way
+    // past), and re-saving identical settings changes nothing either way.
     if changed && isRunning {
       i2pRestartRequired = true
     }
@@ -823,7 +823,7 @@ final class StackController {
   ///
   /// Halting it terminates the embedded i2pd for the lifetime of the process
   /// (see `saveI2PConfig(_:)`), so I2P stays gone until relaunch even if a new
-  /// config is added afterwards—`saveI2PConfig(_:)` flags that case.
+  /// config is added afterwards, and `saveI2PConfig(_:)` flags that case.
   func removeI2PConfig() {
     let ifaceName = savedI2PConfig?.name ?? "I2P"
     savedI2PConfig = nil
@@ -906,26 +906,26 @@ final class StackController {
   private func startTunnel() async {
     let saved = savedYggdrasilConfig ?? SavedYggdrasilConfig()
 
-    // Make sure NetworkExtension has actually been queried before deciding
-    // whether a profile (and thus a persisted node key) already exists.
+    // Make sure NetworkExtension has been queried before deciding whether a
+    // profile (and thus a persisted node key) already exists.
     if !yggdrasilVPN.didLoadManagers {
       await yggdrasilVPN.refreshManager()
     }
 
     let config: YggdrasilConfig
     if let existing = yggdrasilVPN.loadSavedConfig() {
-      // A profile exists and its config is readable—reuse it so the node
-      // keeps its identity / IPv6 address across restarts.
+      // A profile exists and its config is readable: reuse it so the node keeps
+      // its identity / IPv6 address across restarts.
       config = existing
     } else if yggdrasilVPN.didLoadManagers && !yggdrasilVPN.isConfigured {
-      // NE answered and there is genuinely no profile: this
-      // is a true first run, so mint a fresh key.
+      // NE answered and there is no profile, so this is the first run: mint a
+      // fresh key.
       config = YggdrasilConfig(multicastEnabled: saved.multicastEnabled)
     } else {
-      // Either NE couldn't be queried, or a profile exists but its config
-      // is unreadable. Do NOT generate a new key—that would silently
-      // change the node's identity/address and break peers keyed to it.
-      // Fail closed and surface the error instead.
+      // Either NE couldn't be queried, or a profile exists but its config is
+      // unreadable. Do NOT generate a new key. That would silently change the
+      // node's identity/address and break peers keyed to it. Fail closed and
+      // surface the error instead.
       let detail = yggdrasilVPN.lastError.map { " (\($0))" } ?? ""
       Reticulum.log(
         "StackController: Yggdrasil profile unreadable — not regenerating node key\(detail)",
@@ -1118,8 +1118,8 @@ final class StackController {
   ///
   /// Not persisted
   /// (kept out of UserDefaults) and DEBUG-only, so it never affects Release
-  /// builds or a user's saved interfaces. Host must be IPv4/hostname (the
-  /// last ':' separates the port—bracketless IPv6 is intentionally unsupported).
+  /// builds or a user's saved interfaces. Host must be IPv4/hostname (the last
+  /// ':' separates the port; bracketless IPv6 is intentionally unsupported).
   private func seedInteropInterfaceFromEnvironment() {
     guard let spec = ProcessInfo.processInfo.environment["RETIOS_INTEROP_TCP"],
       let sep = spec.lastIndex(of: ":")
@@ -1398,7 +1398,7 @@ final class StackController {
   }
 
   /// Mirror the router's (non-observable) transfer state into observable properties twice a
-  /// second until the sync reaches a terminal state—or until `timeout`, after which the
+  /// second until the sync reaches a terminal state, or until `timeout`, after which the
   /// underlying request is cancelled and the sync is reported failed.
   ///
   /// The parameters exist so
@@ -1446,8 +1446,9 @@ final class StackController {
         }
         try? await Task.sleep(nanoseconds: 500_000_000)
       }
-      // Cancelled from outside: whoever cancelled owns `syncPollTask`—a replacement
-      // poll may already be in the slot, so this task must not touch it.
+      // Cancelled from outside: whoever cancelled owns `syncPollTask`: a
+      // replacement poll may already be in the slot, so this task must not touch
+      // it.
     }
   }
 
@@ -1617,8 +1618,8 @@ final class StackController {
     content: String, title: String = "", attachments: MessageAttachments? = nil,
     to peerHash: Data, context: ModelContext
   ) throws {
-    // Throw rather than silently return: a bare `return` here made the
-    // compose UI report success even though nothing was sent (stack not up).
+    // Throws, because a bare `return` here would make the compose UI report
+    // success with nothing sent (stack not up).
     if inBackgroundNode {
       try sendThroughBackgroundNode(
         content: content, title: title, attachments: attachments, to: peerHash, context: context)
@@ -1787,10 +1788,9 @@ final class StackController {
     try? context.save()
   }
 
-  // Inbound message persistence moved to `LXMFMessageIngest`, which coalesces
-  // a burst (for example, a propagation-node backlog replay) into one batched write
-  // instead of one fetch + insert + save—and therefore one full @Query
-  // re-run—per message.
+  // `LXMFMessageIngest` persists inbound messages. It coalesces a burst (for
+  // example, a propagation-node backlog replay) into one batched write instead of
+  // one fetch + insert + save, and therefore one full @Query re-run, per message.
 
   // MARK: - macOS daemon probe
 

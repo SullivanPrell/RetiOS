@@ -218,7 +218,7 @@ private struct SidebarRootView: View {
       }
       .listStyle(.sidebar)
       .navigationTitle("RetiOS")
-      // iOS only—see `sidebarToolbar`.
+      // iOS only; see `sidebarToolbar`.
       #if os(iOS)
       .toolbar { sidebarToolbar }
       #endif
@@ -264,7 +264,7 @@ private struct SidebarRootView: View {
           .font(.caption2.monospaced())
           .foregroundStyle(.tertiary)
           .lineLimit(1)
-          .fixedSize()  // whole or not at all—never a lone "…"
+          .fixedSize()  // whole or not at all, never a lone "…"
       }
     }
   }
@@ -273,7 +273,7 @@ private struct SidebarRootView: View {
 
   /// iOS only. A `NavigationSplitView` on macOS merges the sidebar's toolbar
   /// into the single window toolbar, where this competed for the same
-  /// primary-action slot as the detail screen's own actions—so the logo was
+  /// primary-action slot as the detail screen's own actions, so the logo was
   /// what the "»" overflow was hiding. Mac apps don't badge their window
   /// toolbar with the app icon anyway; the Dock and the menu bar already say
   /// which app this is.
@@ -286,7 +286,7 @@ private struct SidebarRootView: View {
   }
   #endif
 
-  // MARK: Detail view—mirrors the tab bar exactly
+  // MARK: Detail view, which mirrors the tab bar
 
   @ViewBuilder
   private func detailView(for tab: AppTab) -> some View {
@@ -337,8 +337,9 @@ extension AppTab {
 //
 // Presented once (gated on the `hasCompletedOnboarding` AppStorage flag) over
 // the whole app. Full-screen on iOS, a sized sheet on macOS. Composes existing
-// building blocks—`stack.setNodeDisplayName`, the shared `rnsQRImageAsync`, and
-// `InterfaceDirectory` quick-add—into a 3-step welcome.
+// building blocks (`stack.setNodeDisplayName`, the shared `rnsQRImageAsync`,
+// and
+// `InterfaceDirectory` quick-add) into a 3-step welcome.
 
 private struct OnboardingPresenter: ViewModifier {
   @Environment(StackController.self) private var stack

@@ -14,7 +14,7 @@ import XCTest
 @testable import RetiOS
 
 final class NotificationManagerTests: XCTestCase {
-  /// A message for the thread on screen updates it quietly instead of covering it.
+  /// A message for the thread on screen updates it instead of covering it.
   @MainActor
   func testOpenThreadGetsNoBanner() {
     let notifs = NotificationManager.shared

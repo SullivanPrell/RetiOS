@@ -13,7 +13,7 @@ import SwiftUI
 
 // MARK: - Messages container
 
-/// Top-level Messages tab—segmented into Conversations and LXMF Peers.
+/// Top-level Messages tab: segmented into Conversations and LXMF Peers.
 struct ConversationsView: View {
   @Environment(StackController.self) private var stack
   @Environment(NotificationManager.self) private var notifs
@@ -38,8 +38,8 @@ struct ConversationsView: View {
 
   var body: some View {
     RNSListDetail(path: $navPath) {
-      // Only the section picker + list scroll below the pinned title.
-      // The picker sits inline on iOS and in the window toolbar on Mac—see
+      // Only the section picker + list scroll below the pinned title. The
+      // picker sits inline on iOS and in the window toolbar on Mac; see
       // `rnsSectionPicker`.
       Group {
         switch section {
@@ -59,9 +59,9 @@ struct ConversationsView: View {
         ], selection: $section, inList: true
       )
       // Flush pinned title with the compose / add-contact action in the
-      // header's trailing slot beside the title—matching the Calls tab.
-      // (rnsPinnedTitle sizes/tints the action and hides the empty iOS
-      // nav bar; pushed thread views set their own nav bar / back button.)
+      // header's trailing slot beside the title, matching the Calls tab.
+      // (rnsPinnedTitle sizes/tints the action and hides the empty iOS nav bar;
+      // pushed thread views set their own nav bar / back button.)
       .rnsPinnedTitle("Messages") {
         headerActionButton
       }
@@ -97,8 +97,8 @@ struct ConversationsView: View {
       }
       // Menu-bar "File ▸ New Message" (⌘N).
       .onChange(of: notifs.requestCompose) { _, _ in showCompose = true }
-      // Menu-bar "File ▸ New Contact" (⌃⌘N)—switch to the Contacts
-      // section and open the add-by-hash sheet.
+      // Menu-bar "File ▸ New Contact" (⌃⌘N): switch to the Contacts section and
+      // open the add-by-hash sheet.
       .onChange(of: notifs.requestAddContact) { _, _ in
         section = .contacts
         showAddContact = true
@@ -158,10 +158,10 @@ struct ConversationsView: View {
 
 private enum MessagesSection: Hashable { case conversations, contacts, peers }
 
-// Search on all three segments uses `rnsInlineSearch`, NOT `.searchable`—this
+// Search on all three segments uses `rnsInlineSearch`, NOT `.searchable`. This
 // is a tab root under `rnsPinnedTitle`, which hides the navigation bar the iOS
-// search field would have to live in. See `rnsInlineSearch` for the full
-// diagnosis; it fails silently, so it is worth knowing before "fixing" it back.
+// search field would have to live in. See `rnsInlineSearch` for why; it fails
+// silently.
 
 // MARK: - Conversation list
 
@@ -300,9 +300,9 @@ private struct ConversationListContent: View {
 
 /// Renders the resolved conversation summaries, attaching display names.
 ///
-/// Owns the `PeerEntity` query so that an announce invalidates *only* this view—rebuilding
-/// a name map for the peers with conversations and diffing `Equatable` rows—instead of
-/// re-scanning every message.
+/// Owns the `PeerEntity` query so that an announce invalidates *only* this view
+/// (rebuilding a name map for the peers with conversations and diffing `Equatable` rows)
+/// instead of re-scanning every message.
 private struct ConversationList: View {
   let summaries: [ConversationSummary]
   let selection: Binding<String?>?
@@ -340,7 +340,7 @@ private struct ConversationList: View {
             Label("Delete", systemImage: "trash")
           }
         }
-        // Right-click / long-press equivalent of the swipe action—the
+        // Right-click / long-press equivalent of the swipe action, the
         // discoverable path on macOS, where swiping is hidden.
         .contextMenu {
           Button(role: .destructive) {
@@ -388,7 +388,7 @@ private struct ConversationList: View {
     return summaries.filter { RNSSearch.matches(q, name: names[$0.peerHash], hash: $0.peerHash) }
   }
 
-  /// Names for the peers that actually have conversations; `peers` holds only those.
+  /// Names for the peers that have conversations; `peers` holds only those.
   private func nameLookup() -> [String: String] {
     var out: [String: String] = [:]
     for p in peers {
@@ -399,8 +399,8 @@ private struct ConversationList: View {
 
   /// Remove every message in a conversation.
   ///
-  /// The peer/contact record is
-  /// deliberately kept—deleting a thread shouldn't forget the person.
+  /// The peer/contact record is kept, because deleting a thread shouldn't
+  /// forget the person.
   private func deleteConversation(peerHash: String) {
     let descriptor = FetchDescriptor<MessageEntity>(
       predicate: #Predicate { $0.conversationHash == peerHash }
@@ -581,7 +581,7 @@ private struct LXMFPeerRow: View {
 /// from the discovered-peers list).
 ///
 /// Distinct from the raw announce-derived
-/// Peers list—contacts are a deliberate, user-curated address book.
+/// Peers list, because contacts are a user-curated address book.
 private struct ContactsContent: View {
   let selection: Binding<String?>?
   @Environment(\.modelContext) private var context
@@ -623,8 +623,8 @@ private struct ContactsContent: View {
           }
         }
         // Right-click / long-press equivalent of the swipe action, so the
-        // Remove action is discoverable on macOS (where swiping is hidden)
-        //—matching the two sibling lists in this same Messages tab.
+        // Remove action is discoverable on macOS (where swiping is hidden),
+        // matching the two sibling lists in this same Messages tab.
         .contextMenu {
           Button(role: .destructive) {
             contact.isContact = false
@@ -695,7 +695,7 @@ struct AddContactSheet: View {
             .rnsHashFieldStyle()
             .focused($hashFocused)
             .onChange(of: hashInput) { _, new in
-              // Lowercase to match ComposeView—otherwise an
+              // Lowercase to match ComposeView: otherwise an
               // uppercase-hex entry creates a case-mismatched
               // duplicate peer whose thread never links up.
               hashInput = String(new.filter { $0.isHexDigit }.prefix(32)).lowercased()

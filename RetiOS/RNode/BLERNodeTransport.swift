@@ -17,9 +17,9 @@ import ReticulumSwift
 /// CoreBluetooth implementation of RNodeTransport using the Nordic UART Service (NUS).
 ///
 /// GATT layout:
-///   Service  6E400001—Nordic UART
-///     RX char 6E400002—write (phone → RNode)
-///     TX char 6E400003—notify (RNode → phone)
+///   Service  6E400001: Nordic UART
+///     RX char 6E400002: write (phone → RNode)
+///     TX char 6E400003: notify (RNode → phone)
 ///
 /// write() chunks outbound data to the peripheral's negotiated MTU so BLE
 /// packet boundaries don't truncate KISS frames. Incoming notifications

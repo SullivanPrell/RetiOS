@@ -156,20 +156,20 @@ struct MessageThreadView: View {
   }
 
   /// No PeerEntity at all means the thread was opened for a hash that has never
-  /// announced (compose-to-hash), which is likewise "not a
-  /// contact"—so the add action is offered in both cases.
+  /// announced (compose-to-hash), which is likewise "not a contact", so the add
+  /// action is offered in both cases.
   private var isContact: Bool {
     peers.first?.isContact == true
   }
 
   /// Save this thread's peer to the address book.
   ///
-  /// Deliberately re-fetches rather than trusting `peers.first`: announce
-  /// ingest runs on a background context and merges into this one
-  /// asynchronously (see LXMFPeerAnnounceHandler), so the @Query snapshot this
-  /// body was built from can be a beat behind. Inserting on a stale "no row"
-  /// reading would violate the `@Attribute(.unique)` on `destinationHash`.
-  /// Same fetch-then-upsert idiom as AddContactSheet.save().
+  /// Re-fetches rather than trusting `peers.first`: announce ingest runs on a
+  /// background context and merges into this one asynchronously (see
+  /// LXMFPeerAnnounceHandler), so the @Query snapshot this body was built from
+  /// can be a beat behind. Inserting on a stale "no row" reading would violate
+  /// the `@Attribute(.unique)` on `destinationHash`. Same fetch-then-upsert
+  /// idiom as AddContactSheet.save().
   private func addContact() {
     let hash = peerHash
     let descriptor = FetchDescriptor<PeerEntity>(
@@ -179,18 +179,18 @@ struct MessageThreadView: View {
       existing.isContact = true
     } else {
       // Never announced. Insert the row the announce handler would have
-      // created; a later announce upserts by hash and fills in the display
-      // name instead of colliding. No displayName is invented here—the
-      // list falls back to `<shorthash>` via PeerEntity.label, and a made-up
-      // name would be indistinguishable from an announced one.
+      // created; a later announce upserts by hash and fills in the display name
+      // instead of colliding. No displayName is invented here: the list falls
+      // back to `<shorthash>` via PeerEntity.label, and a made-up name would be
+      // indistinguishable from an announced one.
       context.insert(PeerEntity(destinationHash: hash, isContact: true))
     }
     try? context.save()
     contactAddedTick += 1
   }
 
-  /// Clear the unread flag on everything in this thread—called when the
-  /// thread is opened and whenever new messages arrive while it's visible.
+  /// Clear the unread flag on everything in this thread, called when the thread
+  /// is opened and whenever new messages arrive while it's visible.
   private func markRead() {
     guard !unread.isEmpty else { return }
     for msg in unread { msg.isRead = true }
@@ -306,9 +306,9 @@ struct ThreadMessages: View {
 
 // MARK: - Compose bar
 //
-// Owns `draft` as private @State so keystrokes only re-evaluate ComposeBar.body—not
-// the ScrollView + message list in the parent. The parent receives text only
-// when the user actually taps Send (or submits via keyboard).
+// Owns `draft` as private @State so keystrokes only re-evaluate ComposeBar.body,
+// not the ScrollView + message list in the parent. The parent receives text only
+// when the user taps Send (or submits via keyboard).
 
 private struct ComposeBar: View {
   /// Called with trimmed text and any attachments when the user sends; false keeps the draft.
@@ -428,10 +428,10 @@ private struct ComposeBar: View {
       .contentShape(Rectangle())
       .accessibilityLabel("Attach")
 
-      // NOTE: no `.onSubmit` here. This is a multiline (`axis: .vertical`)
-      // field, so Return inserts a newline and `.onSubmit` never fires on
-      // iOS—attaching it only misleads. Sending is via the button (and,
-      // on macOS, the ⌘Return keyboard shortcut on that button).
+      // No `.onSubmit` here. This is a multiline (`axis: .vertical`) field, so
+      // Return inserts a newline and `.onSubmit` never fires on iOS. Sending is
+      // via the button (and, on macOS, the ⌘Return keyboard shortcut on that
+      // button).
       TextField("Message", text: $draft, axis: .vertical)
         .textFieldStyle(.roundedBorder)
         .lineLimit(1...5)
@@ -481,7 +481,7 @@ private struct ComposeBar: View {
 private func deliveryIcon(state: Int16) -> some View {
   Group {
     switch state {
-    case 0x08:  // delivered—the recipient proved it
+    case 0x08:  // delivered: the recipient proved it
       Image(systemName: "checkmark.circle.fill")
         .foregroundStyle(Color.rnsSuccess)
         .accessibilityLabel("Delivered")
@@ -489,11 +489,11 @@ private func deliveryIcon(state: Int16) -> some View {
       Image(systemName: "checkmark")
         .foregroundStyle(.secondary)
         .accessibilityLabel("Sent")
-    case 0x02:  // sending—in flight, awaiting the recipient's proof
+    case 0x02:  // sending: in flight, awaiting the recipient's proof
       Image(systemName: "arrow.up.circle")
         .foregroundStyle(.secondary)
         .accessibilityLabel("Sending")
-    case 0x01:  // outbound—queued, or returned here by a delivery timeout
+    case 0x01:  // outbound: queued, or returned here by a delivery timeout
       Image(systemName: "clock.arrow.circlepath")
         .foregroundStyle(.secondary)
         .accessibilityLabel("Queued for delivery")
@@ -554,8 +554,8 @@ private struct MessageBubble: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             // Received bubble uses the secondary grouped surface (white in
-            // Light, dark-gray in Dark) so it always contrasts with the
-            // grouped page—tertiary would match the page exactly in Light.
+            // Light, dark-gray in Dark) so it always contrasts with the grouped
+            // page. Tertiary would match the page exactly in Light.
             .background(message.isOutbound ? Color.rnsAccentFill : Color.rnsSurface)
             .foregroundStyle(message.isOutbound ? .white : .primary)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -589,11 +589,10 @@ private struct MessageBubble: View {
           }
         }
       }
-      // `Spacer(minLength:)` alone only guarantees a 40 pt gutter—it does
-      // not stop the bubble taking the other 950 pt of an iPad detail
-      // column. Capping the bubble is what keeps a long message a
-      // paragraph instead of one 130-character line, on the platform where
-      // this view is widest.
+      // `Spacer(minLength:)` alone only guarantees a 40 pt gutter. It does not
+      // stop the bubble taking the other 950 pt of an iPad detail column.
+      // Capping the bubble is what keeps a long message a paragraph instead of
+      // one 130-character line, on the platform where this view is widest.
       .frame(
         maxWidth: RNSLayout.bubbleWidth,
         alignment: message.isOutbound ? .trailing : .leading)

@@ -29,8 +29,8 @@ final class LXMFMessageIngest: @unchecked Sendable {
 
   /// A received message reduced to value types, captured off the main actor.
   ///
-  /// Deliberately holds no `LXMessage` / `@Model` reference so nothing
-  /// thread-confined escapes the transport thread.
+  /// Holds no `LXMessage` / `@Model` reference so nothing thread-confined
+  /// escapes the transport thread.
   private struct Incoming {
     let messageHash: String
     let conversationHash: String
@@ -46,7 +46,7 @@ final class LXMFMessageIngest: @unchecked Sendable {
   }
 
   private let container: ModelContainer
-  /// The local lxmf.delivery hash (hex)—decides inbound vs outbound.
+  /// The local lxmf.delivery hash (hex): decides inbound vs outbound.
   private let myHash: String
   private weak var notificationManager: NotificationManager?
 
@@ -133,7 +133,7 @@ final class LXMFMessageIngest: @unchecked Sendable {
 
   /// Drains the buffer and writes the whole batch in one transaction.
   ///
-  /// Runs on `queue`, against the background context—never the main actor.
+  /// Runs on `queue`, against the background context, never the main actor.
   private func flush() {
     dispatchPrecondition(condition: .onQueue(queue))
     let context = ingestContext
@@ -176,7 +176,7 @@ final class LXMFMessageIngest: @unchecked Sendable {
 
     guard !inserted.isEmpty else { return }
 
-    // ONE save for the batch—this is the invalidation that re-runs the
+    // ONE save for the batch, because this is the invalidation that re-runs the
     // on-screen @Query views, so it must happen once, not N times.
     do {
       try save(context)

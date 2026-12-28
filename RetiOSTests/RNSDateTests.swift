@@ -21,7 +21,7 @@ final class RNSDateTests: XCTestCase {
 
   private let cal = Calendar.current
 
-  /// 2026-07-22, 14:30 local—an arbitrary but fixed "now".
+  /// 2026-07-22, 14:30 local: an arbitrary but fixed "now".
   private var now: Date {
     cal.date(
       from: DateComponents(
@@ -46,8 +46,8 @@ final class RNSDateTests: XCTestCase {
   }
 
   func testYesterdayIsNamed() {
-    // 21 h before 14:30 is 17:30 the previous day—precisely the case that
-    // rendered as "21 hr, 3 min" in the conversation list.
+    // 21 h before 14:30 is 17:30 the previous day, which must not render as "21
+    // hr, 3 min".
     let yesterdayEvening = date(DateComponents(hour: -21))
     XCTAssertEqual(RNSDate.listTimestamp(yesterdayEvening, now: now), "Yesterday")
   }

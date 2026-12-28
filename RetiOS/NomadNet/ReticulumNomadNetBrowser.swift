@@ -264,7 +264,7 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
       pending.onFinish = { [weak self] in self?.running[id]?.removeAll { $0 === pending } }
       // Route a thrown request (for example, the link went stale between
       // establishment and this call) to the completion instead of swallowing it
-      // with `try?`—otherwise no callback ever fires and the UI spins forever.
+      // with `try?`. Otherwise no callback ever fires and the UI spins forever.
       do {
         try l.request(
           path: url.path,

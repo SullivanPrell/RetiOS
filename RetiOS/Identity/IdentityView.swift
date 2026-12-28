@@ -16,7 +16,7 @@ struct IdentityView: View {
   @Environment(StackController.self) private var stack
   @Environment(CallsController.self) private var calls
   @State private var draftName: String = ""
-  // RRC chat nickname—read live by RRCManager.getNickname() via the
+  // RRC chat nickname: read live by RRCManager.getNickname() via the
   // NomadNetAppAdapter, so saving here takes effect on the next message.
   @AppStorage("rrcNickname") private var rrcNickname: String = ""
   // Read by the controllers' announce timers on every tick, so a change applies at once.

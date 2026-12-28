@@ -18,12 +18,11 @@ import XCTest
 /// os(iOS)`, so this suite also runs on macOS.
 final class MicronSourceEditorTests: XCTestCase {
 
-  /// Every capture name tree-sitter-micron's own `queries/highlights.scm`
-  /// actually emits (mirrored in `MicronTreeSitterLanguage.swift`).
+  /// Every capture name tree-sitter-micron's own `queries/highlights.scm` emits
+  /// (mirrored in `MicronTreeSitterLanguage.swift`).
   ///
-  /// Pinning
-  /// the full set, not just a sample, is what catches a capture silently
-  /// falling through to "unstyled" when the query file gains a new one.
+  /// Pinning the full set catches a capture falling through to "unstyled" when
+  /// the query file gains a new one.
   private let realCaptureNames: Set<String> = [
     "comment",
     "property", "string",

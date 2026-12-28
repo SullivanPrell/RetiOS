@@ -13,8 +13,8 @@ import NomadNet
 import SwiftData
 import SwiftUI
 
-// NomadNetBrowserContent is the inner content—no NavigationStack—so
-// it can be embedded in NomadNetContainerView without nesting stacks.
+// NomadNetBrowserContent is the inner content, no NavigationStack, so it can be
+// embedded in NomadNetContainerView without nesting stacks.
 struct NomadNetBrowserContent: View {
   @Binding var isFullScreen: Bool
   @Environment(NomadNetController.self) private var nomadNet
@@ -68,7 +68,7 @@ struct NomadNetBrowserContent: View {
   ) -> some View {
     Button(action: action) {
       Image(systemName: systemImage)
-        // Body-sized symbols are only ~17pt—pad the hit region to 44x44pt.
+        // Body-sized symbols are only ~17pt: pad the hit region to 44x44pt.
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
     }
@@ -99,7 +99,7 @@ struct NomadNetBrowserContent: View {
       Button(action: { nomadNet.goBack() }) {
         Image(systemName: "chevron.left")
       }
-      // Body-sized chevrons are only ~17pt—pad the hit region to 44x44pt.
+      // Body-sized chevrons are only ~17pt: pad the hit region to 44x44pt.
       .frame(minWidth: 44, minHeight: 44)
       .contentShape(Rectangle())
       .accessibilityLabel("Back")
@@ -125,18 +125,18 @@ struct NomadNetBrowserContent: View {
         .focused($urlBarFocused)
         .onSubmit { navigate() }
         #if os(iOS)
-      // Match the address content and label Return as the load action.
-      // (Not folded into rnsHashFieldStyle—that helper forces a body
-      // font that would enlarge this deliberately compact caption bar.)
+      // Match the address content and label Return as the load action. (Not
+      // folded into rnsHashFieldStyle, because that helper forces a body font
+      // that would enlarge this compact caption bar.)
       .keyboardType(.asciiCapable)
       .submitLabel(.go)
         #endif
 
-      // Identify ("log in") toggle—reveals the local identity to the current
-      // node so it can serve logged-in / gated content, exactly like
-      // Python NomadNet's per-node "Identify when connecting". Persisted
-      // per-node; toggling reloads the page so it takes effect at once.
-      // Only meaningful once a page is loaded (there's a node to log in to).
+      // Identify ("log in") toggle: reveals the local identity to the current
+      // node so it can serve logged-in / gated content, exactly like Python
+      // NomadNet's per-node "Identify when connecting". Persisted per-node;
+      // toggling reloads the page so it takes effect at once. Only meaningful
+      // once a page is loaded (there's a node to log in to).
       if nomadNet.currentURL != nil, !isCompact {
         Button(action: { nomadNet.setIdentify(!nomadNet.identifyToNode) }) {
           Image(systemName: nomadNet.identifyToNode ? "person.fill.checkmark" : "person")
@@ -154,10 +154,10 @@ struct NomadNetBrowserContent: View {
             ? "Identified — click to browse anonymously"
             : "Identify to this node (log in)")
 
-        // Star the node being browsed. Deliberately the same glyph and
-        // colors as the star in NomadNodeRow (Peers/Favorites lists) so
-        // both affordances read as one control. Same condition as the
-        // identify button: with no page loaded there is nothing to star.
+        // Star the node being browsed. The same glyph and colors as the star in
+        // NomadNodeRow (Peers/Favorites lists) so both affordances read as one
+        // control. Same condition as the identify button: with no page loaded
+        // there is nothing to star.
         if let hash = currentNodeHash {
           FavoriteStarButton(hash: hash)
         }
@@ -202,7 +202,7 @@ struct NomadNetBrowserContent: View {
   /// Mirror the loaded page's address into the field.
   ///
   /// Never clobbers text the
-  /// user is actively editing—only syncs while the field isn't focused.
+  /// user is actively editing, so it syncs only while the field isn't focused.
   private func syncURLBar() {
     guard !urlBarFocused, let url = nomadNet.currentURL else { return }
     urlInput = url.toString()
@@ -283,10 +283,10 @@ struct NomadNetBrowserContent: View {
         Text("Hub \(link.hub.hexString)" + (link.room.map { "\nRoom #\($0)" } ?? ""))
       }
     } else if let error = nomadNet.errorMessage {
-      // Full-screen error only on initial load failure (no page to show).
-      // Uses RNSEmptyState (not a bare ContentUnavailableView) so it fills
-      // the pane on macOS—otherwise the fixed-size card lets this whole
-      // VStack center vertically and drags the URL bar into the middle.
+      // Full-screen error only on initial load failure (no page to show). Uses
+      // RNSEmptyState (not a bare ContentUnavailableView) so it fills the pane
+      // on macOS. Otherwise the fixed-size card lets this whole VStack center
+      // vertically and drags the URL bar into the middle.
       RNSEmptyState(
         title: "Page Unavailable",
         systemImage: "exclamationmark.triangle",
@@ -407,14 +407,13 @@ struct FavoriteStarButton: View {
     if let node = starred.first {
       node.isFavorite = false
     } else {
-      // A hash typed by hand may have no NomadNodeEntity yet—the browser
-      // never requires an announce, only the announce handler creates rows.
-      // destinationHash is @Attribute(.unique), so fetch before inserting:
-      // a blind insert of an existing hash would collide with the row the
-      // announce handler may already have written from its background
-      // context. displayName stays nil (the URL bar has no name to offer);
-      // the next announce fills it in, and `label` shows the short hash
-      // meanwhile.
+      // A hash typed by hand may have no NomadNodeEntity yet. The browser never
+      // requires an announce, only the announce handler creates rows.
+      // destinationHash is @Attribute(.unique), so fetch before inserting: a
+      // blind insert of an existing hash would collide with the row the
+      // announce handler may already have written from its background context.
+      // displayName stays nil (the URL bar has no name to offer); the next
+      // announce fills it in, and `label` shows the short hash meanwhile.
       var descriptor = FetchDescriptor<NomadNodeEntity>(
         predicate: #Predicate { $0.destinationHash == hash }
       )

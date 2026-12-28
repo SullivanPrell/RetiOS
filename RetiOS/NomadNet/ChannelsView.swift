@@ -119,7 +119,7 @@ private enum RRCSection: Hashable { case hubs, discovered }
 
 /// Joined hubs.
 ///
-/// Inner content—no NavigationStack—so `ChannelsView` owns the one stack.
+/// Inner content, no NavigationStack, so `ChannelsView` owns the one stack.
 struct ChannelsContent: View {
   @Environment(NomadNetController.self) private var nomadNet
   @Query(sort: \ChannelEntity.lastActivity, order: .reverse)

@@ -120,7 +120,7 @@ final class CallsController {
   ///
   /// Used to label the call UI.
   @ObservationIgnored private var activePeerHash: Data?
-  // In-progress call record—pushed to history when the call ends.
+  // In-progress call record: pushed to history when the call ends.
   @ObservationIgnored private var pendingRecord: CallRecord?
 
   @ObservationIgnored private var lxstAnnounceHandler: LXSTCallAnnounceHandler?
@@ -164,8 +164,8 @@ final class CallsController {
     if lxstAnnounceEnabled { sendLXSTAnnounce() }
     startAnnounceTimer()
 
-    // Track LXST peers from mesh announces (now lxst.telephony, matching the
-    // destination Telephone actually serves).
+    // Track LXST peers from mesh announces (lxst.telephony, the destination
+    // Telephone serves).
     let handler = LXSTCallAnnounceHandler { [weak self] hex in
       Task { @MainActor [weak self] in self?.receivedLXSTPeer(hex) }
     }
@@ -295,8 +295,8 @@ final class CallsController {
     if let remoteIdentity = Identity.recall(destinationHash: destinationHash) {
       return dial(destinationHash, remoteIdentity)
     }
-    // A path request brings the announce, and the identity with it. Failing at once here made
-    // only the second tap connect.
+    // A path request brings the announce, and the identity with it. Failing at once here
+    // would make only the second tap connect.
     activePeerHash = destinationHash
     callState = .calling(destinationHash)
     DispatchQueue.global().async {
@@ -354,11 +354,11 @@ final class CallsController {
   /// The remote party's `Identity` for the call currently on the line.
   ///
   /// This is the *verified* public key from the link handshake, not something
-  /// reconstructed from a hash—so it is the only reliable way to address the
-  /// other party while a call is up. It matters because the hash in
-  /// `callState.incoming` recalls only if the caller has announced LXST this
-  /// session, and nothing else resolves a peer who hasn't. Exposed so the
-  /// in-call add-to-contacts action can derive their `lxmf.delivery` address exactly.
+  /// reconstructed from a hash, so it is the only reliable way to address the other
+  /// party while a call is up. It matters because the hash in `callState.incoming`
+  /// recalls only if the caller has announced LXST this session, and nothing else
+  /// resolves a peer who hasn't. Exposed so the in-call add-to-contacts action can
+  /// derive their `lxmf.delivery` address exactly.
   var activeCallRemoteIdentity: Identity? {
     telephone?.activeCall?.remoteIdentity
   }

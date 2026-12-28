@@ -15,8 +15,8 @@ import XCTest
 /// Every test runs against a fresh temporary directory and a throwaway
 /// UserDefaults suite.
 ///
-/// Nothing here may touch the real Documents container—that
-/// is where the Reticulum identity private key lives.
+/// Nothing here may touch the real Documents container, because that is where
+/// the Reticulum identity private key lives.
 @MainActor
 final class MicronPageStoreTests: XCTestCase {
 
@@ -86,7 +86,7 @@ final class MicronPageStoreTests: XCTestCase {
   }
 
   func testCreateKeepsANonMuExtension() throws {
-    // .mu is convention, not enforcement—Python serves whatever it finds.
+    // .mu is convention, not enforcement: Python serves whatever it finds.
     let (store, _) = try makeStore()
     let page = try store.create(named: "readme.txt", contents: "x")
     XCTAssertEqual(page.relativePath, "readme.txt")

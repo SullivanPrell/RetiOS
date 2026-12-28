@@ -32,10 +32,10 @@ import Runestone
 
 /// A color role from the RNS brand palette (`Design/RNSBrand.swift`).
 ///
-/// Deliberately not resolved to `UIColor` here—`UIColor` is UIKit, and this
-/// type must build on macOS for `RetiOSTests`. See `MicronEditorTheme` below
-/// for the half of this that does resolve to `UIColor`, which has no reason
-/// to exist outside iOS and stays inside the guard.
+/// Not resolved to `UIColor` here, because `UIColor` is UIKit, and this type
+/// must build on macOS for `RetiOSTests`. See `MicronEditorTheme` below for the
+/// half of this that does resolve to `UIColor`, which has no reason to exist
+/// outside iOS and stays inside the guard.
 enum MicronCaptureColor: Equatable {
   case accent, textPrimary, textSecondary, success, info, textMuted
 }
@@ -172,14 +172,13 @@ struct MicronSourceEditor: UIViewRepresentable {
     // control back here with the view and the binding already equal, so this comparison is also the
     // re-entrancy guard.
     if uiView.text != text {
-      // `addUndoAction: true`, NOT the default. `setState` defaults to
-      // false, which REPLACES the document without registering an undo
-      // operation—and that discards the whole existing undo stack. Every
-      // insert-palette tap and every builder sheet goes through this path
-      // (they mutate the binding, not the view), so with the default a
-      // single "Bold" tap made every keystroke before it un-undoable.
-      // With true, the replacement registers as one undo group and prior
-      // history survives.
+      // `addUndoAction: true`, NOT the default. `setState` defaults to false,
+      // which REPLACES the document without registering an undo operation, and
+      // that discards the whole existing undo stack. Every insert-palette tap
+      // and every builder sheet goes through this path (they mutate the
+      // binding, not the view), so with the default a single "Bold" tap would
+      // make every keystroke before it un-undoable. With true, the replacement
+      // registers as one undo group and prior history survives.
       uiView.setState(
         TextViewState(text: text, theme: MicronEditorTheme.shared, language: .micron),
         addUndoAction: true)
@@ -225,7 +224,7 @@ private final class MicronEditorTheme: Theme {
   ///
   /// Runestone caches an estimated line
   /// height off `theme.font` when the state is built, so this is sampled at
-  /// state-construction time—a content-size change mid-session needs a new
+  /// state-construction time. A content-size change mid-session needs a new
   /// `setState` to take effect. The cap keeps the gutter from eating half the
   /// width at the top accessibility sizes.
   let font: UIFont = UIFontMetrics(forTextStyle: .body).scaledFont(
@@ -270,10 +269,9 @@ private final class MicronEditorTheme: Theme {
   private static let infoColor = resolvedColor(Color.rnsInfo)
   private static let textMutedColor = resolvedColor(Color.rnsTextMuted)
 
-  /// Resolves a brand `Color` to a *dynamic* `UIColor`—deferred to draw
-  /// time, per trait collection, so it doesn't go stale across a Light/Dark
-  /// switch the way a plain `UIColor(Color.x)` captured once at first touch
-  /// would.
+  /// Resolves a brand `Color` to a *dynamic* `UIColor`, deferred to draw time,
+  /// per trait collection, so it doesn't go stale across a Light/Dark switch
+  /// the way a plain `UIColor(Color.x)` captured once at first touch would.
   private static func resolvedColor(_ color: Color) -> UIColor {
     let base = UIColor(color)
     return UIColor { traits in base.resolvedColor(with: traits) }

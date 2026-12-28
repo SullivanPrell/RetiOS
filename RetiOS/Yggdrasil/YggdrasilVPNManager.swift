@@ -71,9 +71,10 @@ final class YggdrasilVPNManager {
   /// True once a `NETunnelProviderManager.loadAllFromPreferences()` has
   /// succeeded this session.
   ///
-  /// Distinguishes "queried NE, genuinely no profile"
-  /// from "couldn't query NE"—the caller must not mint a new node key in the
-  /// latter case (it would change the node identity). See StackController.
+  /// Distinguishes "queried NE, no profile"
+  /// from "couldn't query NE", because the caller must not mint a new node key
+  /// in the latter case (it would change the node identity). See
+  /// StackController.
   private(set) var didLoadManagers: Bool = false
 
   @ObservationIgnored private var manager: NETunnelProviderManager?
@@ -88,8 +89,8 @@ final class YggdrasilVPNManager {
       guard let sender = (note.object as? NEVPNConnection).map(ObjectIdentifier.init) else {
         return
       }
-      // Delivered on the main queue (queue: .main), so this is already on
-      // the main actor—assert it to touch main-actor state synchronously.
+      // Delivered on the main queue (queue: .main), so this is already on the
+      // main actor. Assert it to touch main-actor state synchronously.
       MainActor.assumeIsolated {
         guard let self, let conn = self.manager?.connection, ObjectIdentifier(conn) == sender
         else { return }
@@ -169,7 +170,7 @@ final class YggdrasilVPNManager {
 
     do {
       try await manager.saveToPreferences()
-      // Reload after save—starting immediately off a freshly saved
+      // Reload after save, because starting immediately off a freshly saved
       // manager throws "configuration is invalid" (a documented NE quirk).
       try await manager.loadFromPreferences()
       self.manager = manager

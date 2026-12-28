@@ -67,9 +67,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
       return
     }
 
-    // 1. Boot the Go node from the JSON config. The config disables the OS
-    //    TUN (IfName none/dummy), so the engine creates only its userspace
-    //    IPv6 layer—it is handed the real utun fd below via takeOverTUN().
+    // 1. Boot the Go node from the JSON config. The config disables the OS TUN
+    //    (IfName none/dummy), so the engine creates only its userspace IPv6
+    //    layer. It is handed the real utun fd below via takeOverTUN().
     do {
       try yggdrasil.startJSON(configJSON)
     } catch {
@@ -82,8 +82,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     let subnet = yggdrasil.getSubnetString()
     NSLog("YggdrasilTunnel: node IPv6 \(address), subnet \(subnet)")
 
-    // 2. Route only the Yggdrasil range (0200::/7) through this tunnel—a
-    //    split tunnel, so normal device traffic is untouched.
+    // 2. Route only the Yggdrasil range (0200::/7) through this tunnel, a split
+    //    tunnel, so normal device traffic is untouched.
     let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: address)
     let ipv6 = NEIPv6Settings(addresses: [address], networkPrefixLengths: [7])
     ipv6.includedRoutes = [NEIPv6Route(destinationAddress: "0200::", networkPrefixLength: 7)]

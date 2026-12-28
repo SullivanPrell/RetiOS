@@ -113,7 +113,7 @@ struct MessageAttachments: Codable, Equatable {
       result.audio = AudioAttachment(mode: asInt(pair[0]) ?? 0, data: data)
     }
 
-    // FIELD_TELEMETRY: opaque blob—record its presence/size only.
+    // FIELD_TELEMETRY: opaque blob, so record its presence/size only.
     if let raw = fields[Int(Field.telemetry.rawValue)], let data = asData(raw) {
       result.telemetryBytes = data.count
     }

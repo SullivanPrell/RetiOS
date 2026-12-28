@@ -89,7 +89,7 @@ private final class RNSLogBuffer: @unchecked Sendable {
 final class RNSLogStore {
   static let maxEntries = 500
   private static let logLevelKey = "rnsLogLevel"
-  /// Coalescing window—short enough to feel live in the Logs screen.
+  /// Coalescing window: short enough to feel live in the Logs screen.
   nonisolated private static let flushInterval: TimeInterval = 0.25
 
   private(set) var entries: [RNSLogEntry] = []
@@ -128,7 +128,7 @@ final class RNSLogStore {
     entries.removeAll()
   }
 
-  /// Appends a whole batch in one mutation—a single `objectWillChange`
+  /// Appends a whole batch in one mutation, a single `objectWillChange`
   /// regardless of how many lines arrived in the window.
   private func flush() {
     let batch = buffer.drain()

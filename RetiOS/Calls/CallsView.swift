@@ -35,9 +35,9 @@ struct CallsView: View {
         }
       }
       .rnsCanvasBackground()
-      // Flush pinned title (no large-title dead space)—matches the
-      // Messages tab. The New Call action moves from the nav-bar toolbar
-      // into the pinned header's trailing slot.
+      // Flush pinned title (no large-title dead space). Matches the Messages
+      // tab. The New Call action moves from the nav-bar toolbar into the pinned
+      // header's trailing slot.
       .rnsPinnedTitle("Calls") {
         Button(action: { showNewCall = true }) {
           Image(systemName: "phone.badge.plus")
@@ -56,8 +56,8 @@ struct CallsView: View {
         default: return nil
         }
       }
-      // Menu-bar "File ▸ New Call" (⌘⇧C). Only when idle—matches the
-      // toolbar button's disabled state.
+      // Menu-bar "File ▸ New Call" (⌘⇧C). Only when idle. Matches the toolbar
+      // button's disabled state.
       .onChange(of: notifs.requestNewCall) { _, _ in
         if calls.callState == .idle { showNewCall = true }
       }
@@ -192,10 +192,10 @@ struct CallsView: View {
               .font(.title)
               .frame(width: 64, height: 64)
               // `.quaternary` is the native, cross-platform fill for an
-              // inactive control—a translucent neutral that stays visible
-              // on ANY background in both Light and Dark. (Grouped-tertiary
-              // matched the grouped call screen exactly in Light, making the
-              // circle invisible; plain `Color(.systemGray5)` is UIKit-only.)
+              // inactive control, a translucent neutral that stays visible on
+              // ANY background in both Light and Dark. (Grouped-tertiary would
+              // match the grouped call screen in Light and hide the circle;
+              // plain `Color(.systemGray5)` is UIKit-only.)
               .background(
                 calls.isMuted
                   ? AnyShapeStyle(Color.rnsWarning)
@@ -437,11 +437,11 @@ enum CallPeerResolver {
 
     guard !hash.isEmpty else { return nil }
 
-    // Case A—`hash` is a destination hash heard in an announce (an LXST
-    // peer row, an inbound ring, or a hash dialled from Peers / New Call).
-    // Recall hands back the remote Identity and the delivery address follows
-    // from it. This is the same derivation `hasLXSTCallPath` performs, run the
-    // other way round.
+    // Case A: `hash` is a destination hash heard in an announce (an LXST peer
+    // row, an inbound ring, or a hash dialled from Peers / New Call). Recall
+    // hands back the remote Identity and the delivery address follows from it.
+    // This is the same derivation `hasLXSTCallPath` performs, run the other way
+    // round.
     guard let identity = Identity.recall(destinationHash: hash) else { return nil }
     return announcedDeliveryHash(for: identity)?.hexString
   }
@@ -491,9 +491,9 @@ private func saveCallPeerAsContact(lxmfHex: String, in context: ModelContext) {
   if let existing = try? context.fetch(descriptor).first {
     existing.isContact = true
   } else {
-    // No row yet: the peer announced LXST but never LXMF. The delivery hash
-    // was still derived from their real Identity, so this is their address—it
-    // just has not been heard announced yet.
+    // No row yet: the peer announced LXST but never LXMF. The delivery hash was
+    // still derived from their real Identity, so this is their address. It just
+    // has not been heard announced yet.
     context.insert(PeerEntity(destinationHash: lxmfHex, isContact: true))
   }
   try? context.save()
@@ -503,8 +503,7 @@ private func saveCallPeerAsContact(lxmfHex: String, in context: ModelContext) {
 /// connected screens.
 ///
 /// Renders nothing at all when the remote party cannot be resolved to an LXMF
-/// delivery address (see `CallPeerResolver`)—an inert or lying button would be
-/// worse than no button.
+/// delivery address (see `CallPeerResolver`).
 private struct CallContactAction: View {
   @Environment(\.modelContext) private var context
   /// Live row for the resolved peer, so the label flips the moment it is saved.
@@ -516,10 +515,10 @@ private struct CallContactAction: View {
   ///
   /// - Parameters:
   ///   - callHash: the call's own destination hash.
-  ///   - liveIdentity: the remote party's handshake-verified
-  ///     `Identity` when a call is on the line. Without it an inbound call from
-  ///     a peer that has not announced this session resolves to
-  ///     nothing—and an unknown caller is exactly the one worth saving.
+  ///   - liveIdentity: the remote party's handshake-verified `Identity` when a
+  ///     call is on the line. Without it an inbound call from a peer that has
+  ///     not announced this session resolves to nothing, and an unknown caller
+  ///     is the one worth saving.
   init(callHash: Data, liveIdentity: Identity? = nil) {
     let hex = CallPeerResolver.lxmfDeliveryHex(
       forCallHash: callHash, liveIdentity: liveIdentity)
@@ -558,8 +557,8 @@ private struct CallContactAction: View {
 
 /// An LXST peer paired with the LXMF peer record it resolves to.
 ///
-/// `LXSTPeer` carries no name—only a `lxst.telephony` hash and a last-seen
-/// date—so the display name and contact state both come from the resolved
+/// `LXSTPeer` carries no name (only a `lxst.telephony` hash and a last-seen
+/// date), so the display name and contact state both come from the resolved
 /// `PeerEntity`, and search matches against it.
 private struct ResolvedCallPeer: Identifiable {
   let peer: LXSTPeer

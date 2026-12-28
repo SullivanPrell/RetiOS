@@ -216,7 +216,7 @@ extension View {
   /// A button that opens ``HubConnectionView``.
   ///
   /// On iOS its colored dot is the hub's connection state. On macOS that is the subtitle passed to
-  /// `rnsDetailTitle`, because a status label inside the toolbar's button group read as a control
+  /// `rnsDetailTitle`, because a status label inside the toolbar's button group reads as a control
   /// (HIG ▸ Toolbars).
   func rrcHubStatus(_ hub: RRCHub?) -> some View { modifier(HubStatusModifier(hub: hub)) }
 }

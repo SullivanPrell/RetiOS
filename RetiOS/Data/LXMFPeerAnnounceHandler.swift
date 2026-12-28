@@ -27,9 +27,9 @@ final class LXMFPeerAnnounceHandler: AnnounceHandler {
   public var aspectFilter: String? { "lxmf.delivery" }
 
   /// Also receive path responses, so a peer whose path was requested (for example, when
-  /// the user tries to message a not-yet-known peer) is recorded—with its
-  /// display name—as soon as the path response arrives, without waiting for a
-  /// fresh broadcast announce.
+  /// the user tries to message a not-yet-known peer) is recorded, with its display
+  /// name, as soon as the path response arrives, without waiting for a fresh broadcast
+  /// announce.
   ///
   /// Mirrors NomadNet's `receive_path_responses = True`.
   public var receivePathResponses: Bool { true }
@@ -39,7 +39,7 @@ final class LXMFPeerAnnounceHandler: AnnounceHandler {
   private let queue = DispatchQueue(
     label: "dev.sprell.retios.peer-announce-ingest",
     qos: .utility)
-  /// Background context—created on, and confined to, `queue`.
+  /// Background context: created on, and confined to, `queue`.
   private var ingestContext: ModelContext?
 
   private let lock = NSLock()
@@ -59,7 +59,7 @@ final class LXMFPeerAnnounceHandler: AnnounceHandler {
     destinationHash: Data, identity: Identity, appData: Data?,
     announcePacketHash: Data, isPathResponse: Bool
   ) {
-    // Capture value types here—called on a Transport background thread.
+    // Capture value types here: called on a Transport background thread.
     let hex = destinationHash.hexString
     let displayName = Self.extractDisplayName(from: appData)
     let now = Date()
@@ -84,7 +84,7 @@ final class LXMFPeerAnnounceHandler: AnnounceHandler {
 
   /// Drains the pending buffer and writes it in one transaction.
   ///
-  /// Runs on `queue` against the background context—never the main thread.
+  /// Runs on `queue` against the background context, never the main thread.
   private func flush() {
     let context: ModelContext
     if let existing = ingestContext {

@@ -56,7 +56,7 @@ The stack starts on launch and prints log lines to the Xcode console. You should
 ### Simulator limitations
 
 - Bluetooth / RNode BLE: CoreBluetooth doesn't function in the simulator. The RNode tab shows the scanner UI but can't discover devices.
-- Microphone / LXST calls: The Calls tab can establish RNS Links. Audio capture and playback require a real mic/speaker; the LXST pipeline (LineSource → Packetizer / LinkSource → LineSink) is fully wired in `CallsController` but audio hardware is unavailable in the simulator.
+- Microphone / LXST calls: The Calls tab can establish RNS Links. Audio capture and playback require a real mic/speaker; the LXST pipeline (LineSource → Packetizer / LinkSource → LineSink) is connected in `CallsController`, but audio hardware is unavailable in the simulator.
 - Network: TCP interfaces (AutoInterface, TCP gateway) work normally in the simulator and can connect to a live mesh if your Mac is on the network.
 
 ## 3. Physical device
@@ -114,7 +114,7 @@ Work through these after each significant change.
 ### Settings tab
 
 - [ ] **Stack status** shows a green dot and "Running" within ~2 seconds of launch
-- [ ] **Identity hash** is a 32-character hex string (not "—")
+- [ ] **Identity hash** is a 32-character hex string (not the `—` placeholder)
 - [ ] **RNode (BLE)** row navigates to the RNode scanner view
 - [ ] **Identity details** row navigates to the Identity detail view
 - [ ] **Known destinations** increments as announces arrive from the mesh
@@ -194,7 +194,7 @@ NomadNet ▸ Peers):
 - [ ] Creating a page writes a real `.mu` file; it appears in Files under that folder
 - [ ] `index.mu` is marked as the node's home page; `sub/index.mu` is not
 - [ ] Rename, duplicate, and delete all behave, and rejected names (empty, containing
-      `/` or `..`, leading dot, `.allowed` suffix) show the inline error rather than writing
+      `/` or `..`, leading dot, `.allowed` suffix) show the inline error and write nothing
 - [ ] Import a `.mu` from Files, then export one back out
 - [ ] Relocating the pages folder to a different directory keeps the list working after
       relaunch (the security-scoped bookmark is restored)

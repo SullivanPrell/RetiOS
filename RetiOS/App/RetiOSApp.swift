@@ -19,13 +19,13 @@ import AppKit
 @main
 struct RetiOSApp: App {
   // macOS quits by calling exit(), which runs the C++ static destructors of
-  // everything linked in—including the embedded i2pd's router singletons,
+  // everything linked in, including the embedded i2pd's router singletons,
   // while i2pd's own threads are still running on them. That race is a
   // reproducible SIGSEGV on Quit (i2p::tunnel::Tunnels::Run reading a
   // half-destroyed i2p::transport::transports). SwiftUI offers no termination
-  // hook of its own, so the shutdown lives in an NSApplicationDelegate.
-  // iOS needs no equivalent: the system SIGKILLs the app, and a killed
-  // process runs no destructors.
+  // hook of its own, so the shutdown lives in an NSApplicationDelegate. iOS
+  // needs no equivalent: the system SIGKILLs the app, and a killed process runs
+  // no destructors.
   #if os(macOS)
   @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
   #endif
@@ -138,9 +138,9 @@ struct RetiOSApp: App {
           didLaunch = true
           storeFellBack = store.fellBack
           #if os(macOS)
-          // Before anything else: give the delegate the controller it
-          // has to stop at Quit. Quitting earlier than this is safe—nothing
-          // is running yet—and quitting *during* bringUp is
+          // Before anything else: give the delegate the controller it has to
+          // stop at Quit. Quitting earlier than this is safe (nothing is
+          // running yet), and quitting *during* bringUp is
           // caught by I2PDaemon's own atexit backstop.
           appDelegate.stack = stack
           #endif
@@ -221,7 +221,7 @@ struct RetiOSApp: App {
     }
     #endif
     #if os(macOS)
-    // Native Mac window sizing—a sensible default, and a floor so the
+    // Native Mac window sizing: a sensible default, and a floor so the
     // three-column split view can't be crushed into uselessness.
     .defaultSize(width: 1100, height: 720)
     .windowResizability(.contentMinSize)
@@ -349,11 +349,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let work = stack?.beginTearDown() else { return .terminateNow }
 
-    // The deadline runs on its own queue and calls `_exit` directly, rather
-    // than being a main-queue timer that asks AppKit nicely: the case it
-    // exists for is precisely the one where the graceful path is wedged.
-    // `_exit` skips atexit handlers and static destructors, so the crash
-    // this whole delegate is here to prevent is unreachable from it too.
+    // The deadline runs on its own queue and calls `_exit` directly, because it
+    // exists for the case where the graceful path on the main queue is wedged.
+    // `_exit` skips atexit handlers and static destructors, so the crash this
+    // whole delegate is here to prevent is unreachable from it too.
     let deadline = DispatchWorkItem {
       Reticulum.log(
         "MacAppDelegate: stack shutdown exceeded its deadline — exiting anyway", level: .error)

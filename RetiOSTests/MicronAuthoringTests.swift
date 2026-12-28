@@ -37,8 +37,8 @@ final class MicronAuthoringTests: XCTestCase {
     assertLintClean(MicronPageStore.starterTemplate, "starterTemplate")
   }
 
-  /// Lint-clean is necessary but not sufficient—the color tag has to
-  /// actually be a color tag, not a 3-nibble read of the first three digits.
+  /// Passing the linter isn't enough: the color tag has to be a color tag, not
+  /// a 3-nibble read of the first three digits.
   func testStarterTemplateColourTagIsTheSixDigitForm() {
     let tokens = MicronSyntax.tokens(in: MicronPageStore.starterTemplate)
     let ns = MicronPageStore.starterTemplate as NSString
@@ -61,12 +61,12 @@ final class MicronAuthoringTests: XCTestCase {
 
   // MARK: - Link builder
 
-  /// Python NomadNet's `Browser.retrieve_url` splits the URL on ":" and, with
-  /// a single component, requires exactly 32 hex characters—so a bare
+  /// Python NomadNet's `Browser.retrieve_url` splits the URL on ":" and, with a
+  /// single component, requires exactly 32 hex characters, so a bare
   /// "/page/about.mu" raises ValueError("Malformed URL") on every Python peer.
   ///
-  /// RetiOS's own browser accepts both forms, which is exactly why this was
-  /// invisible in the preview pane.
+  /// RetiOS's own browser accepts both forms, so the preview pane can't show
+  /// this.
   func testPageLinkIsColonPrefixedForPythonCompatibility() {
     var sheet = MicronLinkSnippet()
     sheet.kind = .page

@@ -13,9 +13,9 @@ import SwiftUI
 
 // MARK: - ToolsView
 //
-// Top-level "RNS Tools" menu item—two sub-pages via a segmented control:
-//   Paths—the live transport path table; a row opens that path's detail
-//   Lookup—rnpath: request a path and watch it resolve
+// Top-level "RNS Tools" menu item with two sub-pages under a segmented control:
+//   Paths: the live transport path table; a row opens that path's detail
+//   Lookup: `rnpath`, to request a path and watch it resolve
 
 struct ToolsView: View {
   @Environment(StackController.self) private var stack
@@ -175,7 +175,7 @@ private struct NetworkToolsView: View {
   ///
   /// Writing
   /// `@State` unconditionally re-rendered the whole pane every 3 s even when
-  /// the counts were identical—the same defect
+  /// the counts were identical: the same defect
   /// `SettingsView.refreshCachedStats` already carries a comment about. It
   /// matters more here than there: a 3-second full-pane invalidation next to a
   /// focused macOS text field is a focus and selection hazard.
@@ -239,8 +239,8 @@ private struct NetworkToolsView: View {
         text: $lookupTarget
       )
       .onChange(of: lookupTarget) { _, new in
-        // Assign only when the filter actually changed something—writing
-        // the binding on every keystroke schedules a
+        // Assign only when the filter changed something, because writing the
+        // binding on every keystroke schedules a
         // redundant update pass.
         let filtered = String(new.filter(\.isHexDigit).prefix(32))
         if filtered != new { lookupTarget = filtered }
@@ -265,11 +265,11 @@ private struct NetworkToolsView: View {
       } label: {
         Text("Look Up")
           // The frame belongs on the *label*, inside the style. Outside
-          // `.buttonStyle` it does not stretch the bezel—the style body
-          // is `label.padding().background(…)`, and `.background` sizes to
+          // `.buttonStyle` it does not stretch the bezel, because the style
+          // body is `label.padding().background(…)`, and `.background` sizes to
           // its content, so a wider proposal just centers a content-sized
-          // capsule in a box of inert space. Clicking the row anywhere but
-          // the capsule would do nothing.
+          // capsule in a box of inert space. Clicking the row anywhere but the
+          // capsule would do nothing.
           .frame(maxWidth: .infinity, minHeight: 44)
       }
       // Look Up is the only action here, so it's prominent and responds to Return (HIG ▸ Buttons).
@@ -295,17 +295,16 @@ private struct NetworkToolsView: View {
   private var infoSection: some View {
     Section("Node Info") {
       if let info = nodeInfo {
-        // The wide label/value gap under grouped style is the *correct*
-        // native appearance—leading-aligned labels with trailing
-        // controls is exactly how System Settings renders a row. No
-        // `.fixedSize` or width frame is warranted.
+        // The wide label/value gap under grouped style is the native
+        // appearance: System Settings renders a row as a leading-aligned label
+        // with trailing controls. No `.fixedSize` or width frame is warranted.
         LabeledContent("Paths known") { Text("\(info.paths)").foregroundStyle(.secondary) }
         LabeledContent("Identities known") {
           Text("\(info.identities)").foregroundStyle(.secondary)
         }
         LabeledContent("Interfaces") { Text("\(info.interfaces)").foregroundStyle(.secondary) }
       } else {
-        // Not an error—an unavailable-because-not-running state.
+        // Not an error: an unavailable-because-not-running state.
         Label("Stack not running", systemImage: "bolt.horizontal.circle")
           .foregroundStyle(.secondary)
       }

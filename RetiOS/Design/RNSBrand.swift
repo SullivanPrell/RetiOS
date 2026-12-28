@@ -50,13 +50,12 @@ extension Color {
     #endif
   }
 
-  /// Two steps above `rnsCanvas`—a neutral chip sitting on a surface.
+  /// Two steps above `rnsCanvas`: a neutral chip sitting on a surface.
   ///
-  /// macOS has no third semantic step here (`underPageBackgroundColor`, the
-  /// previous mapping, is a −37% dark grey in Light—far too heavy for a
-  /// badge on a white page), so the step is derived from `rnsSurface` by
-  /// nudging it toward the foreground in whichever direction the appearance
-  /// calls for.
+  /// macOS has no third semantic step here (`underPageBackgroundColor` is a
+  /// −37% dark grey in Light, far too heavy for a badge on a white page), so
+  /// the step is derived from `rnsSurface` by nudging it toward the foreground
+  /// in whichever direction the appearance calls for.
   static var rnsSurfaceRaised: Color {
     #if canImport(UIKit)
     Color(uiColor: .tertiarySystemGroupedBackground)
@@ -92,14 +91,14 @@ extension Color {
     #endif
   }
 
-  // MARK: Accent (RNS blue—from the AccentColor asset, light + dark)
+  // MARK: Accent (RNS blue: from the AccentColor asset, light + dark)
 
   static var rnsAccent: Color { .accentColor }
   /// Accent for surfaces carrying white text (4.8:1); the asset's accent is only
   /// 3.5:1 Light and 2.6:1 Dark under white, below the 4.5:1 minimum.
   static var rnsAccentFill: Color { Color(r: 0x1A, g: 0x73, b: 0xD0) }
 
-  // MARK: Semantic state (system colors—adapt to appearance & vibrancy)
+  // MARK: Semantic state (system colors that adapt to appearance & vibrancy)
 
   static var rnsSuccess: Color { .green }
   static var rnsWarning: Color { .orange }
@@ -140,7 +139,7 @@ struct RNSLogoView: View {
       }
     }
     .frame(width: size, height: size)
-    // Pure branding—conveys no actionable information to VoiceOver.
+    // Pure branding: conveys no actionable information to VoiceOver.
     .accessibilityHidden(true)
   }
 
@@ -329,11 +328,11 @@ extension View {
     #endif
   }
 
-  /// No-op on macOS—`textInputAutocapitalization` is iOS/iPadOS/tvOS/
-  /// watchOS only (it configures the on-screen keyboard's shift-key
-  /// behavior). macOS text fields have no software keyboard / auto-cap
-  /// concept, so suppressing it there is meaningless—and the modifier
-  /// doesn't exist on macOS's `View` at all, hence the guard.
+  /// No-op on macOS: `textInputAutocapitalization` is iOS/iPadOS/tvOS/ watchOS
+  /// only (it configures the on-screen keyboard's shift-key behavior). macOS
+  /// text fields have no software keyboard / auto-cap concept, so suppressing
+  /// it there is meaningless, and the modifier doesn't exist on macOS's `View`
+  /// at all, hence the guard.
   @ViewBuilder
   func rnsNoAutocapitalization() -> some View {
     #if os(iOS)
@@ -398,24 +397,24 @@ extension View {
 
 /// Where an app-drawn bar sits, which decides how far its material reaches.
 enum RNSBarPlacement {
-  /// Butted against system chrome inside the window—the NomadNet URL bar
-  /// under the toolbar. Square corners are correct there: nothing curved is adjacent.
+  /// Butted against system chrome inside the window, as the NomadNet URL bar is under
+  /// the toolbar. Square corners are correct there: nothing curved is adjacent.
   case interior
   /// Pinned to the bottom edge of the screen, above the home indicator.
   ///
-  /// Requested, not guaranteed—see `RNSBarMaterial`, which downgrades this
-  /// to `.interior` wherever the bar is not actually at a screen edge.
+  /// Requested, not guaranteed; see `RNSBarMaterial`, which downgrades this to
+  /// `.interior` wherever the bar is not at a screen edge.
   case screenBottom
 }
 
 /// Applies the material of `rnsBarMaterial`, resolving `.screenBottom` against the
-/// layout the bar is actually in.
+/// layout the bar is in.
 ///
-/// `sizeClass == .compact` is exactly the condition under which `RootView`
-/// chooses `TabRootView`—the full-width, genuinely screen-bottom layout. In a
-/// `NavigationSplitView` detail column—every Mac window, and iPad at regular
-/// width—the bar doesn't reach the display's corners. `horizontalSizeClass` is
-/// nil on macOS, which correctly lands on `.interior`.
+/// `sizeClass == .compact` is the condition under which `RootView` chooses
+/// `TabRootView`, the full-width, screen-bottom layout. In a
+/// `NavigationSplitView` detail column (every Mac window, and iPad at regular
+/// width), the bar doesn't reach the display's corners. `horizontalSizeClass`
+/// is nil on macOS, which correctly lands on `.interior`.
 private struct RNSBarMaterial: ViewModifier {
   let placement: RNSBarPlacement
   @Environment(\.horizontalSizeClass) private var sizeClass
@@ -486,7 +485,7 @@ struct RNSHashField: View {
   ///
   /// Interpolating `"\(label) (\(prompt))"`
   /// instead measures ~345 pt of monospaced `.body` against ~290 pt of usable
-  /// row width on an iPhone SE—it truncates the only hint iOS shows.
+  /// row width on an iPhone SE. It truncates the only hint iOS shows.
   private let compactPrompt: LocalizedStringKey
   @Binding private var text: String
 
@@ -949,19 +948,19 @@ struct PeerIdentityView: View {
 
 /// Date formatting for list rows.
 ///
-/// Replaces `Text(date, style: .relative)`, which renders a bare *duration*—a
-/// conversation last touched yesterday evening read as "21 hr, 3 min". That
-/// is the format for a countdown, not for saying when something happened.
+/// Replaces `Text(date, style: .relative)`, which renders a bare *duration*: a
+/// conversation last touched yesterday evening read as "21 hr, 3 min". That is
+/// the format for a countdown, not for saying when something happened.
 enum RNSDate {
 
   /// When an event happened, the way a messages/mail list says it: a time
   /// today, "Yesterday", a weekday within the past week, a date beyond that.
   static func listTimestamp(_ date: Date, now: Date = Date()) -> String {
     let cal = Calendar.current
-    // Calendar days between the two, measured from `now`—not from the
-    // real clock. `isDateInToday`/`isDateInYesterday` ignore an injected
-    // `now` entirely, so the tests below agreed with this function only on
-    // the day they were written and failed every day after.
+    // Calendar days between the two, measured from `now`, not from the real
+    // clock. `isDateInToday`/`isDateInYesterday` ignore an injected `now`
+    // entirely, so the tests below agreed with this function only on the day
+    // they were written and failed every day after.
     let days =
       cal.dateComponents(
         [.day],
@@ -972,13 +971,13 @@ enum RNSDate {
     case 0: return date.formatted(date: .omitted, time: .shortened)
     case 1: return "Yesterday"
     case 2..<7: return date.formatted(.dateTime.weekday(.abbreviated))
-    // Beyond a week—and anything dated after `now`, which a peer with a
-    // skewed clock can produce—gets an unambiguous date.
+    // Beyond a week, and anything dated after `now`, which a peer with a
+    // skewed clock can produce, gets an unambiguous date.
     default: return date.formatted(date: .numeric, time: .omitted)
     }
   }
 
-  /// How long ago something was, in words—"21 hours ago", "2 days ago".
+  /// How long ago something was, in words: "21 hours ago", "2 days ago".
   ///
   /// For recency ("last seen"), where the elapsed time *is* the point.
   static func ago(_ date: Date, now: Date = Date()) -> String {
@@ -1054,10 +1053,10 @@ private func loadBrandImage(named name: String) -> Any? {
 #if canImport(CoreImage)
 /// One shared Core Image context for the whole app.
 ///
-/// `CIContext()` builds a full render pipeline and Apple documents it as
-/// expensive to create and intended for reuse. Constructing one per QR was the
-/// single largest block of app code on the main thread—~75 ms every time the
-/// Identity screen appeared, on top of the render itself.
+/// `CIContext()` builds a full render pipeline, and Apple documents it as
+/// expensive to create and intended for reuse. One per QR code costs ~75 ms on
+/// the main thread every time the Identity screen appears, on top of the
+/// render.
 private let rnsCIContext = CIContext()
 
 /// Rendered QR bitmaps keyed by "string@scale".
@@ -1155,7 +1154,7 @@ public struct AddressActionRow: View {
 
         Spacer(minLength: 8)
 
-        // Copy button—briefly shows a checkmark on success.
+        // Copy button: briefly shows a checkmark on success.
         Button {
           rnsCopyToPasteboard(fullHex)
           showCopied = true

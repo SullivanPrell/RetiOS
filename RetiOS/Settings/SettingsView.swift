@@ -22,9 +22,9 @@ struct SettingsView: View {
     .critical, .error, .warning, .notice, .info, .verbose, .debug,
   ]
 
-  // Cached stats—refreshed on appear and every 5 s rather than computed in body.
-  // Reading the path table inline blocks the main thread for O(n) work
-  // on every re-render, causing visible hitches when typing in forms.
+  // Cached stats: refreshed on appear and every 5 s rather than computed in
+  // body. Reading the path table inline blocks the main thread for O(n) work on
+  // every re-render, causing visible hitches when typing in forms.
   @State private var cachedPathCount: Int = 0
 
   #if os(macOS)
@@ -79,8 +79,8 @@ struct SettingsView: View {
   var body: some View {
     rnsSettingsContainer { sections }
       .rnsScreenBackground()
-      // Flush pinned title (no large-title dead space)—matches the other
-      // tabs. Replaces `.navigationTitle`.
+      // Flush pinned title (no large-title dead space). Matches the other tabs.
+      // Replaces `.navigationTitle`.
       // Settings lists Identity & Addresses itself.
       .rnsPinnedTitle("Settings", identityButton: false)
       .task { await pollStats() }
@@ -96,7 +96,7 @@ struct SettingsView: View {
   }
 
   private func refreshCachedStats() async {
-    // Assign only on change—writing @State unconditionally re-rendered the
+    // Assign only on change: writing @State unconditionally re-rendered the
     // whole Settings list every 5 s even when the path count was identical.
     let count = await stack.pathTable().count
     if cachedPathCount != count { cachedPathCount = count }
@@ -205,10 +205,10 @@ struct SettingsView: View {
         Label("Stamps & Gravity", systemImage: "seal")
       }
 
-      // Lives here (rather than its own tab bar item) so the iPhone
-      // tab bar stays at 5 tabs—see `TabRootView`'s comment for why
-      // a sixth tab silently breaks navigation chrome via iOS's
-      // automatic "More" tab folding.
+      // Lives here (rather than its own tab bar item) so the iPhone tab bar
+      // stays at 5 tabs; see `TabRootView`'s comment for why a sixth tab
+      // silently breaks navigation chrome via iOS's automatic "More" tab
+      // folding.
       NavigationLink(destination: ToolsView()) {
         Label("RNS Tools", systemImage: "wrench.and.screwdriver.fill")
       }
@@ -279,7 +279,7 @@ struct SettingsView: View {
     }
   }
 
-  /// "0.3.0 (6)"—from the bundle's short version + build number.
+  /// "0.3.0 (6)": from the bundle's short version + build number.
   private static var appVersion: String {
     let info = Bundle.main.infoDictionary
     let short = info?["CFBundleShortVersionString"] as? String ?? "—"

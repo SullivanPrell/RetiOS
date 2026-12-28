@@ -687,7 +687,7 @@ and `MARKETING_VERSION` in `project.yml`.
 
 - **Configured TCP interfaces were invisible in status output.** Every
   `TCPClientInterface` named itself with the form Python reserves for a
-  server-spawned sub-interface, which `rnstatus` deliberately hides. Interfaces
+  server-spawned sub-interface, which `rnstatus` hides. Interfaces
   that were online and passing traffic didn't appear in any status
   report, in either implementation. Fixing the name also aligns `Interface.hash`
   (which is `fullHash` of the display name) with a Python daemon on the same
@@ -709,7 +709,7 @@ a half-decoded HDLC frame surviving into a reconnected session.
 
 - Package versions: ReticulumSwift 1.4.3 → 1.5.0, LXMFSwift 1.1.4 → 1.2.0,
   LXSTSwift 1.1.4 → 1.2.0. The I2P shutdown fix below depends on 1.5.0, which
-  makes `I2PInterface.start()` fail loudly and refuses to
+  makes `I2PInterface.start()` throw and refuses to
   re-initialise i2pd's process-global router. Those releases also fix
   multi-segment (>1 MB) resource transfers, which were broken end to end: large
   NomadNet file fetches and large LXMF messages could not complete, and a split

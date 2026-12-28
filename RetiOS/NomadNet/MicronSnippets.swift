@@ -82,7 +82,7 @@ struct MicronLinkSnippet: Equatable {
 /// Builds `` `<flags|name|value|*`data> ``.
 ///
 /// The flags segment carries an optional type marker (`^` radio, `?` checkbox,
-/// `!` masked—MicronParser tests them in that order and the first match wins)
+/// `!` masked: MicronParser tests them in that order and the first match wins)
 /// followed by an optional integer width, capped at 256 and defaulting to 24. A
 /// fourth `*` component pre-checks a checkbox. The backtick before the data is
 /// mandatory: without it MicronParser produces no field at all.
@@ -138,8 +138,8 @@ struct MicronFieldSnippet: Equatable {
 
     var parts: [String]
     if flags.isEmpty && !kind.usesValue && value.isEmpty {
-      // Nothing to qualify, so the whole descriptor is just the name—the
-      // form NomadNet's own guide uses for a plain text input.
+      // Nothing to qualify, so the whole descriptor is just the name, the form
+      // NomadNet's own guide uses for a plain text input.
       parts = [trimmed]
     } else {
       parts = [flags, trimmed]

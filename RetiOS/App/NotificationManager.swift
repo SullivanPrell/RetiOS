@@ -120,7 +120,8 @@ final class NotificationManager: NSObject {
   // MARK: - Categories
 
   private func registerCategories() {
-    // CALL—Accept brings the app to foreground; Decline runs silently in background.
+    // CALL: Accept brings the app to foreground; Decline runs silently in
+    // background.
     let accept = UNNotificationAction(
       identifier: NotifAction.acceptCall,
       title: "Accept",
@@ -138,7 +139,7 @@ final class NotificationManager: NSObject {
       options: [.customDismissAction]
     )
 
-    // MESSAGE—no custom actions; tap opens the conversation.
+    // MESSAGE: no custom actions; tap opens the conversation.
     let messageCategory = UNNotificationCategory(
       identifier: NotifCategory.message,
       actions: [],
@@ -281,7 +282,7 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
         self.navigateTo = .calls
 
       case (NotifCategory.call, NotifAction.declineCall):
-        // Runs as a background action—reject without bringing app forward.
+        // Runs as a background action: reject without bringing app forward.
         self.callsController?.rejectIncomingCall()
 
       case (NotifCategory.message, _):

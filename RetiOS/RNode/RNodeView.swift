@@ -43,8 +43,8 @@ struct RNodeView: View {
     }
     .rnsScreenBackground()
     .navigationTitle("RNode (BLE)")
-    // Inline title (flush, no large-title dead space)—matches the other
-    // pushed detail screens (Interfaces, Logs, Identity).
+    // Inline title (flush, no large-title dead space). Matches the other pushed
+    // detail screens (Interfaces, Logs, Identity).
     .rnsInlineNavigationTitle()
     .toolbar { scanToolbar }
     // Stop scanning on the way out, since the device list only matters here. Don't disconnect: an
@@ -322,7 +322,7 @@ private struct DeviceRow: View {
       }
     }
     .frame(width: 18)
-    // The bars are purely visual—expose signal strength to VoiceOver.
+    // The bars are purely visual: expose signal strength to VoiceOver.
     .accessibilityElement()
     .accessibilityLabel("Signal strength")
     .accessibilityValue("\(bars) of 3 bars, \(rssi) dBm")

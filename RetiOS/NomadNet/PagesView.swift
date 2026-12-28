@@ -195,7 +195,7 @@ struct PagesContent: View {
     }
   }
 
-  /// Where the pages actually live.
+  /// Where the pages live.
   ///
   /// Worth permanent screen space rather than
   /// burying it in a menu: with a custom root these files may be a live node's
@@ -241,11 +241,11 @@ struct PagesContent: View {
     guard let page = renameTarget else { return }
     let name = renameText.trimmingCharacters(in: .whitespaces)
     renameTarget = nil
-    // Compare against the FILENAME, not the relative path. `store.rename`
-    // takes a single path component—`validatedName` rejects anything
-    // containing "/"—so a nested page prefilled with "sub/about.mu" could
-    // never be renamed at all: every attempt threw .invalidName. The page
-    // stays in its directory; only the last component changes.
+    // Compare against the FILENAME, not the relative path. `store.rename` takes
+    // a single path component (`validatedName` rejects anything containing
+    // "/"), so a nested page prefilled with "sub/about.mu" could never be
+    // renamed at all: every attempt threw .invalidName. The page stays in its
+    // directory; only the last component changes.
     guard !name.isEmpty, name != page.url.lastPathComponent else { return }
     try? store.rename(page, to: name)
   }
@@ -254,8 +254,8 @@ struct PagesContent: View {
     guard case .success(let urls) = result else { return }
     for url in urls {
       // A picked file is outside the app container, so it needs its scope
-      // opened for the duration of the copy—without this the read fails
-      // with a permission error on both platforms.
+      // opened for the duration of the copy; without this the read fails with a
+      // permission error on both platforms.
       let scoped = url.startAccessingSecurityScopedResource()
       defer { if scoped { url.stopAccessingSecurityScopedResource() } }
       try? store.importPage(from: url)

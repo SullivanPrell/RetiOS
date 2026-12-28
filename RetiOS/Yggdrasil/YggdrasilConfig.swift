@@ -25,8 +25,8 @@ final class YggdrasilConfig {
 
   /// Create a fresh configuration with a newly generated node key.
   /// - Parameter multicastEnabled: enable LAN peer discovery over IPv6
-  ///   multicast. Off by default—it needs the multicast entitlement
-  ///   (separate Apple approval). Internet peers work without it.
+  ///   multicast. Off by default. It needs the multicast entitlement (separate
+  ///   Apple approval). Internet peers work without it.
   init(multicastEnabled: Bool = false) {
     if let data = MobileGenerateConfigJSON(),
       let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -105,8 +105,8 @@ final class YggdrasilConfig {
   // MARK: - Derived identity
 
   /// The node's ed25519 public key in hex. yggdrasil-go stores PrivateKey as
-  /// the 64-byte ed25519 key (32-byte seed ‖ 32-byte public key), so the
-  /// public key is the trailing 32 bytes—derivable without the engine.
+  /// the 64-byte ed25519 key (32-byte seed ‖ 32-byte public key), so the public
+  /// key is the trailing 32 bytes, derivable without the engine.
   var publicKeyHex: String? {
     guard let priv = dict["PrivateKey"] as? String, priv.count == 128 else { return nil }
     return String(priv.suffix(64))

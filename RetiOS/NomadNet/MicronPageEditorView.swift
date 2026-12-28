@@ -55,11 +55,10 @@ struct MicronPageEditorView: View {
     }
   }
 
-  /// Micron is a terminal markup—NomadNet renders it into a fixed-width
-  /// pane.
+  /// Micron is a terminal markup: NomadNet renders it into a fixed-width pane.
   ///
-  /// Previewing at the device width alone tells the author nothing about
-  /// how the page reads where it is actually read.
+  /// Previewing at the device width alone tells the author nothing about how
+  /// the page reads where it is read.
   enum PreviewWidth: String, CaseIterable, Hashable {
     case fit
     case cols80 = "80"
@@ -74,8 +73,9 @@ struct MicronPageEditorView: View {
     }
   }
 
-  // Re-linting on every keystroke is fine at page scale—a Micron page is a
-  // document a human wrote, not a log file. The pass is linear over the text.
+  // Re-linting on every keystroke is fine at page scale, because a Micron page
+  // is a document a human wrote, not a log file. The pass is linear over the
+  // text.
   private var diagnostics: [MicronDiagnostic] { MicronLinter.diagnostics(in: text) }
 
   var body: some View {
@@ -94,7 +94,7 @@ struct MicronPageEditorView: View {
     .task(id: page.id) { load() }
     .onChange(of: text) { _, _ in scheduleSave() }
     // `onDisappear` covers navigating back, but NOT backgrounding or
-    // termination—iOS calls neither on the way to the app switcher. A
+    // termination: iOS calls neither on the way to the app switcher. A
     // keystroke inside the debounce window would otherwise never reach disk.
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { flush() }
@@ -178,9 +178,9 @@ struct MicronPageEditorView: View {
 
   private var preview: some View {
     ScrollView {
-      // Links are inert in preview: following one would mean leaving
-      // the editor mid-edit, and a relative link has no node to
-      // resolve against until the page is actually being served.
+      // Links are inert in preview: following one would mean leaving the editor
+      // mid-edit, and a relative link has no node to resolve against until the
+      // page is served.
       MicronView(
         page: MicronParser.parsePage(text), onLinkTapped: { _, _ in },
         collapsed: $previewCollapsed
@@ -344,13 +344,13 @@ struct MicronPageEditorView: View {
       savedText = text
       loadFailed = false
     } catch {
-      // MUST leave `loadFailed` set. A page that could not be read shows
-      // an empty editor, and autosave would then write that empty string
-      // over a file that still has content—`store.read` throws
-      // `.notUTF8` for any non-UTF-8 file, and the store lists every
-      // regular file in the directory because `.mu` is a convention, not
-      // a requirement. Pointing the root at a real node's storage/pages,
-      // opening such a file and tapping Back destroyed it.
+      // MUST leave `loadFailed` set. A page that could not be read shows an
+      // empty editor, and autosave would then write that empty string over a
+      // file that still has content: `store.read` throws `.notUTF8` for any
+      // non-UTF-8 file, and the store lists every regular file in the directory
+      // because `.mu` is a convention, not a requirement. Pointing the root at
+      // a real node's storage/pages, opening such a file and tapping Back
+      // destroyed it.
       text = ""
       savedText = nil
       loadFailed = true
@@ -413,10 +413,11 @@ struct MicronPageEditorView: View {
   // MARK: - Insertion
 
   /// Appends at the end of the document. `MicronSourceEditor` does not expose
-  /// the selection range yet—Runestone has one, but plumbing it back out
-  /// through the representable is its own piece of work—so a selection-aware
-  /// wrap is not possible here. `caretBack` is accepted now so callers already
-  /// express intent for when that lands.
+  /// the selection range yet (Runestone has one, but plumbing it back out
+  /// through the representable is its own piece of work), so a selection-aware
+  /// wrap is not possible here.
+  ///
+  /// Callers pass `caretBack`, which nothing uses yet.
   private func insert(_ snippet: String, caretBack: Int = 0) {
     _ = caretBack
     text += snippet
@@ -491,7 +492,7 @@ struct MicronLinkBuilderSheet: View {
 
 // MARK: - Field builder
 
-/// Wraps `MicronFieldSnippet`—the one Micron construct nobody remembers.
+/// Wraps `MicronFieldSnippet`: the one Micron construct nobody remembers.
 struct MicronFieldBuilderSheet: View {
   @Environment(\.dismiss) private var dismiss
   let onInsert: (String) -> Void
