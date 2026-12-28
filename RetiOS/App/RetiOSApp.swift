@@ -204,6 +204,7 @@ struct RetiOSApp: App {
           #if os(iOS)
           if phase == .background {
             stack.scheduleBackgroundRefresh()
+            stack.saveBeforeSuspension()
             nomadNet.handOverHeldChats(to: stack)
           }
           #endif

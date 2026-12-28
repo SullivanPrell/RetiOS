@@ -84,8 +84,17 @@ struct ChannelsView: View {
   @ViewBuilder
   private func screen(for page: ChannelPage) -> some View {
     if let room = page.room {
-      ChannelRoomView(channelHash: page.channelHash, destName: page.destName, room: room)
-        .environment(nomadNet)
+      ChannelRoomView(
+        channelHash: page.channelHash, destName: page.destName, room: room,
+        onChangeRoom: openPage == nil
+          ? nil
+          : { next in
+            openPage = next.map {
+              ChannelPage(channelHash: page.channelHash, destName: page.destName, room: $0)
+            }
+          }
+      )
+      .environment(nomadNet)
     } else {
       HubRoomsView(
         channelHash: page.channelHash,

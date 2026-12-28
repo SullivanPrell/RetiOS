@@ -33,7 +33,14 @@ struct HubRoomsView: View {
       .filter { !joined.contains($0.key) }
       .sorted { $0.key < $1.key }
 
+    let motd = hub?.motd.map(NomadNetUtil.stripMicron)
+
     List {
+      if let motd {
+        Section("Message of the Day") {
+          Text(motd).textSelection(.enabled)
+        }
+      }
       if !joined.isEmpty, let hub {
         Section("Joined") {
           ForEach(joined, id: \.self) { room in
@@ -78,7 +85,7 @@ struct HubRoomsView: View {
     .rnsScreenBackground()
     .refreshable { try? hub?.sendCommand(text: "/list") }
     .overlay {
-      if joined.isEmpty && available.isEmpty {
+      if joined.isEmpty && available.isEmpty && motd == nil {
         RNSEmptyState(
           title: "No Rooms",
           systemImage: "number",
@@ -306,6 +313,9 @@ private struct HubConnectionView: View {
               HubStatusDot(status: hub.status)
               Text(hub.plainStatus)
             }
+          }
+          if let name = hub.hubName {
+            LabeledContent("Server", value: name + (hub.hubVersion.map { " " + $0 } ?? ""))
           }
         }
         Section {

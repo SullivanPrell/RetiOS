@@ -156,12 +156,19 @@ final class SharedInstanceTests: XCTestCase {
       try await Task.sleep(for: .milliseconds(20))
     }
 
-    let app = Transport()
-    let rpc = try SharedInstance.controlClient(in: container)
-    let nodePaths = await StackController.pathTable(of: app, node: rpc)
+    let previous = Reticulum.rpcKey
+    defer { Reticulum.rpcKey = previous }
+    let app = StackController.makeStack(
+      storage: container.appendingPathComponent("app/storage"), socketPath: paths.socketPath,
+      rpcKey: try SharedInstance.rpcKey(in: container))
+    let attached = try StackController.attachToSharedInstance(app, socketPath: paths.socketPath)
+    defer { attached.stop() }
+    try app.start()
+    defer { app.stop() }
+    XCTAssertEqual(app.transport.getPathTable().count, 0)
+    let nodePaths = await StackController.pathTable(of: app)
     XCTAssertEqual(nodePaths.map(\.destinationHash), [destination.hash])
-    let ownPaths = await StackController.pathTable(of: app, node: nil)
-    XCTAssertEqual(ownPaths.count, 0)
+    XCTAssertEqual(nodePaths.first?.hops, node.reticulum.transport.getPathTable().first?.hops)
   }
 
   /// The app has its own identity, so its calls need the node's socket and key.

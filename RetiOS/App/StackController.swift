@@ -18,6 +18,7 @@ import SwiftData
 
 #if os(iOS)
 import BackgroundTasks
+import UIKit
 #endif
 
 /// Owns the Reticulum stack, LXMF router, and lifecycle for the app.
@@ -1015,26 +1016,33 @@ final class StackController {
     return stats.flatMap { Transport.rnstatusBlock(from: $0, named: name) }
   }
 
-  /// Every known path: the background node's when this app runs through it, else its own.
+  /// Every known path: the shared instance's when this app is attached to one, else its own.
   ///
-  /// The app's own table starts empty at each launch, however long the node has run.
+  /// The app's own table starts empty at each launch, however long the instance has run. It's
+  /// still what there is when the instance refuses the call, as an `rnsd` with another RPC key does.
   func pathTable() async -> [RNPathTableEntry] {
-    guard let transport else { return [] }
-    let node =
-      inBackgroundNode
-      ? SharedInstance.container.flatMap { try? SharedInstance.controlClient(in: $0) } : nil
-    return await Self.pathTable(of: transport, node: node)
+    guard let reticulum else { return [] }
+    return await Self.pathTable(of: reticulum)
   }
 
   /// `nonisolated` and `async`, so the blocking read runs off the main thread.
-  nonisolated static func pathTable(of transport: Transport, node: RPCClient?) async
-    -> sending [RNPathTableEntry]
-  {
-    if let rows = try? node?.pathTable(), let paths = RNPathTableEntry.decodeTable(rows) {
-      return paths
-    }
-    return transport.getPathTable().map { RNPathTableEntry($0, resolvingNamesWith: nil) }
+  nonisolated static func pathTable(of reticulum: Reticulum) async -> sending [RNPathTableEntry] {
+    let shared = reticulum.getPathTable()
+    let table = shared.isEmpty ? reticulum.transport.getPathTable() : shared
+    return table.map { RNPathTableEntry($0, resolvingNamesWith: nil) }
   }
+
+  #if os(iOS)
+  /// Saves the paths and ratchets, because iOS can end a suspended app without notice.
+  func saveBeforeSuspension() {
+    guard let reticulum else { return }
+    let assertion = UIApplication.shared.beginBackgroundTask()
+    Task {
+      await Task.detached { reticulum.checkpoint() }.value
+      UIApplication.shared.endBackgroundTask(assertion)
+    }
+  }
+  #endif
 
   /// Gives the background node the saved interfaces as they now stand.
   private func backgroundNodeInterfacesChanged() {
@@ -1701,10 +1709,11 @@ final class StackController {
       _ = await yggdrasilVPN.request(.dropPath(destination: peer, cancelling: cancelling))
     } else {
       if let cancelling { lxmfRouter?.cancelOutbound(messageID: cancelling) }
-      // shortcut: attached to a macOS rnsd this drops only the local path, as `Reticulum.dropPath`
-      // has no RPC route yet; route it through the instance once it does, as Python does.
-      transport?.dropPath(for: peer)
-      try? transport?.requestPath(for: peer)
+      if let transport {
+        // Attached to an rnsd this waits for its answer, up to five seconds.
+        await Task.detached { _ = transport.dropPath(for: peer) }.value
+        try? transport.requestPath(for: peer)
+      }
     }
     let attachments = message.packedMessage.flatMap(MessageAttachments.decode(from:))
     try send(

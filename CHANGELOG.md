@@ -13,6 +13,11 @@ and `MARKETING_VERSION` in `project.yml`.
 - **An RPC key setting on the Mac.** Settings ▸ General ▸ Local Daemon takes the `rpc_key` from your
   `rnsd` config. Without it the daemon refuses the app's calls and logs `RPC auth failed`. The
   key is kept in the Keychain.
+- **Slash commands in RRC rooms**, as in NomadNet: `/join`, `/part`, `/me`, `/nick`, `/who`,
+  `/list`, `/topic`, `/clear`, `/ping`, and the moderation commands. `/help` lists them all. The
+  app used to send most of them to the room as text.
+- An RRC hub's page shows its message of the day, and its connection sheet the server's name and
+  version.
 
 ### Changed
 
@@ -28,10 +33,10 @@ and `MARKETING_VERSION` in `project.yml`.
   never the node's Reticulum identity. Android and Linux nodes can't find an iPhone while RetiOS is
   in the background, because iOS then hides the service from other systems.
 - A device linked in both directions counts as one BLE mesh peer, where it used to count as two.
-- ReticulumSwift 1.43.0, from 1.42.1, LXMFSwift 1.20.3 and NomadNetSwift 2.3.2. An interface with a
-  network name or passphrase signs every packet each way, which took about 41 ms of CPU for each and
-  now takes 0.02 ms (iOS Simulator on an M1 Pro). Stamp searches take about a ninth of the CPU.
-  Curve25519 now runs on libsodium, which the app includes.
+- ReticulumSwift 2.0.0, from 1.42.1, LXMFSwift 2.0.0, LXSTSwift 2.0.0 and NomadNetSwift 3.0.0. An
+  interface with a network name or passphrase signs every packet each way, which took about 41 ms of
+  CPU for each and now takes 0.02 ms (iOS Simulator on an M1 Pro). Stamp searches take about a ninth
+  of the CPU. Curve25519 now runs on libsodium, which the app includes.
 - A conversation or RRC room opens with its newest 100 messages. **Show Earlier Messages** at the
   top loads 100 more. An open one read its whole history again on each save, about once a second
   while announces arrive. With 5,000 messages, that took about 235 ms on the main thread in a
@@ -39,6 +44,17 @@ and `MARKETING_VERSION` in `project.yml`.
 
 ### Fixed
 
+- **An RRC hub's notices and errors never showed.** They now appear in the strip above the chat,
+  and an action names who did it.
+- A message sent to an RRC room before the hub answered showed as sent, but the hub dropped it.
+  The app now says that the hub isn't connected.
+- Leaving an RRC room kept its messages in memory and its unread mark.
+- iOS could end the app in the background before it saved its paths and known destinations. They're
+  now saved when the app leaves the foreground.
+- On the Mac with a shared `rnsd`, Tools ▸ Paths showed only the app's own paths. It now shows the
+  daemon's.
+- With a shared instance, opening a page or resending a message could freeze the interface while
+  the app waited for the daemon.
 - On iPhone and iPad, the app's announce-filter calls never reached the background node. The app
   now uses the node's socket and key, with nothing to set.
 - On the Mac, the back button in Settings floated in the middle of the window, and the sidebar's

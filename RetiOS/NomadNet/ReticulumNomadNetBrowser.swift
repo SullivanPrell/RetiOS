@@ -167,10 +167,16 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
           generation == nil || generation == self.currentGeneration
         else { return completion(result) }
         if !partial { self.dropPageLink() }
-        self.transport?.dropPath(for: destHash)
-        self.send(
-          url, fields: fields, value: value, partial: partial, generation: generation,
-          retry: false, completion: completion)
+        self.offMain {
+          _ = transport.dropPath(for: destHash)
+        } then: {
+          guard generation == nil || generation == self.currentGeneration else {
+            return completion(result)
+          }
+          self.send(
+            url, fields: fields, value: value, partial: partial, generation: generation,
+            retry: false, completion: completion)
+        }
       }
     }
     if isReachable(destHash) { return request() }
@@ -178,13 +184,30 @@ final class ReticulumNomadNetBrowser: NomadNetBrowser {
     // No cached path yet: ask for one and wait for it to arrive, instead of
     // erroring out immediately. The deadline is Python's `path_timeout` (Browser.py:1539-1540).
     try? transport.requestPath(for: destHash)
-    let deadline = Date().addingTimeInterval(
-      max(transport.firstHopTimeout(for: destHash) + timeout, transport.mediumPathTimeout()))
-    pollForPath(
-      destHash, deadline: deadline, askAgain: Date() + pathRequestInterval, generation: generation,
-      then: request
-    ) {
-      completion(.failure(.init(reason: $0)))
+    offMain { [timeout] in
+      max(transport.firstHopTimeout(for: destHash) + timeout, transport.mediumPathTimeout())
+    } then: { [weak self] limit in
+      guard let self else { return completion(.failure(.init(reason: "Transport unavailable"))) }
+      self.pollForPath(
+        destHash, deadline: Date() + limit, askAgain: Date() + self.pathRequestInterval,
+        generation: generation, then: request
+      ) {
+        completion(.failure(.init(reason: $0)))
+      }
+    }
+  }
+
+  /// Runs `work` off the main thread, then `then` on it.
+  ///
+  /// For calls a shared instance answers, which take up to five seconds each when it's stuck.
+  private func offMain<T: Sendable>(
+    _ work: @escaping @Sendable () -> T, then: @escaping (T) -> Void
+  ) {
+    // Created and run on the main queue only, so it never crosses threads.
+    nonisolated(unsafe) let then = then
+    DispatchQueue.global(qos: .userInitiated).async {
+      let result = work()
+      DispatchQueue.main.async { then(result) }
     }
   }
 

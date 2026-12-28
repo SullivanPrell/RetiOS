@@ -278,8 +278,8 @@ final class CallsController {
         identity: identity,
         direction: .out,
         kind: .single,
-        appName: APP_NAME,
-        aspects: [LXST_TELEPHONY_PRIMITIVE]
+        appName: LXST.appName,
+        aspects: [lxstTelephonyPrimitive]
       )
     else { return false }
     return transport.hasPath(to: dest.hash)

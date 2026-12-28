@@ -169,12 +169,13 @@ final class HeldChatsTests: XCTestCase {
     try say("hello", from: alice, at: 1_000_000, in: holder)
     try say("mine", from: me, at: 1_001_000, in: holder)
     try say("al joined", from: nil, kind: "system", at: 1_002_000, in: holder)
+    try say("waves", from: me, kind: "action", at: 1_003_000, in: holder)
 
     let ctx = try store()
     NomadNetController.importHeld(from: paths.chats, into: ctx, own: me)
     let messages = try ctx.fetch(
       FetchDescriptor<ChannelMessageEntity>(sortBy: [SortDescriptor(\.timestamp)]))
-    XCTAssertEqual(messages.map(\.content), ["hello", "mine"])
+    XCTAssertEqual(messages.map(\.content), ["hello", "mine", "* al waves"])
     XCTAssertEqual(messages.first?.room, "lobby")
     XCTAssertEqual(messages.first?.senderNick, "al")
     XCTAssertEqual(messages.first?.timestamp, Date(timeIntervalSince1970: 1_000))

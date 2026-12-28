@@ -47,11 +47,12 @@ enum DemoData {
   static var hubHash: String { demoHash(99) }
 
   #if DEBUG
-  /// Adds the hub behind the fixture's `ChannelEntity`, with two joined rooms.
+  /// Adds the hub behind the fixture's `ChannelEntity`, with two joined rooms and a message.
   static func addHub(to manager: RRCManager) {
     guard isEnabled, let hash = Data(hexString: hubHash) else { return }
     let hub = manager.addHub(hash: hash, name: "Demo Hub")
     for room in ["general", "radio"] { hub.addRoom(room) }
+    hub.motd = "`!Welcome`! to the demo hub. Be kind."
   }
   #endif
 

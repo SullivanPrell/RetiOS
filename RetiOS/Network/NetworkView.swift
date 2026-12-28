@@ -359,9 +359,10 @@ private struct NetworkToolsView: View {
     foundEntry = nil
     foundHex = hex
     requestInterfaces = transport.interfaces.filter(\.isOnline).map(\.name)
-    lookupTimeout = PathLookup.timeout(for: stack)
+    lookupTimeout = Transport.pathRequestTimeout
     lookupStarted = Date()
     lookup = Task {
+      lookupTimeout = await PathLookup.timeout(for: stack.reticulum)
       await PathLookup.run(
         hash, resolver: TransportPathResolver(transport: transport), timeout: lookupTimeout
       ) { event in
