@@ -13,7 +13,7 @@ import XCTest
 
 @testable import RetiOS
 
-/// The shared instance the packet tunnel runs on the App Group socket (RI-09).
+/// The shared instance the packet tunnel runs on the App Group socket.
 final class SharedInstanceTests: XCTestCase {
   /// The simulator's temporary directory is longer than `sun_path`, so use `/tmp`.
   private func shortPath() -> String { "/tmp/rt-\(UUID().uuidString.prefix(8)).sock" }
@@ -82,7 +82,7 @@ final class SharedInstanceTests: XCTestCase {
     XCTAssertEqual(both.account(yggdrasilKey: key), key)
   }
 
-  // MARK: - The background node's interfaces (RI-09 step 3)
+  // MARK: - The background node's interfaces
 
   func testBackgroundNodeRunsEveryGatewayItCanDial() {
     let saved: [StackController.SavedInterface] = [

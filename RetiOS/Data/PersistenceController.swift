@@ -51,8 +51,8 @@ enum PersistenceController {
       do {
         return (try ModelContainer(for: schema, configurations: [memoryConfig]), true)
       } catch {
-        // In-memory can't realistically fail; if it does the process
-        // genuinely cannot run, so crashing is the honest outcome.
+        // In-memory can't realistically fail; if it does, the process cannot
+        // run, so it crashes.
         fatalError("Failed to create in-memory ModelContainer: \(error)")
       }
     }

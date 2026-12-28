@@ -32,7 +32,7 @@ final class MessageEntity {
   var deliveryState: Int16
   /// False for inbound messages the user hasn't viewed yet.
   ///
-  /// Defaulted (not just init-defaulted) so pre-existing rows migrate as read.
+  /// The property itself has a default, so rows stored without the column migrate as read.
   var isRead: Bool = true
 
   /// Cheap indicator that this message carries LXMF `fields` (image, file
@@ -42,7 +42,7 @@ final class MessageEntity {
   /// decoding the packed payload. Defaulted so pre-existing rows migrate cleanly.
   var hasAttachments: Bool = false
 
-  /// The inbound message's raw packed bytes—present only when the message
+  /// The inbound message's raw packed bytes, present only when the message
   /// carries `fields`.
   ///
   /// Re-decoded lazily via `MessageAttachments.decode` to

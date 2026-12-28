@@ -26,7 +26,7 @@ struct LogsView: View {
   }
 
   private var exportText: String {
-    // Export what's visible—respects an active search filter rather than
+    // Export what's visible: respects an active search filter rather than
     // silently sharing the full, unfiltered log.
     filtered.map(\.formatted).joined(separator: "\n")
   }
@@ -40,10 +40,10 @@ struct LogsView: View {
       }
       .rnsContentListStyle()
       .rnsScreenBackground()
-      // Key on the last visible row's identity, not the count: once the
-      // ring buffer is full the count is pinned at its cap (new entries
-      // evict old ones), so `count` stops changing and count-keyed
-      // auto-scroll silently freezes. The last id still changes per entry.
+      // Key on the last visible row's identity, not the count: once the ring
+      // buffer is full the count is pinned at its cap (new entries evict old
+      // ones), so `count` stops changing and count-keyed auto-scroll freezes.
+      // The last id still changes per entry.
       .onChange(of: filtered.last?.id) { _, _ in
         guard autoScroll, let last = filtered.last else { return }
         proxy.scrollTo(last.id, anchor: .bottom)
@@ -64,15 +64,9 @@ struct LogsView: View {
         Button {
           autoScroll.toggle()
         } label: {
-          // NOTE: `arrow.down.to.line.slash` is not a real SF Symbol
-          // name—passing it to `Image(systemName:)` makes the
-          // system log "No symbol named '...' found in system
-          // symbol set" *every time the view re-renders*, which
-          // (combined with the toolbar's other state changes)
-          // produced an endless loop of that message in the
-          // console and visually broke the toolbar. Use a single,
-          // real symbol for both states and convey on/off purely
-          // via tint + opacity instead of swapping glyph names.
+          // One symbol for both states, with on and off shown by tint and opacity.
+          // `arrow.down.to.line.slash` doesn't exist, and a missing name logs an error on every
+          // render.
           Image(systemName: "arrow.down.to.line")
             .opacity(autoScroll ? 1.0 : 0.4)
         }

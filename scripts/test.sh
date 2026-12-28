@@ -11,12 +11,6 @@
 
 #
 # Run the unit-test suite on an iOS Simulator.
-#
-# These had never actually run from the command line: `RetiOSTests` carried no
-# TEST_HOST, so the generated scheme omitted it and any
-# `-only-testing:RetiOSTests` invocation failed with "isn't a member of the
-# specified test plan or scheme". Both that and the scheme membership are now
-# declared in project.yml — this script exists so the suite stays wired up.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -45,6 +39,6 @@ xcodebuild test \
 if grep -q "TEST SUCCEEDED" /tmp/retios-test.log; then
   printf '\n\033[1;32m✓ unit tests passed\033[0m\n'
 else
-  printf '\n\033[1;31m✗ unit tests failed — full log: /tmp/retios-test.log\033[0m\n'
+  printf '\n\033[1;31m✗ unit tests failed. Full log: /tmp/retios-test.log\033[0m\n'
   exit 1
 fi

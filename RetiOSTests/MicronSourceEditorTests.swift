@@ -12,25 +12,17 @@ import XCTest
 
 @testable import RetiOS
 
-/// Locks down the *capture styling policy* of the Micron source editor—which
-/// tree-sitter-micron `highlights.scm` capture name gets which color
-/// role and font weight.
+/// Pins which color role and font weight each tree-sitter-micron `highlights.scm` capture gets.
 ///
-/// Not a rendering test—the editor itself is a `UIViewRepresentable` over
-/// Runestone and exists on **iOS/iPadOS only** (Runestone is UIKit-only),
-/// which is not meaningfully assertable in a unit test anyway. That's exactly
-/// why `MicronCaptureColor`, `MicronCaptureStyle` and `MicronCaptureStyling`
-/// live *outside* the `#if os(iOS)` in MicronSourceEditor.swift: this suite
-/// builds for the macOS destination too, and the styling *policy* is
-/// UIKit-free and platform-independent even though the editor is not.
+/// It doesn't test rendering. The editor is iOS only, but the styling types live outside its `#if
+/// os(iOS)`, so this suite also runs on macOS.
 final class MicronSourceEditorTests: XCTestCase {
 
-  /// Every capture name tree-sitter-micron's own `queries/highlights.scm`
-  /// actually emits (mirrored in `MicronTreeSitterLanguage.swift`).
+  /// Every capture name tree-sitter-micron's own `queries/highlights.scm` emits
+  /// (mirrored in `MicronTreeSitterLanguage.swift`).
   ///
-  /// Pinning
-  /// the full set, not just a sample, is what catches a capture silently
-  /// falling through to "unstyled" when the query file gains a new one.
+  /// Pinning the full set catches a capture falling through to "unstyled" when
+  /// the query file gains a new one.
   private let realCaptureNames: Set<String> = [
     "comment",
     "property", "string",

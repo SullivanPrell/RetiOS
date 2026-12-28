@@ -210,13 +210,13 @@ struct InterfacesView: View {
               .foregroundStyle(.secondary)
           }
         }
-        // Without this, only the label/trailing text is hittable and the
-        // Spacer gap in the row's middle is a dead zone—tapping the
-        // visual center of the row does nothing. Make the whole row tap.
+        // Without this, only the label/trailing text is hittable and the Spacer
+        // gap in the row's middle is a dead zone: tapping the visual center of
+        // the row does nothing. Make the whole row tap.
         .contentShape(Rectangle())
       }
 
-      // Yggdrasil—run an embedded node (system VPN packet tunnel).
+      // Yggdrasil: run an embedded node (system VPN packet tunnel).
       Button {
         showYggdrasilNodeSheet = true
       } label: {
@@ -239,7 +239,7 @@ struct InterfacesView: View {
         .contentShape(Rectangle())
       }
 
-      // Yggdrasil—dial a specific peer over its IPv6 address.
+      // Yggdrasil: dial a specific peer over its IPv6 address.
       Button {
         showYggdrasilSheet = true
       } label: {
@@ -530,7 +530,7 @@ struct InterfaceEditorSheet: View {
           }
         }
 
-        // IFAC—the segment credentials. Optional, and left blank for the public
+        // IFAC: the segment credentials. Optional, and left blank for the public
         // network. An interface on an IFAC-protected segment *without* them comes up,
         // reports Up and passes nothing, so the fields exist rather than the setting
         // being unreachable from the app.
@@ -752,11 +752,8 @@ struct I2PConfigSheet: View {
       .map { $0.trimmingCharacters(in: .whitespaces) }
       .filter { !$0.isEmpty }
 
-    // Validate the peer addresses. This wires up the error Section that was
-    // previously dead code—malformed lines used to save silently. The
-    // message states the rule the check actually enforces (a `.i2p` suffix,
-    // which covers `.b32.i2p`); base64 destinations are dialed via a separate
-    // path and aren't entered here.
+    // Validate the peer addresses. The message states the rule this checks: a `.i2p` suffix, which
+    // covers `.b32.i2p`. Base64 destinations aren't entered here.
     if let bad = peers.first(where: { !$0.lowercased().hasSuffix(".i2p") }) {
       errorMessage =
         "“\(bad)” is not a valid I2P address — addresses must end in .i2p (such as a .b32.i2p address)"
@@ -934,7 +931,7 @@ struct YggdrasilNodeSheet: View {
   }
 
   /// Enabling a node with no peers and no LAN discovery yields a valid address
-  /// that can reach no one—warn before that surprises the user.
+  /// that can reach no one, so warn first.
   private var hasNoReachability: Bool {
     enabled
       && !multicastEnabled

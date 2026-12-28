@@ -125,7 +125,8 @@ struct PathHeaderSection: View {
   }
 }
 
-/// Everything the path table holds for one entry—what `rnpath -t` prints, as rows.
+/// Everything the path table holds for one entry, which is what `rnpath -t`
+/// prints, as rows.
 struct PathEntrySections: View {
   let entry: RNPathTableEntry
 

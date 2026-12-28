@@ -202,9 +202,10 @@ struct MicronView: View {
   /// Micron color → SwiftUI, normalised by each case's actual value range.
   ///
   /// The divisor is each component's maximum, not the number of hex digits. A 3-nibble
-  /// component is one hex digit parsed `radix: 16`, so 0–15; a 6-digit component is two,
-  /// so 0–255 (MicronParser.parseColor3/parseColor6). Dividing by the digit count instead
-  /// saturates every color to white: `` `F888 `` gives 8/3 = 2.67, clamped to 1.0.
+  /// component is one hex digit parsed `radix: 16`, so 0 to 15; a 6-digit component is
+  /// two, so 0 to 255 (MicronParser.parseColor3/parseColor6). Dividing by the digit count
+  /// instead saturates every color to white: `` `F888 `` gives 8/3 = 2.67, clamped to
+  /// 1.0.
   static func color(_ c: MicronColor) -> Color {
     switch c {
     case .default: return .primary
@@ -326,10 +327,8 @@ private struct MicronSpansView: View {
 
   var body: some View {
     // NOTE: no trailing `Spacer` here. A `Spacer` would force the HStack to
-    // always fill the available width with content pinned leading, which
-    // silently defeated the `.frame(alignment:)` below—Micron `.center`
-    // and `.right` lines always rendered left. Letting the HStack size to
-    // its intrinsic width lets the frame alignment actually place the line.
+    // fill the available width with its content leading, so the
+    // `.frame(alignment:)` below couldn't center or right-align a line.
     Group {
       if let paragraph = MicronView.paragraph(spans) {
         Text(paragraph).multilineTextAlignment(textAlignment)
@@ -382,10 +381,8 @@ private struct MicronSpanView: View {
     }
   }
 
-  /// Link label: underlined, using the markup's own color when it specifies
-  /// one, otherwise the app accent (the default tappable-link color).
-  ///
-  /// Previously a hardcoded `.blue` overrode any markup-specified link color.
+  /// Link label: underlined, in the markup's own color when it sets one, otherwise in the app
+  /// accent.
   private func linkLabel(for link: MicronLink) -> Text {
     let text = styledText(link.label.isEmpty ? link.url : link.label, style: link.style)
       .underline()

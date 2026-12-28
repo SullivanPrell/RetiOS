@@ -8,18 +8,11 @@
 // SPDX-License-Identifier: LicenseRef-Reticulum
 //===----------------------------------------------------------------------===//
 
+// The Yggdrasil node configuration: the JSON that the engine's StartJSON reads, as an editable
+// dictionary. Adapted from yggdrasil-ios `ConfigurationProxy`.
 //
-//  YggdrasilConfig.swift
-//  RetiOS
-//
-//  The Yggdrasil node configuration (the JSON the embedded engine's StartJSON
-//  consumes), wrapped as an editable dictionary. Trimmed adaptation of the
-//  reference yggdrasil-ios `ConfigurationProxy`—no UIKit / share-sheet.
-//
-//  Config + keygen are produced by the engine itself (MobileGenerateConfigJSON)
-//  so the private-key format is always exactly what yggdrasil-go expects. The
-//  app persists the resulting JSON; the extension reads it back verbatim.
-//
+// The engine generates the config and keys (MobileGenerateConfigJSON), so the private-key format is
+// what yggdrasil-go expects. The app saves the JSON and the extension reads it back unchanged.
 import Foundation
 import Yggdrasil
 
@@ -32,8 +25,8 @@ final class YggdrasilConfig {
 
   /// Create a fresh configuration with a newly generated node key.
   /// - Parameter multicastEnabled: enable LAN peer discovery over IPv6
-  ///   multicast. Off by default—it needs the multicast entitlement
-  ///   (separate Apple approval). Internet peers work without it.
+  ///   multicast. Off by default. It needs the multicast entitlement (separate
+  ///   Apple approval). Internet peers work without it.
   init(multicastEnabled: Bool = false) {
     if let data = MobileGenerateConfigJSON(),
       let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -112,8 +105,8 @@ final class YggdrasilConfig {
   // MARK: - Derived identity
 
   /// The node's ed25519 public key in hex. yggdrasil-go stores PrivateKey as
-  /// the 64-byte ed25519 key (32-byte seed ‖ 32-byte public key), so the
-  /// public key is the trailing 32 bytes—derivable without the engine.
+  /// the 64-byte ed25519 key (32-byte seed ‖ 32-byte public key), so the public
+  /// key is the trailing 32 bytes, derivable without the engine.
   var publicKeyHex: String? {
     guard let priv = dict["PrivateKey"] as? String, priv.count == 128 else { return nil }
     return String(priv.suffix(64))

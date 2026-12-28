@@ -11,7 +11,7 @@
 import Foundation
 import ReticulumSwift
 
-/// The shared instance the packet tunnel runs, and where the app finds it (RI-09).
+/// The shared instance the packet tunnel runs, and where the app finds it.
 ///
 /// A packet tunnel can't host a network listener (TN3120), so the instance listens on a Unix
 /// socket in the App Group container instead of TCP 37428.

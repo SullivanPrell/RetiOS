@@ -13,9 +13,9 @@ import SwiftUI
 
 // MARK: - ToolsView
 //
-// Top-level "RNS Tools" menu item—two sub-pages via a segmented control:
-//   Paths—the live transport path table; a row opens that path's detail
-//   Lookup—rnpath: request a path and watch it resolve
+// Top-level "RNS Tools" menu item with two sub-pages under a segmented control:
+//   Paths: the live transport path table; a row opens that path's detail
+//   Lookup: `rnpath`, to request a path and watch it resolve
 
 struct ToolsView: View {
   @Environment(StackController.self) private var stack
@@ -27,13 +27,9 @@ struct ToolsView: View {
 
     /// Which segment this screen starts on.
     ///
-    /// Normally Paths. A DEBUG build additionally honours
-    /// `-startSection <raw>`, mirroring `AppTab.launchSelection`'s
-    /// `-startTab`. Without it `scripts/mac-screens.sh` could only ever
-    /// photograph the Paths segment, so the Lookup pane was unreachable by
-    /// any harness in the repo. Case-insensitive because the raw values are
-    /// display strings ("Lookup") while every other launch argument in the app
-    /// is lowercase. Never compiled into Release.
+    /// Normally Paths. A DEBUG build also honors `-startSection <raw>`, so `scripts/mac-screens.sh`
+    /// can photograph the Lookup pane. The match ignores case, because the raw values are display
+    /// strings. Never compiled into Release.
     static var launchSelection: Tab {
       #if DEBUG
       if let raw = UserDefaults.standard.string(forKey: "startSection"),
@@ -179,7 +175,7 @@ private struct NetworkToolsView: View {
   ///
   /// Writing
   /// `@State` unconditionally re-rendered the whole pane every 3 s even when
-  /// the counts were identical—the same defect
+  /// the counts were identical: the same defect
   /// `SettingsView.refreshCachedStats` already carries a comment about. It
   /// matters more here than there: a 3-second full-pane invalidation next to a
   /// focused macOS text field is a focus and selection hazard.
@@ -192,27 +188,11 @@ private struct NetworkToolsView: View {
   private let infoRefreshInterval: TimeInterval = 3
 
   var body: some View {
-    // `rnsSettingsContainer`, not a bare `Form`. An unstyled Form on macOS
-    // resolves to the *columns* layout—"a non-scrolling form style with a
-    // trailing aligned column of labels next to a leading aligned column of
-    // values". Both halves of that were visible here:
-    //   • the label column tore the hash field's title out of the field and
-    //     right-aligned it (wearing the field's monospaced font, since
-    //     `.font` is an environment value), and pushed the Section header
-    //     and footer into the value column as loose prose;
-    //   • non-scrolling means the lookup steps and the Node Info rows simply
-    //     fall out of reach in a short window, with no scrollbar.
-    // `rnsSettingsContainer` gives macOS `Form` + `.formStyle(.grouped)`—scrolling,
-    // grouped rows with leading labels and trailing controls—and
-    // keeps iOS on `List` + `.insetGrouped`. Nothing here uses
-    // `swipeActions`, the one thing that would rule out the macOS branch.
+    // An unstyled Form on macOS uses the columns layout, which doesn't scroll and moves the hash
+    // field's title into a separate column.
     //
-    // This is a *pushed pane*, not a sheet, so it needs no macOS frame. The
-    // Form-based sheets elsewhere in the app must NOT take this change
-    // without one: non-scrolling columns style is what gives a macOS sheet
-    // its intrinsic height, and `InterfaceDirectoryView` already records
-    // what happens when that is lost ("pop-up opens collapsed with no
-    // options").
+    // This is a pushed pane. A Form in a macOS sheet needs an explicit frame with the grouped
+    // style, because the columns layout is what gives the sheet its height.
     rnsSettingsContainer {
       lookupSection
       if let foundEntry {
@@ -250,12 +230,8 @@ private struct NetworkToolsView: View {
 
   private var lookupSection: some View {
     Section {
-      // `RNSHashField`, not `TextField(_:text:).rnsHashFieldStyle()`: the
-      // first argument of that initializer is a *label*, and a Form on
-      // macOS always places the label outside the field, using only a
-      // `prompt` as in-field placeholder text. The container swap above
-      // fixes the grouping; on its own it would still have left the hint
-      // stranded in a column of its own.
+      // `RNSHashField` keeps the hint inside the field on macOS, where a form puts a `TextField`'s
+      // label beside it.
       RNSHashField(
         "Destination",
         prompt: "32 hex characters",
@@ -263,8 +239,8 @@ private struct NetworkToolsView: View {
         text: $lookupTarget
       )
       .onChange(of: lookupTarget) { _, new in
-        // Assign only when the filter actually changed something—writing
-        // the binding on every keystroke schedules a
+        // Assign only when the filter changed something, because writing the
+        // binding on every keystroke schedules a
         // redundant update pass.
         let filtered = String(new.filter(\.isHexDigit).prefix(32))
         if filtered != new { lookupTarget = filtered }
@@ -273,15 +249,10 @@ private struct NetworkToolsView: View {
           foundEntry = nil
         }
       }
-      // Gives the Done key on iOS something to do, and matches the
-      // Return behaviour of the default-action button below.
-      // Previously `.submitLabel(.done)` from `rnsHashFieldStyle()`
-      // labelled a key that was inert.
+      // Gives the Done key on iOS something to do, and matches the default-action button below.
       .onSubmit { if canLookUp { lookUp() } }
 
-      // Live progress toward 32. The placeholder disappears the moment
-      // typing starts (HIG ▸ Text fields), so this is what tells people
-      // how far they have to go while pasting or correcting.
+      // Live progress toward 32, because the placeholder disappears as soon as typing starts.
       if !lookupTarget.isEmpty && hexCount != 32 {
         Text("\(hexCount)/32 hex characters")
           .font(.caption)
@@ -294,22 +265,16 @@ private struct NetworkToolsView: View {
       } label: {
         Text("Look Up")
           // The frame belongs on the *label*, inside the style. Outside
-          // `.buttonStyle` it does not stretch the bezel—the style body
-          // is `label.padding().background(…)`, and `.background` sizes to
+          // `.buttonStyle` it does not stretch the bezel, because the style
+          // body is `label.padding().background(…)`, and `.background` sizes to
           // its content, so a wider proposal just centers a content-sized
-          // capsule in a box of inert space. Clicking the row anywhere but
-          // the capsule would do nothing.
+          // capsule in a box of inert space. Clicking the row anywhere but the
+          // capsule would do nothing.
           .frame(maxWidth: .infinity, minHeight: 44)
       }
-      // HIG ▸ Buttons: "use a button that has a prominent visual style for
-      // the most likely action in a view", and a primary button that
-      // responds to Return "makes it easy for people to quickly confirm
-      // their choice". Look Up is the only action on this pane.
-      //
-      // This also changes iOS, where an unstyled Button fills the row and
-      // a bordered-prominent one would otherwise collapse to a
-      // content-sized capsule—hence the frame on the label above, which
-      // keeps the ≥44 pt target the full-width row had.
+      // Look Up is the only action here, so it's prominent and responds to Return (HIG ▸ Buttons).
+      // The frame on the label keeps the full-width target on iOS, where a bordered button
+      // otherwise shrinks to its content.
       .buttonStyle(.borderedProminent)
       .tint(.rnsAccentFill)
       .keyboardShortcut(.defaultAction)
@@ -330,17 +295,16 @@ private struct NetworkToolsView: View {
   private var infoSection: some View {
     Section("Node Info") {
       if let info = nodeInfo {
-        // The wide label/value gap under grouped style is the *correct*
-        // native appearance—leading-aligned labels with trailing
-        // controls is exactly how System Settings renders a row. No
-        // `.fixedSize` or width frame is warranted.
+        // The wide label/value gap under grouped style is the native
+        // appearance: System Settings renders a row as a leading-aligned label
+        // with trailing controls. No `.fixedSize` or width frame is warranted.
         LabeledContent("Paths known") { Text("\(info.paths)").foregroundStyle(.secondary) }
         LabeledContent("Identities known") {
           Text("\(info.identities)").foregroundStyle(.secondary)
         }
         LabeledContent("Interfaces") { Text("\(info.interfaces)").foregroundStyle(.secondary) }
       } else {
-        // Not an error—an unavailable-because-not-running state.
+        // Not an error: an unavailable-because-not-running state.
         Label("Stack not running", systemImage: "bolt.horizontal.circle")
           .foregroundStyle(.secondary)
       }

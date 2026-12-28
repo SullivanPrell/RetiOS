@@ -15,34 +15,21 @@ import SwiftData
 
 /// Listens for LXMF delivery announces and upserts PeerEntity records.
 ///
-/// Transport calls `receivedAnnounce` from background threads, often in bursts
-/// (a busy mesh can deliver hundreds of `lxmf.delivery` announces per second).
-/// Writing one SwiftData save per announce would saturate the main thread—every
-/// save re-renders every `@Query` view—and the UI (including the
-/// keyboard / text entry) would starve and appear frozen.
+/// A busy mesh can deliver hundreds of announces per second, and each `save()` re-runs every
+/// `@Query` in the app. So this handler buffers announces in a lock-protected map where the last
+/// one wins, and flushes at most once per `flushInterval` with one fetch and one `save()`.
 ///
-/// To stay responsive under load this handler:
-///   1. Buffers announces in a lock-protected, last-wins map (cheap, any thread).
-///   2. Flushes the buffer at most once per `flushInterval`, doing a single bulk
-///      fetch + single `save()` for the whole batch. So a burst of hundreds of
-///      announces collapses into one inexpensive write per second.
-///
-/// The flush runs on a private serial queue against its own background
-/// `ModelContext`, NOT the main context. Coalescing alone still left a fetch +
-/// `save()` on the main thread once a second for as long as announces kept
-/// arriving—and because every `save()` re-runs every `@Query` in the app, the
-/// main thread was doing database work plus dependent view recomputation
-/// continuously under mesh traffic. That is what made typing feel bad on every
-/// screen, not just the ones showing peers. SwiftData merges the background
-/// save into the main context, so `@Query` views still update.
+/// The flush runs on a private serial queue with its own `ModelContext`, which keeps the database
+/// work off the main thread. SwiftData merges the save into the main context, so `@Query` views
+/// still update.
 final class LXMFPeerAnnounceHandler: AnnounceHandler {
   /// The announce aspect this handler subscribes to.
   public var aspectFilter: String? { "lxmf.delivery" }
 
   /// Also receive path responses, so a peer whose path was requested (for example, when
-  /// the user tries to message a not-yet-known peer) is recorded—with its
-  /// display name—as soon as the path response arrives, without waiting for a
-  /// fresh broadcast announce.
+  /// the user tries to message a not-yet-known peer) is recorded, with its display
+  /// name, as soon as the path response arrives, without waiting for a fresh broadcast
+  /// announce.
   ///
   /// Mirrors NomadNet's `receive_path_responses = True`.
   public var receivePathResponses: Bool { true }
@@ -52,7 +39,7 @@ final class LXMFPeerAnnounceHandler: AnnounceHandler {
   private let queue = DispatchQueue(
     label: "dev.sprell.retios.peer-announce-ingest",
     qos: .utility)
-  /// Background context—created on, and confined to, `queue`.
+  /// Background context: created on, and confined to, `queue`.
   private var ingestContext: ModelContext?
 
   private let lock = NSLock()
@@ -72,7 +59,7 @@ final class LXMFPeerAnnounceHandler: AnnounceHandler {
     destinationHash: Data, identity: Identity, appData: Data?,
     announcePacketHash: Data, isPathResponse: Bool
   ) {
-    // Capture value types here—called on a Transport background thread.
+    // Capture value types here: called on a Transport background thread.
     let hex = destinationHash.hexString
     let displayName = Self.extractDisplayName(from: appData)
     let now = Date()
@@ -97,7 +84,7 @@ final class LXMFPeerAnnounceHandler: AnnounceHandler {
 
   /// Drains the pending buffer and writes it in one transaction.
   ///
-  /// Runs on `queue` against the background context—never the main thread.
+  /// Runs on `queue` against the background context, never the main thread.
   private func flush() {
     let context: ModelContext
     if let existing = ingestContext {
@@ -138,9 +125,9 @@ final class LXMFPeerAnnounceHandler: AnnounceHandler {
 
   /// LXMF announce app_data is msgpack([display_name_bytes?, stamp_cost?, ...]).
   ///
-  /// Delegates to the canonical `displayNameFromAppData` from LXMF, which handles
-  /// both bin (.bytes) and legacy str (.string) first elements, plus plain-UTF-8
-  /// fallback for pre-0.5.0 announces.
+  /// Delegates to LXMF's `displayNameFromAppData`, which handles both bin (.bytes) and legacy str
+  /// (.string) first elements, and falls back to plain UTF-8 for announces from LXMF older than
+  /// 0.5.0.
   private static func extractDisplayName(from data: Data?) -> String? {
     displayNameFromAppData(data)
   }

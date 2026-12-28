@@ -13,9 +13,9 @@ import XCTest
 
 @testable import RetiOS
 
-/// A hub joined without a name was stored as `RRCHub.name`, which defaults to
-/// `prettyhexrep(hubHash)`, so the room list showed `<32 hex chars>` and the WELCOME
-/// name was never adopted (it only replaced an empty name).
+/// A hub joined without a name takes the one in its WELCOME.
+///
+/// `RRCHub.name` defaults to `prettyhexrep(hubHash)`, which must count as unnamed.
 final class ChannelEntityNameTests: XCTestCase {
   private let hex = "28c7c1a68c735693aa8e6b8193ed44b2"
 

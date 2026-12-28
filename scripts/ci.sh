@@ -15,13 +15,13 @@
 # This script is the single source of truth for the build: CI runs it too, so a
 # green run here means a green run on CI.
 #
-# REPRODUCIBLE BY DESIGN
-# ----------------------
-# The build uses the EXACT package versions pinned in the committed lockfile
+# PINNED VERSIONS
+# ---------------
+# The build uses the package versions pinned in the committed lockfile
 # (./Package.resolved), installed into the generated project by scripts/generate.sh
 # and enforced with -onlyUsePackageVersionsFromResolvedFile. CI and every dev
-# machine therefore build byte-for-byte the same dependency versions, regardless
-# of what newer releases exist. To deliberately move to newer versions, run
+# machine therefore build the same dependency versions, whatever newer releases
+# exist. To move to newer versions, run
 # `make update` (scripts/update-packages.sh), which rewrites Package.resolved.
 #
 # USAGE
@@ -43,8 +43,8 @@ scripts/generate.sh
 
 step "resolve packages to the committed lockfile (reproducible; fails on drift)"
 # -onlyUsePackageVersionsFromResolvedFile: use only the versions in
-# Package.resolved and error rather than silently upgrading — so a stale or
-# inconsistent lockfile is a loud failure, not a surprise version bump.
+# Package.resolved, so a stale or inconsistent lockfile fails the build instead of
+# upgrading a package.
 xcodebuild -resolvePackageDependencies \
   -onlyUsePackageVersionsFromResolvedFile \
   -project RetiOS.xcodeproj -scheme RetiOS \
@@ -64,7 +64,7 @@ for p in sorted(pins, key=lambda p: (p.get("identity") or p.get("package") or ""
 PY
 fi
 
-step "build ($DESTINATION, arm64) — identical flags to CI"
+step "build ($DESTINATION, arm64), with the same flags as CI"
 # ARCHS=arm64: the bundled xcframeworks (CI2PD, codec2, opus) ship an arm64
 # iOS-simulator slice only, so a generic simulator destination must not also try
 # to build x86_64. CODE_SIGNING_ALLOWED=NO: a build that's never run needs no signing.
@@ -79,4 +79,4 @@ xcodebuild build \
   CODE_SIGNING_ALLOWED=NO \
   "$@"
 
-step "BUILD OK — this matches what CI runs"
+step "BUILD OK: this matches what CI runs"

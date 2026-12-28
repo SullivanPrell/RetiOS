@@ -15,35 +15,22 @@ import SwiftData
 
 /// Coalesces inbound LXMF messages into batched SwiftData writes.
 ///
-/// `LXMRouter.onMessageReceived` fires once per delivered message, from a
-/// transport background thread. Doing one fetch + insert + `save()` per message
-/// on the app's main `ModelContext` is expensive twice over: the work itself
-/// runs on the main actor, and *every* `save()` invalidates *every* on-screen
-/// `@Query`, which then re-runs its fetch (`ConversationsView` re-scans the
-/// whole message table on each one).
+/// `LXMRouter.onMessageReceived` fires once per message, from a background thread, and a
+/// propagation sync replays the whole backlog at once. Each `save()` re-runs every `@Query` on
+/// screen, so a save per message would hang the UI.
 ///
-/// That is survivable for a trickle of live traffic but not for a burst—and a
-/// propagation-node sync produces exactly a burst: the router replays the whole
-/// offline backlog through this callback back-to-back, so the app hung for the
-/// duration of the sync that runs on every launch.
-///
-/// This mirrors `LXMFPeerAnnounceHandler`, which already solved the identical
-/// problem for announce storms:
-///   1. Extract plain value types on the calling thread and buffer them under a
-///      lock (cheap, safe from any thread—no `@Model` object escapes).
-///   2. Flush at most once per `flushInterval` on a private serial queue against
-///      its own background `ModelContext`, doing ONE bulk dedup fetch, ONE bulk
-///      peer-name fetch, and ONE `save()` for the whole batch—so a backlog of
-///      hundreds collapses into a single write, and none of that fetch/insert/
-///      save work runs on the main thread. Only the resulting notifications hop
-///      to the main actor.
+/// 1. Copy plain values on the calling thread and buffer them under a lock. No `@Model` object
+///    escapes.
+/// 2. Flush at most once per `flushInterval`, on a private serial queue with its own
+///    `ModelContext`: one dedup fetch, one peer-name fetch and one `save()` for the batch. Only the
+///    notifications go to the main actor.
 final class LXMFMessageIngest: @unchecked Sendable {
   // `ingestContext` lives on `queue` and `pending` under `lock`; the rest is set once in `init`.
 
   /// A received message reduced to value types, captured off the main actor.
   ///
-  /// Deliberately holds no `LXMessage` / `@Model` reference so nothing
-  /// thread-confined escapes the transport thread.
+  /// Holds no `LXMessage` / `@Model` reference so nothing thread-confined
+  /// escapes the transport thread.
   private struct Incoming {
     let messageHash: String
     let conversationHash: String
@@ -59,7 +46,7 @@ final class LXMFMessageIngest: @unchecked Sendable {
   }
 
   private let container: ModelContainer
-  /// The local lxmf.delivery hash (hex)—decides inbound vs outbound.
+  /// The local lxmf.delivery hash (hex): decides inbound vs outbound.
   private let myHash: String
   private weak var notificationManager: NotificationManager?
 
@@ -146,7 +133,7 @@ final class LXMFMessageIngest: @unchecked Sendable {
 
   /// Drains the buffer and writes the whole batch in one transaction.
   ///
-  /// Runs on `queue`, against the background context—never the main actor.
+  /// Runs on `queue`, against the background context, never the main actor.
   private func flush() {
     dispatchPrecondition(condition: .onQueue(queue))
     let context = ingestContext
@@ -189,7 +176,7 @@ final class LXMFMessageIngest: @unchecked Sendable {
 
     guard !inserted.isEmpty else { return }
 
-    // ONE save for the batch—this is the invalidation that re-runs the
+    // ONE save for the batch, because this is the invalidation that re-runs the
     // on-screen @Query views, so it must happen once, not N times.
     do {
       try save(context)
@@ -245,9 +232,7 @@ final class LXMFMessageIngest: @unchecked Sendable {
       if let name = peer.name, !name.isEmpty { names[peer.destinationHash] = name }
     }
 
-    // A replayed backlog can be large; posting one banner per message would
-    // bury the user in notifications for messages that all arrived at once.
-    // Notify individually for a normal trickle, and summarise a burst.
+    // A replayed backlog can be large, so notify individually for a trickle and summarize a burst.
     let burstThreshold = 3
     let banners: [Banner]
     if inbound.count > burstThreshold {

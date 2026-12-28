@@ -15,9 +15,9 @@ import Observation
 
 /// One Micron page on disk, identified by its path relative to the store root.
 ///
-/// `relativePath`—not the absolute URL—is the identity, because the root can
+/// `relativePath`, not the absolute URL, is the identity, because the root can
 /// be relocated underneath it (see `MicronPageStore.setRoot`). A page keyed by
-/// absolute URL would silently become a different page after a root change.
+/// absolute URL would become a different page after a root change.
 struct MicronPage: Identifiable, Hashable, Sendable {
   var id: String { relativePath }
   let relativePath: String  // "index.mu" or "sub/about.mu"
@@ -25,8 +25,8 @@ struct MicronPage: Identifiable, Hashable, Sendable {
   let modified: Date
   let byteCount: Int
 
-  /// The node's home page—what a peer gets when they browse without naming
-  /// a page.
+  /// The node's home page: what a peer gets when they browse without naming a
+  /// page.
   ///
   /// Only the one at the root counts: `sub/index.mu` is an ordinary
   /// page, matching `Node.register_pages`.
@@ -69,23 +69,21 @@ enum MicronPageError: LocalizedError {
 
 /// Owns a directory of Micron pages as real files on disk.
 ///
-/// The on-disk layout deliberately mirrors Python NomadNet's `storage/pages`
-/// (see `nomadnet/NomadNetworkApp.py` `pagespath` and `nomadnet/Node.py`
+/// The on-disk layout mirrors Python NomadNet's `storage/pages` (see
+/// `nomadnet/NomadNetworkApp.py` `pagespath` and `nomadnet/Node.py`
 /// `scan_pages`) so that serving these pages is a plain directory scan and
 /// nothing else:
 ///
 ///   - `index.mu` at the root is the home page.
-///   - `.mu` is a convention, not a requirement—Python serves every regular
+///   - `.mu` is a convention, not a requirement. Python serves every regular
 ///     file it finds, whatever the extension, so they are all listed too.
 ///   - Files and directories whose name begins with "." are skipped.
 ///   - A sibling `<page>.allowed` file is an *access list* for that page, not a
 ///     page. Python excludes it from `servedpages`; listing it here would let a
 ///     user "edit" an ACL as if it were markup, so it is excluded everywhere.
 ///
-/// Concurrency: `@MainActor` because it publishes `pages` straight into SwiftUI.
-/// File I/O here is small (a Micron page is kilobytes) and synchronous on
-/// purpose—an async store would need every call site to deal with interleaved
-/// edits landing out of order.
+/// `@MainActor` because it publishes `pages` straight into SwiftUI. File I/O is synchronous on
+/// purpose: a page is a few kilobytes, and async writes could land out of order.
 @MainActor
 @Observable
 final class MicronPageStore {
@@ -130,7 +128,7 @@ final class MicronPageStore {
   ///
   /// `NSHomeDirectory()` rather than `FileManager.homeDirectoryForCurrentUser`,
   /// which is macOS-only. On iOS this abbreviates the app container's UUID
-  /// path, which is exactly the noise worth hiding.
+  /// path.
   var rootDisplayPath: String {
     let path = rootURL.path(percentEncoded: false)
     let home = NSHomeDirectory()
@@ -159,22 +157,11 @@ final class MicronPageStore {
   /// a user-relocated root is arbitrary, so bound it.
   private static let maxScanDepth = 8
 
-  /// A well-formed page to start from: heading, divider, color tag with an
-  /// explicit reset, and a link.
+  /// A small, well-formed page to start from: a heading, a divider, a color tag with an explicit
+  /// reset, and a link.
   ///
-  /// Kept deliberately small—it is a starting
-  /// point, not a tutorial.
-  ///
-  /// Every construct here is asserted lint-clean by
-  /// `MicronPageStoreTests.testStarterTemplateIsWellFormedMicron`. The first
-  /// draft was not: it used `` `F00b8ff ``, which is the THREE-nibble form
-  /// (six digits need `` `FT ``), so it consumed "00b" as the color and
-  /// rendered the leftover "8ff" as text—"This page is 8ffMicron markup".
-  /// It also wrote `` `> `` and `` `- `` in the prose to name those
-  /// characters, and a backtick before an unrecognized character is deleted
-  /// silently, so the sentences came out as "Lines starting with are
-  /// headings, a lone draws a divider". The markup characters are therefore
-  /// spelled out in words rather than shown.
+  /// The prose names markup characters in words, because the parser deletes a backtick before an
+  /// unrecognized character. Six-digit colors need `` `FT ``, not `` `F ``.
   static let starterTemplate: String = """
     >New Page
     -
@@ -201,10 +188,9 @@ final class MicronPageStore {
 
   /// Non-nil while a security scope opened here is held.
   ///
-  /// Tracked separately so
-  /// `stopAccessingSecurityScopedResource()` is never called on a scope opened
-  /// elsewhere—the counts are per-process and unbalancing them leaks
-  /// or prematurely revokes access.
+  /// Tracked separately so `stopAccessingSecurityScopedResource()` is never
+  /// called on a scope opened elsewhere, because the counts are per-process and
+  /// unbalancing them leaks or prematurely revokes access.
   @ObservationIgnored private var scopedRoot: URL?
 
   // MARK: - Init
@@ -215,10 +201,9 @@ final class MicronPageStore {
 
   /// - Parameters:
   ///   - rootOverride: replaces the built-in default root
-  ///     (`Documents/nomadnet/pages`). Tests pass a temporary directory so
-  ///     they never touch the real Documents container. A persisted bookmark
-  ///     still wins over this, which is why tests should also inject
-  ///     `defaults`.
+  ///     (`Documents/nomadnet/pages`). Tests pass a temporary directory so they
+  ///     never touch the real Documents container. A persisted bookmark still
+  ///     wins over this, so tests should also inject `defaults`.
   ///   - defaults: where the security-scoped bookmark lives.
   init(rootOverride: URL? = nil, defaults: UserDefaults = .standard) {
     self.defaults = defaults
@@ -258,8 +243,9 @@ final class MicronPageStore {
       throw record(MicronPageError.rootUnavailable("\(url.path) is not a directory"))
     }
 
-    // Open the new scope first, then release the old one—if the two happen to
-    // be the same URL, releasing first would revoke access still needed.
+    // Open the new scope first, then release the old one, because if the two
+    // happen to be the same URL, releasing first would revoke access still
+    // needed.
     let opened = url.startAccessingSecurityScopedResource()
     let previous = scopedRoot
     scopedRoot = opened ? url : nil
@@ -276,25 +262,19 @@ final class MicronPageStore {
       throw record(MicronPageError.bookmarkFailed(error.localizedDescription))
     }
 
-    // Release the previous scope whenever one was held—including when it
-    // is the SAME URL. Re-picking the same folder called
-    // startAccessingSecurityScopedResource() again, and the old
-    // `previous != url` guard then skipped the balancing stop, leaking one
-    // access per re-pick for the process lifetime. The newly opened scope
-    // keeps access alive either way.
+    // Release the previous scope whenever one was held, including when it is
+    // the SAME URL. Re-picking the same folder called
+    // startAccessingSecurityScopedResource() again, and the old `previous !=
+    // url` guard then skipped the balancing stop, leaking one access per
+    // re-pick for the process lifetime. The newly opened scope keeps access
+    // alive either way.
     if let previous, opened || previous != url {
       previous.stopAccessingSecurityScopedResource()
     }
 
-    // Resolve symlinks for the WORKING path while keeping the URL the
-    // bookmark granted as the scoped one. `fileExists` follows a symlink so
-    // a symlinked folder is accepted here, but
-    // `FileManager.contentsOfDirectory(at:)` then fails with ENOTDIR on the
-    // link itself—the scan came back empty and every containment check
-    // rejected its own children, because `assertInsideRoot` compares
-    // symlink-resolved paths on both sides while `rootURL` was unresolved.
-    // A node operator symlinking storage from another volume is exactly the
-    // case the relocatable root exists for.
+    // Resolve symlinks for the working path, and keep the URL the bookmark granted as the scoped
+    // one. `FileManager.contentsOfDirectory(at:)` fails on a symlink, and `assertInsideRoot`
+    // compares resolved paths. A node operator can symlink storage from another volume.
     rootURL = url.resolvingSymlinksInPath()
     isUsingCustomRoot = true
     lastError = nil
@@ -314,7 +294,7 @@ final class MicronPageStore {
 
   /// Bookmark options differ per platform and the wrong constant is a compile
   /// error rather than a runtime one, which is the good outcome:
-  /// `.withSecurityScope` simply does not exist on iOS.
+  /// `.withSecurityScope` does not exist on iOS.
   ///
   /// There, a bookmark to a
   /// URL outside the app container is security-scoped automatically, and
@@ -338,10 +318,8 @@ final class MicronPageStore {
 
   /// Re-resolve the persisted bookmark, if any.
   ///
-  /// Any failure here falls back to
-  /// the default root and reports why: silently editing the wrong directory—or
-  /// worse, editing a stale path that now points somewhere else—is far
-  /// more damaging than losing the user's folder choice.
+  /// Any failure falls back to the default root and reports why. Editing the wrong directory
+  /// without notice is worse than losing the folder choice.
   private func restoreBookmarkedRoot() {
     guard let data = defaults.data(forKey: Self.bookmarkDefaultsKey) else { return }
 
@@ -382,8 +360,8 @@ final class MicronPageStore {
     rootURL = resolved.resolvingSymlinksInPath()  // see setRoot
     isUsingCustomRoot = true
 
-    // A stale bookmark still resolved—the folder moved or was renamed.
-    // Re-mint it now, while the scope is held, or it decays further.
+    // A stale bookmark still resolved: the folder moved or was renamed. Re-mint
+    // it now, while the scope is held, or it decays further.
     if isStale,
       let refreshed = try? resolved.bookmarkData(
         options: Self.bookmarkCreationOptions,
@@ -471,8 +449,8 @@ final class MicronPageStore {
     }
   }
 
-  /// `index.mu` at the root sorts first—it is the page a visiting node gets
-  /// when it asks for nothing in particular.
+  /// `index.mu` at the root sorts first, because it is the page a visiting node
+  /// gets when it asks for nothing in particular.
   ///
   /// A nested `sub/index.mu` is just
   /// another page and sorts normally.
@@ -493,9 +471,9 @@ final class MicronPageStore {
     guard let data = FileManager.default.contents(atPath: url.path) else {
       throw record(MicronPageError.notFound(page.relativePath))
     }
-    // Python NomadNet decodes pages as UTF-8 and nothing else. Falling back
-    // to Latin-1 here would "succeed" on genuinely corrupt input and then
-    // write mojibake back out, so refuse instead.
+    // Python NomadNet decodes pages as UTF-8 and nothing else. Falling back to
+    // Latin-1 here would "succeed" on corrupt input and then write mojibake
+    // back out, so refuse instead.
     guard let text = String(data: data, encoding: .utf8) else {
       throw record(MicronPageError.notUTF8(page.relativePath))
     }
@@ -524,7 +502,7 @@ final class MicronPageStore {
     return try page(forRelativePath: url.lastPathComponent, fallback: url)
   }
 
-  /// Rename within the page's own directory—a nested page stays nested.
+  /// Rename within the page's own directory, so a nested page stays nested.
   /// `newName` is a single path component, never a path.
   @discardableResult
   func rename(_ page: MicronPage, to newName: String) throws -> MicronPage {
@@ -589,9 +567,8 @@ final class MicronPageStore {
     } catch {
       throw record(MicronPageError.rootUnavailable(error.localizedDescription))
     }
-    // A sibling "<page>.allowed" is intentionally left behind. It is the
-    // operator's access list, not a derivative of the page, and silently
-    // deleting an ACL because a page was removed is a security surprise.
+    // A sibling `<page>.allowed` stays. It's the operator's access list, and deleting it without
+    // notice would be a security surprise.
     reload()
   }
 
@@ -606,8 +583,8 @@ final class MicronPageStore {
     defer { if opened { externalURL.stopAccessingSecurityScopedResource() } }
 
     // lastPathComponent already discards any directory part, but the result
-    // still goes through the same validation as a typed name—an imported
-    // filename is untrusted input exactly like a text field.
+    // still goes through the same validation as a typed name, because an
+    // imported filename is as untrusted as a text field.
     let safe = try Self.validatedName(externalURL.lastPathComponent)
 
     guard let data = FileManager.default.contents(atPath: externalURL.path) else {
@@ -631,11 +608,11 @@ final class MicronPageStore {
 
   /// Validate a single path component supplied by a human or an imported file.
   ///
-  /// Python NomadNet does no sanitisation at all; it is safe only because it
-  /// registers a request handler per exact discovered path and never composes
-  /// a path from input. This store does compose paths, so anything that could climb out
-  /// of the root—or masquerade as an access list—is refused here, before
-  /// it ever reaches the filesystem.
+  /// Python NomadNet does no sanitisation at all; it is safe only because it registers
+  /// a request handler per exact discovered path and never composes a path from input.
+  /// This store does compose paths, so anything that could climb out of the root, or
+  /// masquerade as an access list, is refused here, before it ever reaches the
+  /// filesystem.
   static func validatedName(_ raw: String) throws -> String {
     let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty else { throw MicronPageError.invalidName(raw) }
@@ -720,19 +697,11 @@ final class MicronPageStore {
 
   // MARK: - Helpers
 
-  /// Micron is line-oriented: every directive is matched at column 0 and a
-  /// trailing CR from a desktop-authored page becomes part of the last token
-  /// on the line, so `"-\r"` stops being a divider and `` `= `` with a trailing
-  /// CR stops closing a literal block.
+  /// Micron is line-oriented, so a trailing CR from a desktop-authored page becomes part of the
+  /// last token on the line: `"-\r"` isn't a divider.
   ///
-  /// Normalise on the way in *and* out so a
-  /// round-trip through the editor cannot reintroduce it.
-  ///
-  /// This walks unicode scalars rather than using `String.contains` /
-  /// `replacingOccurrences`, because CR-LF is a *single Swift grapheme
-  /// cluster*: `"one\r\ntwo".contains("\r")` is `false`, and grapheme-based
-  /// replacement of `"\r"` skips right over it. The obvious two-line
-  /// implementation silently does nothing on exactly the input it exists for.
+  /// Normalize on the way in and out. This walks Unicode scalars, because CR-LF is a single Swift
+  /// `Character`: `"one\r\ntwo".contains("\r")` is `false`.
   static func normalizedLineEndings(_ text: String) -> String {
     guard text.unicodeScalars.contains("\r") else { return text }
 
@@ -767,11 +736,8 @@ final class MicronPageStore {
 
   /// Returns the first free name in `directory`, trying `stem.ext`, then `stem-2.ext`.
   ///
-  /// Throws rather than returning a colliding URL when the search is
-  /// exhausted. It used to `break` with the last candidate it had tested—one
-  /// that exists—and the caller then wrote to it with `.atomic`, which
-  /// silently replaces. A uniquifier whose failure mode is overwriting the
-  /// file it was asked to avoid is worse than no uniquifier.
+  /// Throws when the search is exhausted. Returning a colliding URL would make the caller overwrite
+  /// that file.
   private func uniqueURL(in directory: URL, stem: String, extension ext: String) throws -> URL {
     let fm = FileManager.default
     func candidate(_ suffix: String) -> URL {

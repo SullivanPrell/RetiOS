@@ -21,8 +21,8 @@ extension TreeSitterLanguage {
 // Mirrors tree-sitter-micron's queries/highlights.scm verbatim. Not loaded as a
 // bundled resource: TreeSitterMicron is a pure C target (no Swift/Obj-C
 // sources), which never gets a synthesized `Bundle.module` accessor, so there
-// is no supported way to read a copied resource file from it. Keep this in
-// sync BY HAND when that file changes—it rarely does.
+// is no supported way to read a copied resource file from it. Keep this in sync
+// BY HAND when that file changes. It rarely does.
 private let highlightsQuerySource = """
   (comment) @comment
 

@@ -13,8 +13,7 @@ import XCTest
 @testable import RetiOS
 
 final class NomadNetIdentifyTests: XCTestCase {
-  /// After a relaunch the button read "anonymous" until a page loaded, so a node the user had
-  /// identified to looked forgotten while its page loaded, or when the load failed.
+  /// The identify button shows the saved choice before the page loads, and when the load fails.
   @MainActor
   func testOpeningANodeShowsItsSavedIdentifySettingBeforeThePageLoads() throws {
     let saved = Data((0..<16).map { _ in UInt8.random(in: 0...255) })

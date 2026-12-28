@@ -10,13 +10,13 @@
 #===----------------------------------------------------------------------===#
 
 #
-# Deliberately bump the pinned Swift packages to the latest versions allowed by
+# Bump the pinned Swift packages to the latest versions allowed by
 # the `from:` constraints in project.yml, verify the app still builds, and
 # rewrite the committed lockfile (./Package.resolved).
 #
-# This is the ONLY thing that changes which package versions RetiOS builds
-# against — normal builds (`make ci`, CI, Xcode) are pinned to the lockfile. Run
-# it intentionally, review the printed version changes, and commit Package.resolved.
+# Nothing else changes which package versions RetiOS builds against, because normal
+# builds (`make ci`, CI, Xcode) are pinned to the lockfile. Review the printed
+# version changes and commit Package.resolved.
 #
 #   make update      # or: scripts/update-packages.sh
 #

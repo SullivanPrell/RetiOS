@@ -19,29 +19,14 @@ import ReticulumSwift
 ///
 /// Citations name files in <https://github.com/torlando-tech/ble-reticulum>.
 ///
-/// ## Why dual-role
+/// ## Two roles
 ///
-/// `BLERNodeTransport` only ever needs the *central* role: the phone connects
-/// out to one specific RNode peripheral. A phone-to-phone mesh can't work that
-/// way—CoreBluetooth centrals can only discover *peripherals*, never other
-/// centrals, so if every phone only scanned, no two phones could ever find
-/// each other. Each device must therefore run both roles concurrently:
+/// A CoreBluetooth central discovers only peripherals, never other centrals. So each device runs
+/// both roles at once: it advertises the mesh GATT service as a peripheral, and scans for that
+/// service as a central. Whichever side dials, the link carries data both ways:
 ///
-///   - **Peripheral**: advertise the mesh GATT service, so nearby phones can
-///     find and connect to *this device*.
-///   - **Central**: scan for that same service, and connect out to whatever
-///     it finds.
-///
-/// Whichever side initiates the GATT connection, the link ends up fully
-/// bidirectional—exactly like `BLERNodeTransport`'s Nordic UART pattern,
-/// just with the roles potentially reversed:
-///
-///   - When **this device is central** (it dialled the peer): it writes to the
-///     *peer's* RX characteristic, and subscribes to notifications on the
-///     *peer's* TX characteristic.
-///   - When **this device is peripheral** (the peer dialled it): the peer writes
-///     to this device's RX characteristic, and is notified on this device's TX
-///     characteristic once it subscribes.
+/// - As central, this device writes to the peer's RX characteristic and subscribes to its TX.
+/// - As peripheral, the peer writes to this device's RX and gets notifications from its TX.
 ///
 /// ## GATT layout
 ///
@@ -54,14 +39,14 @@ import ReticulumSwift
 ///
 /// ## Handshake
 ///
-/// The central reads the peripheral's ID, subscribes to TX, then writes its own ID to RX. The
-/// first 16-byte write from a central is its ID (`BLEInterface.py:1198`), and everything after
-/// that is packet fragments.
+/// The central reads the peripheral's ID, subscribes to TX, then writes its own ID to RX. The first
+/// 16-byte write from a central is its ID (`BLEInterface.py:1198`), and everything after that is
+/// packet fragments.
 ///
 /// ## Peer identity
 ///
-/// `BLEMeshPeerID` is the 16-byte ID as hex. CoreBluetooth's own identifiers can't stand in:
-/// they differ by role, and change when a peer's Bluetooth address rotates.
+/// `BLEMeshPeerID` is the 16-byte ID as hex. CoreBluetooth's own identifiers can't stand in: they
+/// differ by role, and change when a peer's Bluetooth address rotates.
 final class CoreBluetoothMeshTransport: NSObject {
 
   // MARK: - GATT UUIDs
@@ -79,7 +64,7 @@ final class CoreBluetoothMeshTransport: NSObject {
 
   private static let identityLength = 16
 
-  /// Human-readable `CBManagerState` for diagnostic logging—neither
+  /// Human-readable `CBManagerState` for diagnostic logging: neither
   /// `CBManagerState` nor `CBPeripheralManagerState`/`CBCentralManagerState`
   /// (it's a single shared enum) conforms to `CustomStringConvertible`.
   private static func describe(_ state: CBManagerState) -> String {
@@ -94,73 +79,39 @@ final class CoreBluetoothMeshTransport: NSObject {
     }
   }
 
-  /// First 8 hex characters of a peer or CoreBluetooth ID—enough to distinguish
-  /// peers in logs without spamming full UUIDs.
+  /// First 8 hex characters of a peer or CoreBluetooth ID, enough to
+  /// distinguish peers in logs without spamming full UUIDs.
   private static func short(_ id: String) -> Substring { id.prefix(8) }
 
   // MARK: - Connection arbitration
   //
-  // Every device here runs both the central and the peripheral role, scanning and
-  // advertising continuously, so two devices in range discover each other within
-  // milliseconds and both call `central.connect(_:)` at nearly the same instant. That
-  // mutual cross-connection deadlocks at least one side's radio: neither `didConnect` nor
-  // `didFailToConnect` fires, and the pair sits at 0 packets and 0 peers while both still
-  // advertise and scan.
+  // Two devices in range discover each other at almost the same time. If both call
+  // `central.connect(_:)`, at least one radio deadlocks: neither `didConnect` nor
+  // `didFailToConnect` fires. So one side per pair dials and the other waits to be dialed.
   //
-  // CoreBluetooth offers the two sides no symmetric way to recognize each other.
-  // `CBPeripheral.identifier` and `CBCentral.identifier` are assigned independently per
-  // role (see the "Peer identity" doc comment on the type), and `CBPeripheralManager`
-  // exposes no local identifier. Arbitration therefore elects one initiator per pair from
-  // advertised data: on mutual discovery one side calls `connect(_:)` and the other waits
-  // to be connected to. Both keep advertising and scanning, so the link forms either way,
-  // from exactly one direction.
+  // CoreBluetooth gives the two sides no shared identifier, so the election compares a random nonce
+  // that each side advertises. The nonce has a short, fixed length for three reasons:
   //
-  // The election compares a fixed-length random nonce. Three constraints require that
-  // shape:
+  // - An advertisement has room for about 8 characters of name. Past that, iOS drops the name
+  //   without an error and the two sides compare different strings.
+  // - Android, BlueZ and WinRT truncate an advertisement differently.
+  // - A hash of the Reticulum identity would let a passive scanner track the device. The nonce is
+  //   new for each `start()`.
   //
-  //   Advertisement headroom. The legacy 31-byte advertisement holds an 18-byte
-  //   128-bit-service-UUID structure and a 3-byte flags structure, leaving about 10
-  //   bytes, 2 of which are the name structure's own length and type: a ceiling of 8
-  //   characters. Past it, iOS drops `CBAdvertisementDataLocalNameKey` from the broadcast
-  //   silently, `didDiscover` falls back to `peripheral.name` (the system-cached
-  //   Bluetooth name), and the two sides compare different strings. A fixed length sized
-  //   under the ceiling closes that off; a device name cannot.
+  // It travels in the local name because `CBPeripheralManager.startAdvertising` accepts only the
+  // name and the service UUIDs.
   //
-  //   Interoperability. Nothing about the GATT scheme is Apple-specific, and a WinRT,
-  //   Android or BlueZ stack builds and truncates its advertisement differently. Two
-  //   independent implementations need not agree on how much name headroom exists, nor
-  //   fall back identically once it is exceeded.
+  // Neither side may depend on CoreBluetooth calling back:
   //
-  //   Tracking. A hash of the node's permanent Reticulum `Identity` would be a durable
-  //   fingerprint broadcast in the clear, correlating an identity's physical presence to
-  //   any passive scanner without a connection and defeating BLE MAC randomization. A
-  //   fresh random value per `start()` is fixed-length, compares symmetrically and
-  //   collides negligibly, which is all a tie-break needs.
+  // - `central.connect(_:)` has no timeout, so `scheduleConnectTimeout` cancels a silent attempt
+  //   after `connectTimeout`.
+  // - With `allowDuplicates: false`, `didDiscover` doesn't fire again for the same peripheral, so
+  //   `recheckDeferrals` checks the waiting side on a timer.
   //
-  // The nonce rides in the local name because `CBPeripheralManager.startAdvertising` on
-  // iOS accepts only `CBAdvertisementDataLocalNameKey` and
-  // `CBAdvertisementDataServiceUUIDsKey`, rejecting the Service Data and Manufacturer
-  // Data keys that would otherwise carry a compact binary payload. The display name is
-  // cosmetic and never transmitted; peers show `peripheral.name` in their logs.
+  // Both prefer an occasional redundant link over a permanent deadlock.
   //
-  // Neither side's progress may depend on a CoreBluetooth callback recurring:
-  //
-  //   `central.connect(_:)` has no timeout, and can call back neither `didConnect` nor
-  //   `didFailToConnect`. That latches `connectingPeripheralIDs`, so every later
-  //   `didDiscover` for that peer falls out of the `guard !alreadyConnecting`.
-  //   `scheduleConnectTimeout` cancels and releases such an attempt after
-  //   `connectTimeout`.
-  //
-  //   `scanForPeripherals` runs with `allowDuplicates: false`, the only sane choice for
-  //   an always-on background scan, under which CoreBluetooth does not redeliver
-  //   `didDiscover` for a peripheral it already reported. A side that yielded the
-  //   election would defer forever if `deferralTimeout` were evaluated only from
-  //   `didDiscover`, so `recheckDeferrals` owns that check on a timer instead.
-  //
-  // Both take an occasional redundant link over a permanent deadlock, the trade-off
-  // `deferralTimeout` is already built around.
-  // `internal` (not `private`), like the two members below it, so
-  // `arbitrationDecision`'s return type is visible to `@testable import`.
+  // `internal`, like the two members below it, so tests can reach `arbitrationDecision`'s return
+  // type.
   enum ConnectionDecision: Equatable { case connect, `defer` }
 
   /// Number of random bytes in the arbitration nonce, hex-encoded to
@@ -180,7 +131,7 @@ final class CoreBluetoothMeshTransport: NSObject {
       .joined()
   }
 
-  /// Pure comparison, no CoreBluetooth involved—directly unit-testable.
+  /// Pure comparison, no CoreBluetooth involved: directly unit-testable.
   /// `ourNonce`/`peerNonce` are fixed-length lowercase-hex strings from
   /// `makeArbitrationNonce()`.
   ///
@@ -190,16 +141,10 @@ final class CoreBluetoothMeshTransport: NSObject {
     ourNonce < peerNonce ? .connect : .defer
   }
 
-  /// How long a deferring side waits for the winning peer to complete the
-  /// connection before giving up and connecting itself anyway.
+  /// How long a deferring side waits for the winner to connect before it dials.
   ///
-  /// Guards
-  /// against a stuck mesh in the (rare) event the winning side's attempt
-  /// silently fails, both sides tie (identical nonces—vanishingly
-  /// unlikely at `arbitrationNonceByteCount` bytes, but the one case
-  /// comparison can't break), or only one side understands arbitration—better
-  /// an occasional redundant link, which the handshake detects, than two devices
-  /// deadlocked forever each waiting on the other.
+  /// It covers a winner whose attempt fails, two equal nonces, and a peer that doesn't arbitrate.
+  /// The handshake detects the redundant link this can cause.
   private static let deferralTimeout: TimeInterval = 8
 
   /// How often `recheckDeferrals` re-evaluates `deferredPeripherals` against
@@ -214,14 +159,14 @@ final class CoreBluetoothMeshTransport: NSObject {
   /// no timeout of its own and can go silent indefinitely.
   private static let connectTimeout: TimeInterval = 12
 
-  /// A peer that won the election (its nonce sorted lower)—recorded
-  /// so `recheckDeferrals` can self-heal if it never finishes
-  /// connecting within `deferralTimeout`.
+  /// A peer that won the election (its nonce sorted lower), recorded so
+  /// `recheckDeferrals` can self-heal if it never finishes connecting within
+  /// `deferralTimeout`.
   ///
   /// Carries the `CBPeripheral`
-  /// (not just its identifier) because healing means dialing out
-  /// ourselves, which needs the live object—and `displayName` purely so
-  /// the eventual "connecting ourselves instead" log line can name them.
+  /// (not just its identifier) because healing means dialing out ourselves,
+  /// which needs the live object, and `displayName` so the eventual "connecting
+  /// ourselves instead" log line can name them.
   private struct DeferredPeer {
     let peripheral: CBPeripheral
     let displayName: String
@@ -242,21 +187,20 @@ final class CoreBluetoothMeshTransport: NSObject {
 
   /// Fired whenever the device's Bluetooth radio state changes.
   ///
-  /// This is
-  /// deliberately NOT part of `BLEMeshTransport`—it's a CoreBluetooth-only
-  /// concept the protocol's mock conformances (and `BLEMeshInterface`,
-  /// which only ever speaks in peer IDs and bytes) have no reason to model.
-  /// `BLEMeshController` observes it purely to drive "Bluetooth unavailable"
-  /// UI state, the same job `RNodeScannerController` does for RNode.
+  /// This is NOT part of `BLEMeshTransport`, because it's a CoreBluetooth-only
+  /// concept the protocol's mock conformances (and `BLEMeshInterface`, which
+  /// only ever speaks in peer IDs and bytes) have no reason to model.
+  /// `BLEMeshController` observes it purely to drive "Bluetooth unavailable" UI
+  /// state, the same job `RNodeScannerController` does for RNode.
   var radioStateHandler: ((CBManagerState) -> Void)?
 
   // MARK: - Shared mutable state
   //
   // CoreBluetooth delivers every delegate callback (central AND peripheral
-  // role—both managers share `queue`) serially on `queue`, but `send`,
+  // role, both managers share `queue`) serially on `queue`, but `send`,
   // `connectedPeers`, and `stop` can be called from any thread (Transport's
   // calling thread, the controller's main-actor thread, …). `lock` is the
-  // single source of truth guarding all of it—exactly the role
+  // single source of truth guarding all of it, the role
   // `BLEMeshInterface.peersLock` plays for the interface's own peer table.
 
   private struct CentralLink {
@@ -285,7 +229,7 @@ final class CoreBluetoothMeshTransport: NSObject {
   /// `peripheralManagerIsReady(toUpdateSubscribers:)`.
   private var pendingNotifications: [String: [Data]] = [:]
   /// Outbound write-without-response fragments awaiting room in CoreBluetooth's
-  /// transmit buffer (GATT central role)—the central-role mirror of
+  /// transmit buffer (GATT central role), the central-role mirror of
   /// `pendingNotifications`, drained opportunistically and from
   /// `peripheralIsReady(toSendWriteWithoutResponse:)`.
   ///
@@ -293,10 +237,12 @@ final class CoreBluetoothMeshTransport: NSObject {
   /// `drainCentralWrites` for why this queue is required at all (it's the
   /// actual fix for "sending doesn't work").
   private var pendingCentralWrites: [String: [Data]] = [:]
-  /// Peripherals already issued a `connect(_:)` but not yet finished GATT
-  /// setup on—guards against duplicate connection attempts across the
-  /// repeated `didDiscover` callbacks CoreBluetooth delivers while a
-  /// peripheral remains in range.
+  /// Peripherals already issued a `connect(_:)` but not yet finished GATT setup
+  /// on.
+  ///
+  /// Guards against duplicate connection attempts across the repeated
+  /// `didDiscover` callbacks CoreBluetooth delivers while a peripheral remains
+  /// in range.
   private var connectingPeripheralIDs: Set<UUID> = []
   /// Peripherals the connection was yielded to, their nonce having sorted
   /// lower and so won the election.
@@ -337,10 +283,10 @@ final class CoreBluetoothMeshTransport: NSObject {
 
   // MARK: - Init
 
-  /// - Parameter localName: this device's cosmetic display name, used only
-  ///   in its own log lines (for example, "starting dual-role CoreBluetooth..."). No
-  ///   longer transmitted or used for arbitration; peers instead see `peripheral.name`,
-  ///   the system-cached Bluetooth device name, in their own logs.
+  /// - Parameter localName: this device's cosmetic display name, used only in its own
+  ///   log lines (for example, "starting dual-role CoreBluetooth..."). Not
+  ///   transmitted or used for arbitration; peers see `peripheral.name`, the
+  ///   system-cached Bluetooth device name, in their own logs.
   init(localName: String) {
     self.displayName = localName
     super.init()
@@ -480,33 +426,14 @@ extension CoreBluetoothMeshTransport {
     queue.async { [weak self] in self?.drainCentralWrites(for: linkID, link: link) }
   }
 
-  /// Pushes queued fragments for `linkID` through
-  /// `writeValue(_:for:type: .withoutResponse)` until either the queue
-  /// empties or CoreBluetooth's outbound transmit buffer fills up.
+  /// Pushes queued fragments for `linkID` through `writeValue(_:for:type: .withoutResponse)` until
+  /// the queue empties or CoreBluetooth's transmit buffer fills up.
   ///
-  /// **This is the fix for "receiving works, sending doesn't":** unlike
-  /// `CBPeripheralManager.updateValue`—which *tells you* the buffer is
-  /// full by returning `false`, exactly what `drainNotifications` already
-  /// checks for—`CBPeripheral.writeValue(type: .withoutResponse)` returns
-  /// `Void` and, per Apple's own documentation, **silently drops** the
-  /// write if the transmit buffer has no room: no error, no thrown
-  /// exception, no delegate callback, nothing observable at all. The
-  /// previous code wrote every chunk in a tight blind loop, so anything
-  /// past whatever fit in CoreBluetooth's internal queue (in practice,
-  /// often just the first chunk of the first packet after connecting)
-  /// vanished without a trace—invisible on the sending side (the call
-  /// "succeeded") and invisible on the receiving side (nothing ever
-  /// arrived to log). Receiving was never affected because it's purely
-  /// passive—driven by `didUpdateValueFor`/`didReceiveWrite` callbacks
-  /// the *remote* side's send triggers, with no local transmit buffer
-  /// in the loop.
-  ///
-  /// The fix is to do for central-role writes exactly what
-  /// `drainNotifications` already correctly does for peripheral-role
-  /// notifications: check `canSendWriteWithoutResponse` before every
-  /// write, stop the instant it goes `false`, and resume from
-  /// `peripheralIsReady(toSendWriteWithoutResponse:)`—the delegate
-  /// callback CoreBluetooth fires exactly when buffer space frees up.
+  /// `CBPeripheral.writeValue(type: .withoutResponse)` silently drops a write when the buffer is
+  /// full: no error and no callback. So check `canSendWriteWithoutResponse` before each write, stop
+  /// when it's `false`, and resume from `peripheralIsReady(toSendWriteWithoutResponse:)`.
+  /// `drainNotifications` does the same for the peripheral role, where `updateValue` returns
+  /// `false` instead.
   private func drainCentralWrites(for linkID: String, link: CentralLink) {
     while true {
       guard link.peripheral.state == .connected else {
@@ -535,14 +462,13 @@ extension CoreBluetoothMeshTransport {
   /// GATT peripheral role for this peer: notify it on the local TX
   /// characteristic.
   ///
-  /// Queues the fragment and kicks off draining—see
-  /// `drainNotifications`.
+  /// Queues the fragment and kicks off draining; see `drainNotifications`.
   private func notifyAsPeripheral(_ data: Data, central: CBCentral) {
     let linkID = central.identifier.uuidString
     lock.withLock { pendingNotifications[linkID, default: []].append(data) }
 
     // Same serialization as writeAsCentral: drainNotifications also runs from
-    // peripheralManagerIsReady on `queue`, so dispatch here too—otherwise a
+    // peripheralManagerIsReady on `queue`, so dispatch here too. Otherwise a
     // concurrent send-path drain and delegate-resume drain duplicate/drop
     // notification fragments.
     queue.async { [weak self] in self?.drainNotifications(for: linkID, to: central) }
@@ -627,10 +553,10 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
       central.connect(peripheral, options: nil)
       scheduleConnectTimeout(for: peripheral)
     case .defer:
-      // Their nonce sorted lower and won the election for this pair—they'll
-      // dial in (this device is advertising and the peer is scanning
-      // too). Logged at .info since this is the expected steady-state
-      // for roughly half of all pairings, not an anomaly.
+      // Their nonce sorted lower and won the election for this pair. They'll
+      // dial in (this device is advertising and the peer is scanning too).
+      // Logged at .info since this is the expected steady-state for roughly
+      // half of all pairings, not an anomaly.
       Reticulum.log(
         "[BLEMesh] discovered peer \(Self.short(linkID))… (\"\(peerDisplayName)\", RSSI \(rssi)) — yielding the connection to them (nonce sorts higher)",
         level: .info)
@@ -645,15 +571,11 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
     deferred?.linkedPeer.map { peerLinks.link(to: $0) != nil } ?? false
   }
 
-  /// Decides whether this device should dial out to a newly discovered peer or
-  /// wait to be dialed.
+  /// Decides whether this device should dial a newly discovered peer or wait to be dialed.
   ///
-  /// Must be called with `lock` held; mutates `deferredPeripherals`.
-  ///
-  /// The self-heal belongs to `recheckDeferrals`' timer, not here. Self-healing inline
-  /// runs only when `didDiscover` fires again, which CoreBluetooth routinely never does
-  /// once a peripheral has been reported under `allowDuplicates: false`, so a deferral
-  /// recorded here is revisited on a clock instead.
+  /// Must be called with `lock` held; mutates `deferredPeripherals`. `recheckDeferrals` revisits a
+  /// deferral on a timer, because CoreBluetooth doesn't report the peripheral again under
+  /// `allowDuplicates: false`.
   private func connectionDecision(
     for peripheral: CBPeripheral, peerNonce: String, peerDisplayName: String
   ) -> ConnectionDecision {
@@ -662,11 +584,10 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
 
     switch decision {
     case .connect:
-      // Deliberately asymmetric with the tie case: exactly one side of
-      // any pair with distinct nonces gets `.connect` here, and a tie
-      // must make *both* sides defer—see `deferralTimeout`'s doc
-      // comment for why "both connect" would be the one outcome to
-      // avoid.
+      // Asymmetric with the tie case: exactly one side of any pair with
+      // distinct nonces gets `.connect` here, and a tie must make *both* sides
+      // defer; see `deferralTimeout`'s doc comment for why "both connect" would
+      // be the one outcome to avoid.
       deferredPeripherals.removeValue(forKey: id)
     case .defer:
       if deferredPeripherals[id] == nil {
@@ -677,21 +598,11 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
     return decision
   }
 
-  /// Watchdog for a single `central.connect(_:)` attempt.
+  /// Watchdog for a single `central.connect(_:)` attempt; see `connectTimeout`.
   ///
-  /// CoreBluetooth needs one imposed from outside: it has none of its own and can go
-  /// silent indefinitely, calling neither `didConnect` nor `didFailToConnect`. See the
-  /// doc comment of `connectTimeout`.
-  ///
-  /// Runs on `queue`—the same serial queue every delegate callback lands
-  /// on—so there's no race with a legitimate `didConnect`/
-  /// `didFailToConnect` arriving right around the deadline. Checks
-  /// `peripheral.state` in addition to `connectingPeripheralIDs`
-  /// deliberately: `didConnect` doesn't clear that set itself (GATT
-  /// service/characteristic discovery does, on success or
-  /// `abandonCentralLink`), so without the state check this watchdog could
-  /// misfire mid-handshake and cancel a connection that's actually
-  /// progressing just fine.
+  /// It runs on `queue`, the serial queue of every delegate callback, so it can't race
+  /// `didConnect`. It also checks `peripheral.state`: `connectingPeripheralIDs` still holds a
+  /// peripheral whose GATT discovery is in progress, and that connection must not be cancelled.
   private func scheduleConnectTimeout(for peripheral: CBPeripheral) {
     let id = peripheral.identifier
     queue.asyncAfter(deadline: .now() + Self.connectTimeout) { [weak self] in
@@ -713,16 +624,10 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
     }
   }
 
-  /// Periodic, `didDiscover`-independent self-heal for `deferredPeripherals`.
+  /// Dials any peer that has waited past `deferralTimeout`.
   ///
-  /// It cannot live inside `connectionDecision`, which runs only from `didDiscover`.
-  ///
-  /// Runs every `deferralRecheckInterval` on `queue`;
-  /// promotes any peer that's been waiting past `deferralTimeout` to
-  /// "connect ourselves", on the theory that the side that should have
-  /// dialed in by now (the election's actual winner) is stuck—most
-  /// likely on exactly the silent-`connect`-hang `scheduleConnectTimeout`
-  /// guards against on *their* end.
+  /// Runs on `queue` every `deferralRecheckInterval`, because `connectionDecision` runs only from
+  /// `didDiscover`. By then the side that should have dialed is probably stuck.
   private func recheckDeferrals() {
     lock.lock()
     let now = Date()
@@ -732,10 +637,8 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
       && !isLinkedElsewhere(deferred)
     {
       guard centralLinks[id.uuidString] == nil, !connectingPeripheralIDs.contains(id) else {
-        // A link formed (or is forming) some other way in the
-        // meantime—for example, the peer dialled in as planned, or a
-        // prior `recheckDeferrals` tick already promoted this one.
-        // Nothing left to heal.
+        // A link formed, or is forming, another way in the meantime, so there's nothing left to
+        // heal.
         deferredPeripherals.removeValue(forKey: id)
         continue
       }
@@ -814,9 +717,9 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
 
     linkDown(.central(linkID))
     // No explicit reconnect loop: scanning never stops, so a peer that
-    // wanders back into range is rediscovered and relinked automatically
-    //—the same passive-recovery model AutoInterface relies on for its
-    // UDP peer table.
+    // wanders back into range is rediscovered and relinked automatically:
+    // the same passive-recovery model AutoInterface relies on for its UDP peer
+    // table.
   }
 }
 
@@ -949,20 +852,18 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
     linkUp(.central(linkID), peer: peer)
   }
 
-  /// CoreBluetooth's transmit buffer has drained enough to accept more
-  /// write-without-response data—the central-role mirror of
-  /// `peripheralManagerIsReady(toUpdateSubscribers:)`, and the other half
-  /// of the `drainCentralWrites` fix (see its doc comment for the full
-  /// story of why this callback existing—and previously going
-  /// unimplemented—*is* the "sending doesn't work" bug).
+  /// CoreBluetooth's transmit buffer has room for more write-without-response data.
+  ///
+  /// The central-role counterpart of `peripheralManagerIsReady(toUpdateSubscribers:)`; see
+  /// `drainCentralWrites`.
   func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
     let linkID = peripheral.identifier.uuidString
     guard let link = lock.withLock({ centralLinks[linkID] }) else { return }
     drainCentralWrites(for: linkID, link: link)
   }
 
-  /// GATT setup didn't complete—drop the half-formed link bookkeeping and
-  /// let CoreBluetooth tear the connection down.
+  /// GATT setup didn't complete: drop the half-formed link bookkeeping and let
+  /// CoreBluetooth tear the connection down.
   ///
   /// No `peerConnected` was
   /// ever fired for it, so no `peerDisconnected` is owed either.

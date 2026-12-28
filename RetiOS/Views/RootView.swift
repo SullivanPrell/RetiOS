@@ -58,24 +58,8 @@ struct RootView: View {
 
   @ViewBuilder
   private var layout: some View {
-    // macOS has no `UserInterfaceSizeClass` concept at all—AppKit-hosted
-    // SwiftUI always reports `horizontalSizeClass == nil` there (it's an
-    // iOS/iPadOS/Mac-Catalyst/tvOS trait). `nil == .regular` is `false`,
-    // so without this branch every Mac window fell through to
-    // `TabRootView`—the *phone* layout: a `TabView` with each tab
-    // independently wrapping itself in `NavigationStack` and applying
-    // `.rnsInlineNavigationTitle()`, which is a
-    // no-op on macOS (there's no navigation bar or nav-bar title-display
-    // mode in a window toolbar). That's what "Mac styles are wildly
-    // inconsistent" was: a touch-first tab-bar UI rendered through
-    // AppKit's window chrome, with none of the iOS-only styling that
-    // made it cohere—instead of `SidebarRootView`, the
-    // `NavigationSplitView` layout literally labelled "iPad / Mac
-    // sidebar" below, which that label makes clear was always the
-    // intended Mac experience.
-    //
-    // macOS windows are always effectively "regular" width—there's no
-    // compact/phone-sized macOS window—so route unconditionally there.
+    // macOS always reports `horizontalSizeClass == nil`, which would select the phone layout. A Mac
+    // window is always regular width, so use the sidebar.
     #if os(macOS)
     SidebarRootView(selection: $selectedTab)
     #else
@@ -151,32 +135,14 @@ private struct TabRootView: View {
           .tag(AppTab.rrc)
           .tabItem { Label("RRC", systemImage: "bubble.left.and.bubble.right.fill") }
 
-        // NOTE: deliberately no more than 5 tabs here—this is all five. Identity,
-        // the obvious sixth, is the `IdentityButton` in each tab's pinned title.
+        // Keep this at five tabs. A sixth goes into an automatic "More" tab whose controller fights
+        // each tab's `NavigationStack`, which duplicates back buttons and corrupts toolbars.
         //
-        // `UITabBarController`—which backs SwiftUI's `TabView` on
-        // iPhone / compact width—only displays 5 tabs directly; a sixth
-        // gets silently folded into an automatic "More" tab managed by
-        // `UIMoreNavigationController`. That controller fights with each
-        // tab's own `NavigationStack` for ownership of the navigation
-        // chrome, producing a duplicated/stacked back button AND
-        // intermittent toolbar corruption (observed firsthand as
-        // `[Assert] UIScrollView does not support multiple observers...
-        // removing old observer <UIMoreNavigationController>` in the
-        // console—which is what made the "download logs" share button
-        // vanish on tap).
-        //
-        // "Tools" is reachable instead via a NavigationLink from
-        // `SettingsView` (see its `interfacesSection`/`networkSection`),
-        // keeping the tab bar at the safe 5-tab limit. `AppTab.tools`
-        // still exists for the iPad/Mac sidebar (`SidebarRootView`),
-        // which has no such limit.
+        // Identity opens from the `IdentityButton` in each tab's pinned title, and Tools from
+        // `SettingsView`. The sidebar has no such limit, so `AppTab.tools` exists for it.
 
-        // `SettingsView` no longer wraps itself in a `NavigationStack`
-        // (see its body comment)—`TabView` provides no navigation
-        // context of its own, so this is the one place that must supply
-        // it. `SidebarRootView.detailView` deliberately does NOT, since
-        // `NavigationSplitView` already manages the detail column's stack.
+        // `TabView` provides no navigation context, so supply it here. `SidebarRootView.detailView`
+        // doesn't, because `NavigationSplitView` manages the detail column's stack.
         NavigationStack { SettingsView() }
           .tag(AppTab.settings)
           .tabItem { Label("Settings", systemImage: "gear") }
@@ -252,7 +218,7 @@ private struct SidebarRootView: View {
       }
       .listStyle(.sidebar)
       .navigationTitle("RetiOS")
-      // iOS only—see `sidebarToolbar`.
+      // iOS only; see `sidebarToolbar`.
       #if os(iOS)
       .toolbar { sidebarToolbar }
       #endif
@@ -266,14 +232,9 @@ private struct SidebarRootView: View {
 
   /// One-line status footer pinned to the bottom of the sidebar.
   ///
-  /// Laid out with `ViewThatFits` rather than truncation. The Mac sidebar is
-  /// far narrower (~200 pt) than any iPhone this was originally sized for, so
-  /// the hash is treated as optional—shown whole when it fits, dropped when it
-  /// doesn't, and always available via the tooltip. Announce controls live on
-  /// the Identity screen.
-  ///
-  /// No material of its own: the sidebar is already glass, and a second, square sheet of it cut off
-  /// the sidebar's rounded bottom corners.
+  /// `ViewThatFits` shows the hash whole when it fits and drops it when it doesn't; the tooltip
+  /// always has it. It has no material of its own, because the sidebar is already glass and a
+  /// second square sheet cuts off its rounded corners.
   private var stackStatusBar: some View {
     ViewThatFits(in: .horizontal) {
       statusRow(includeHash: true)
@@ -303,7 +264,7 @@ private struct SidebarRootView: View {
           .font(.caption2.monospaced())
           .foregroundStyle(.tertiary)
           .lineLimit(1)
-          .fixedSize()  // whole or not at all—never a lone "…"
+          .fixedSize()  // whole or not at all, never a lone "…"
       }
     }
   }
@@ -312,7 +273,7 @@ private struct SidebarRootView: View {
 
   /// iOS only. A `NavigationSplitView` on macOS merges the sidebar's toolbar
   /// into the single window toolbar, where this competed for the same
-  /// primary-action slot as the detail screen's own actions—so the logo was
+  /// primary-action slot as the detail screen's own actions, so the logo was
   /// what the "»" overflow was hiding. Mac apps don't badge their window
   /// toolbar with the app icon anyway; the Dock and the menu bar already say
   /// which app this is.
@@ -325,7 +286,7 @@ private struct SidebarRootView: View {
   }
   #endif
 
-  // MARK: Detail view—mirrors the tab bar exactly
+  // MARK: Detail view, which mirrors the tab bar
 
   @ViewBuilder
   private func detailView(for tab: AppTab) -> some View {
@@ -376,8 +337,9 @@ extension AppTab {
 //
 // Presented once (gated on the `hasCompletedOnboarding` AppStorage flag) over
 // the whole app. Full-screen on iOS, a sized sheet on macOS. Composes existing
-// building blocks—`stack.setNodeDisplayName`, the shared `rnsQRImage`, and
-// `InterfaceDirectory` quick-add—into a 3-step welcome.
+// building blocks (`stack.setNodeDisplayName`, the shared `rnsQRImageAsync`,
+// and
+// `InterfaceDirectory` quick-add) into a 3-step welcome.
 
 private struct OnboardingPresenter: ViewModifier {
   @Environment(StackController.self) private var stack
@@ -405,11 +367,7 @@ private struct OnboardingView: View {
 
   @State private var step = 0
   @State private var draftName = ""
-  /// Rendered once, off the main thread.
-  ///
-  /// Calling `rnsQRImage` inline in `body`
-  /// re-rendered the whole QR (including a fresh CIContext) on *every* body
-  /// evaluation—on the very first screen a new user ever sees.
+  /// Rendered once, off the main thread, because `body` runs many times.
   @State private var qrImage: Image?
 
   private let lastStep = 2

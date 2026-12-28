@@ -1,7 +1,7 @@
 # Yggdrasil support in RetiOS
 
 RetiOS can run a full [Yggdrasil](https://yggdrasil-network.github.io/) node on
-iOS and macOS. When enabled, the device joins the Yggdrasil mesh and gains a real
+iOS and macOS. When enabled, the device joins the Yggdrasil mesh and gets a
 Yggdrasil IPv6 address (`0200::/7`). Reticulum then runs over that address using
 ordinary TCP/Backbone interfaces, which is how the Python Reticulum stack uses
 Yggdrasil (`device = tun0` / `target_host = 201:…`). A RetiOS node is therefore
@@ -119,9 +119,8 @@ sheet's **LAN peer discovery** toggle still work.
 
 The Mac app signs with `RetiOS/RetiOS-macOS.entitlements`, through
 `CODE_SIGN_ENTITLEMENTS[sdk=macosx*]` in `project.yml`, which is sandboxed.
-`YggdrasilTunnel/YggdrasilTunnel.entitlements` is sandboxed too. The Packet Tunnel Provider
-itself works on macOS as an app
-extension, as in the reference app.
+`YggdrasilTunnel/YggdrasilTunnel.entitlements` is sandboxed too. The Packet
+Tunnel Provider works on macOS as an app extension, as in the reference app.
 
 ## Using it
 
@@ -153,10 +152,10 @@ go install golang.org/x/mobile/cmd/gobind@latest
 scripts/build-yggdrasil-xcframework.sh
 ```
 
-## Limitations / notes
+## Limitations
 
 - Tunneling requires a physical device or Mac; it doesn't work in the iOS Simulator.
 - LAN multicast discovery is opt-in (needs the multicast entitlement, above).
 - The engine framework is embedded in both the app and the extension (each
-  process loads its own copy). This adds bundle size; a future optimisation is to
+  process loads its own copy). This adds bundle size; a future optimization is to
   share one copy via the app's `Frameworks` directory and the extension's rpath.

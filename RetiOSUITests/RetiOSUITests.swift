@@ -12,51 +12,32 @@ import XCTest
 
 /// UI tests that launch the real app and drive it through the accessibility API.
 ///
-/// ## Why this target exists
+/// `@Environment(SomeModel.self)` traps at runtime when a scene doesn't inject the model. It still
+/// compiles, and unit tests never build a scene, so only reaching a screen proves that it works. On
+/// macOS the Preferences window is a separate scene with its own environment.
 ///
-/// `@Environment(SomeModel.self)` is non-optional and **traps at runtime** when
-/// a scene forgets to inject the model. It does not fail to compile, and unit
-/// tests never build a scene—so nothing else in this project can catch it.
-/// The only way to know a screen is reachable is to reach it.
+/// ## Platforms
 ///
-/// macOS sharpens this: the Preferences window (⌘,) is a *separate* `Settings`
-/// scene with its own environment, so a screen reachable from both the main
-/// window and Preferences can work in one and crash in the other. That is not a
-/// hypothetical here—`RetiOSApp.appEnvironment` carries a comment about the
-/// Settings scene having once been under-injected.
+/// The iOS Simulator grants the test runner accessibility access, so these run unattended and in
+/// CI.
 ///
-/// ## Platform support—read before assuming the Mac tests run
-///
-/// **iOS Simulator: unattended.** The simulator grants the test runner
-/// accessibility access, so these run from a bare `xcodebuild test` and in CI.
-///
-/// **macOS: needs a one-time Accessibility grant.** This is *not* automatic.
-/// `xcodebuild test` on a Mac fails with
+/// macOS needs a one-time Accessibility grant. Without it `xcodebuild test` fails after 60 s with
 ///
 ///     Application 'dev.sprell.retios' has not loaded accessibility
 ///
-/// after a 60 s "Wait for accessibility to load", unless the process running
-/// the tests holds Accessibility permission. Grant it to the terminal (or CI
-/// agent) under System Settings ▸ Privacy & Security ▸ Accessibility, or run
-/// from Xcode.app, which prompts the first time. macOS also needs a signable
-/// bundle; the entitlements can be dropped for a local run—they only disable
-/// Yggdrasil, which these tests never touch:
+/// Grant it to the terminal under System Settings ▸ Privacy & Security ▸ Accessibility, or run from
+/// Xcode, which prompts the first time. macOS also needs a signable bundle. A local run can drop
+/// the entitlements, which only disables Yggdrasil:
 ///
 ///     xcodebuild test -scheme RetiOS -destination 'platform=macOS,arch=arm64' \
 ///       -only-testing:RetiOSUITests \
 ///       CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGN_ENTITLEMENTS=
 ///
-/// The Mac tests here are written and correct; they are gated on that grant,
-/// which is also why CI runs the iOS destination only.
+/// ## Not tested
 ///
-/// ## What is deliberately not tested
-///
-/// Nothing here taps **Scan** on the RNode screen when running on macOS. That
-/// creates a real `CBCentralManager` and would raise the system Bluetooth
-/// permission dialog on the developer's own Mac—an unattended test must not
-/// do that. The iOS Simulator has no Bluetooth radio, so the same tap there is
-/// inert and reports "Bluetooth unavailable", which is what
-/// `testRNodeControllerStateSurvivesNavigation` relies on.
+/// Nothing here taps **Scan** on the RNode screen on macOS, because that raises the system
+/// Bluetooth dialog. The iOS Simulator has no Bluetooth radio, so the same tap there reports
+/// "Bluetooth unavailable".
 final class RetiOSUITests: XCTestCase {
 
   override func setUp() {
@@ -68,19 +49,10 @@ final class RetiOSUITests: XCTestCase {
 
   private func launchApp(_ extra: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    // `-key value` launch arguments land in UserDefaults' argument domain,
-    // which outranks everything else—so these skip the onboarding sheet
-    // and suppress network bring-up without the app needing a test-only
-    // UI path.
-    //
-    // `-stackOffline` matters more than it looks. XCTest relaunches the app
-    // for every test method, so without it each method rejoined
-    // AutoInterface's multicast group, redialled every saved gateway,
-    // respawned i2pd and re-armed the Yggdrasil VPN profile—then had all
-    // of it killed abruptly when the test ended. That churn disrupts a real
-    // mesh the developer's machine belongs to, and makes the tests slow and
-    // dependent on network state. None of the assertions here need a live
-    // mesh. See `StackController.isOfflineUITestRun`.
+    // `-key value` launch arguments land in UserDefaults' argument domain, which outranks
+    // everything else, so these skip onboarding and keep the app off the network. XCTest relaunches
+    // the app for every test method, and none of these assertions need a live mesh. See
+    // `StackController.isOfflineUITestRun`.
     app.launchArguments +=
       [
         "-hasCompletedOnboarding", "YES",
@@ -343,24 +315,17 @@ final class RetiOSUITests: XCTestCase {
   }
   #endif
 
-  // MARK: - Regression: RNode controller must outlive navigation
+  // MARK: - The RNode controller outlives navigation
 
   #if os(iOS)
-  /// Regression test for the zombie-interface fix (v0.3.3).
+  /// State set on the RNode screen survives leaving and returning.
   ///
-  /// `RNodeScannerController` used to be a view-scoped `@State`, so leaving
-  /// the screen destroyed it—taking its `CBCentralManager`, and with it the
-  /// disconnect callback that deregisters the `RNodeInterface`, while
-  /// `Transport.interfaces` (a strong array) kept the dead interface forever.
+  /// `RNodeScannerController` is app-scoped, because it deregisters the `RNodeInterface` on
+  /// disconnect. A UI test can't observe its lifetime, so this asserts the consequence: a
+  /// view-scoped controller would be rebuilt and fall back to "Idle".
   ///
-  /// Controller *lifetime* is not directly observable from a UI test, so this
-  /// asserts the observable consequence: state set on the screen survives
-  /// leaving and returning. A view-scoped controller would be reconstructed
-  /// and fall back to "Idle".
-  ///
-  /// iOS Simulator only—see the note on this class about the Bluetooth
-  /// permission dialog. Here the radio is absent, so tapping Scan lands in a
-  /// stable `bluetoothUnavailable` state with no prompt and no side effects.
+  /// iOS Simulator only. With no radio there, tapping Scan lands in a stable `bluetoothUnavailable`
+  /// state with no prompt.
   func testRNodeControllerStateSurvivesNavigation() {
     let app = launchApp()
     XCTAssertTrue(waitForMainUI(app), "main UI never appeared")

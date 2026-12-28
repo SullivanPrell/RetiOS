@@ -68,7 +68,7 @@ final class RNodeScannerController: NSObject {
   private(set) var rNodeInterface: RNodeInterface?
 
   /// Called after this controller adds or removes its interface from
-  /// `Transport`—see `BLEMeshController.onInterfacesChanged`.
+  /// `Transport`; see `BLEMeshController.onInterfacesChanged`.
   @ObservationIgnored var onInterfacesChanged: (() -> Void)?
 
   /// Called when CoreBluetooth restores an RNode link before `setup(transport:)` has run.
@@ -163,11 +163,11 @@ final class RNodeScannerController: NSObject {
     if central == nil {
       // Record scan intent *before* the async power-on. A freshly created
       // central starts in .unknown and only reports .poweredOn later via
-      // centralManagerDidUpdateState, which begins scanning only when
-      // state == .scanning. Without setting it here the very first tap
-      // creates the central but never scans (state stays .idle), so the
-      // screen looks broken until a second tap. The delegate resets this
-      // to .idle / .bluetoothUnavailable if the radio isn't actually on.
+      // centralManagerDidUpdateState, which begins scanning only when state ==
+      // .scanning. Without setting it here the very first tap creates the
+      // central but never scans (state stays .idle), so the screen looks broken
+      // until a second tap. The delegate resets this to .idle /
+      // .bluetoothUnavailable if the radio isn't on.
       state = .scanning
       makeCentral()
     } else if central?.state == .poweredOn {

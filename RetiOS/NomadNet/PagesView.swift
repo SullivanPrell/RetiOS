@@ -13,23 +13,14 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// The page library: the "Pages" section of the NomadNet tab.
+// The page library: the "Pages" section of the NomadNet tab. iOS and iPadOS only, because the
+// Micron editor it opens is (see MicronSourceEditor.swift).
 //
-// iOS/iPadOS only. The whole point of the library is the Micron editor it opens
-// into, and that editor is Runestone—UIKit-only, linked with XcodeGen
-// `destinationFilters: [iOS]` (see MicronSourceEditor.swift). Shipping the list
-// on the Mac would mean shipping a second-class editor behind it, so the section
-// is compiled out of the Mac slice entirely; `NomadSection` has no `.pages` case
-// there.
+// PagesContent has no NavigationStack of its own, so it fits in NomadNetContainerView's section
+// switcher.
 //
-// PagesContent is the inner content—no NavigationStack—so it slots into
-// NomadNetContainerView's section switcher alongside Browse / Peers / Favorites
-// / Channels, exactly like ChannelsContent.
-//
-// These are real `.mu` files in Python NomadNet's own directory layout (see
-// MicronPageStore), not database rows. That is what makes the relocatable root
-// work: the Files-app folder picker can point this at a shared NomadNet
-// `storage/pages` and edit pages that are already being served to peers.
+// Pages are real `.mu` files in Python NomadNet's directory layout, so the folder picker can point
+// at a NomadNet node's `storage/pages`.
 struct PagesContent: View {
   @Environment(MicronPageStore.self) private var store
   @Environment(NomadNetController.self) private var nomadNet
@@ -204,7 +195,7 @@ struct PagesContent: View {
     }
   }
 
-  /// Where the pages actually live.
+  /// Where the pages live.
   ///
   /// Worth permanent screen space rather than
   /// burying it in a menu: with a custom root these files may be a live node's
@@ -250,11 +241,11 @@ struct PagesContent: View {
     guard let page = renameTarget else { return }
     let name = renameText.trimmingCharacters(in: .whitespaces)
     renameTarget = nil
-    // Compare against the FILENAME, not the relative path. `store.rename`
-    // takes a single path component—`validatedName` rejects anything
-    // containing "/"—so a nested page prefilled with "sub/about.mu" could
-    // never be renamed at all: every attempt threw .invalidName. The page
-    // stays in its directory; only the last component changes.
+    // Compare against the FILENAME, not the relative path. `store.rename` takes
+    // a single path component (`validatedName` rejects anything containing
+    // "/"), so a nested page prefilled with "sub/about.mu" could never be
+    // renamed at all: every attempt threw .invalidName. The page stays in its
+    // directory; only the last component changes.
     guard !name.isEmpty, name != page.url.lastPathComponent else { return }
     try? store.rename(page, to: name)
   }
@@ -263,8 +254,8 @@ struct PagesContent: View {
     guard case .success(let urls) = result else { return }
     for url in urls {
       // A picked file is outside the app container, so it needs its scope
-      // opened for the duration of the copy—without this the read fails
-      // with a permission error on both platforms.
+      // opened for the duration of the copy; without this the read fails with a
+      // permission error on both platforms.
       let scoped = url.startAccessingSecurityScopedResource()
       defer { if scoped { url.stopAccessingSecurityScopedResource() } }
       try? store.importPage(from: url)

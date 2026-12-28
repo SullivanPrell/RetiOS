@@ -16,11 +16,8 @@ import UniformTypeIdentifiers
 
 /// Renderable view of the LXMF `fields` carried by an inbound message.
 ///
-/// LXMF messages can carry structured attachments alongside their text, keyed
-/// by the `Field` IDs (mirrors `LXMF/LXMF.py`). Until the C1 fix, inbound
-/// `fields` were dropped on `unpack`; now they survive, so RetiOS can surface
-/// them. They are decoded lazily from the stored packed bytes rather than holding
-/// a second copy of the (loosely typed) `[Int: Any]` dictionary in SwiftData.
+/// The `Field` IDs mirror `LXMF/LXMF.py`. This decodes the stored packed bytes on demand, so
+/// SwiftData doesn't hold a second copy.
 ///
 /// Field value shapes (after `LXMessage.unpack`, see `decodeFieldValue`):
 ///   - `FIELD_IMAGE`            (0x06): `[image_type, image_bytes]`
@@ -116,7 +113,7 @@ struct MessageAttachments: Codable, Equatable {
       result.audio = AudioAttachment(mode: asInt(pair[0]) ?? 0, data: data)
     }
 
-    // FIELD_TELEMETRY: opaque blob—record its presence/size only.
+    // FIELD_TELEMETRY: opaque blob, so record its presence/size only.
     if let raw = fields[Int(Field.telemetry.rawValue)], let data = asData(raw) {
       result.telemetryBytes = data.count
     }

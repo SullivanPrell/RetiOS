@@ -102,7 +102,7 @@ Each physical iPhone or iPad you test on must be registered.
 2. Xcode → Window → **Devices and Simulators**
 3. Copy the **Identifier** (UDID) from the device row
 4. Developer portal → **Devices → +** → paste the UDID → name it → **Continue**
-5. Regenerate your development provisioning profile (step 4a) to include the new device
+5. Regenerate your development provisioning profile (step 4.1) to include the new device
 
 ## 6. Configure signing in Xcode
 
@@ -114,8 +114,8 @@ Open `RetiOS.xcodeproj`. Two options:
 `.xcode-team` written (step 1) the generated project is signed and ready. Xcode
 creates and refreshes profiles automatically.
 
-If you instead pick the team in **Signing & Capabilities**, be aware that it lands
-only in the gitignored `project.pbxproj`, which the next `make generate`
+If you instead pick the team in **Signing & Capabilities**, Xcode writes it
+only to the gitignored `project.pbxproj`, which the next `make generate`
 overwrites. Put it in `.xcode-team` so it survives.
 
 ### Manual signing
@@ -139,7 +139,7 @@ They live in `project.yml` under the app target's `info.properties` block
 them.
 
 > `xcodegen generate` overwrites that plist without merging. A key added
-> through Xcode's UI is silently lost at the next `make generate`. Always edit
+> through Xcode's UI is lost at the next `make generate`. Always edit
 > `project.yml`.
 
 ### 7.2 Entitlements

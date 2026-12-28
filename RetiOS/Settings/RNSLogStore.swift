@@ -78,31 +78,18 @@ private final class RNSLogBuffer: @unchecked Sendable {
 
 /// Captures RNS log output and exposes it to SwiftUI.
 ///
-/// Installs itself as `Reticulum.logHandler` on init. Note the handler is only
-/// invoked for messages that already passed `Reticulum.log`'s level filter
-/// (`guard level <= globalLogLevel`)—it does NOT see everything.
-/// Persists the chosen log level to UserDefaults so the setting survives relaunches.
+/// Installs itself as `Reticulum.logHandler`, which only sees messages that pass `Reticulum.log`'s
+/// level filter. Saves the chosen log level to UserDefaults.
 ///
-/// Log lines are coalesced rather than published one-by-one: `Reticulum.log` is
-/// called from transport threads and, at the `.debug`/`.extreme` levels this app
-/// exposes in Settings, fires **per packet**. Publishing each line individually
-/// meant one main-actor `Task` hop plus one `objectWillChange` (and so a re-render
-/// of every observing view) per log line, which made raising the log level enough
-/// to saturate the main actor. Now a burst collapses into one batched append.
-/// `@Observable` (not `ObservableObject`) is load-bearing here, not stylistic.
-/// `ObservableObject` invalidates EVERY view holding the object on ANY
-/// `@Published` change—so appending a log line re-rendered `SettingsView`,
-/// which observes this store purely to read `logLevel` for one Picker. Settings
-/// (and every submenu and text field under it) therefore re-rendered on every
-/// RNS log line. `@Observable` tracks per-property, established by what each
-/// `body` actually reads: `LogsView` reads `entries` and still updates, while
-/// `SettingsView` reads only `logLevel` and no longer re-renders on log traffic.
+/// `Reticulum.log` can fire for every packet, from transport threads, so lines are collected and
+/// published in batches. `@Observable` matters too: it tracks each property, so `SettingsView`,
+/// which only reads `logLevel`, doesn't re-render on log traffic.
 @MainActor
 @Observable
 final class RNSLogStore {
   static let maxEntries = 500
   private static let logLevelKey = "rnsLogLevel"
-  /// Coalescing window—short enough to feel live in the Logs screen.
+  /// Coalescing window: short enough to feel live in the Logs screen.
   nonisolated private static let flushInterval: TimeInterval = 0.25
 
   private(set) var entries: [RNSLogEntry] = []
@@ -141,7 +128,7 @@ final class RNSLogStore {
     entries.removeAll()
   }
 
-  /// Appends a whole batch in one mutation—a single `objectWillChange`
+  /// Appends a whole batch in one mutation, a single `objectWillChange`
   /// regardless of how many lines arrived in the window.
   private func flush() {
     let batch = buffer.drain()

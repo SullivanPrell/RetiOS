@@ -12,7 +12,7 @@ import XCTest
 
 @testable import RetiOS
 
-/// Covers the pure, CoreBluetooth-free half of connection arbitration—nonce
+/// Covers the pure, CoreBluetooth-free half of connection arbitration, nonce
 /// generation and the comparison that decides who dials out.
 ///
 /// The
@@ -54,11 +54,10 @@ final class CoreBluetoothMeshTransportArbitrationTests: XCTestCase {
   }
 
   func testTieDefersOnBothSides() {
-    // Identical nonces (astronomically unlikely at 24 bits, but not
-    // impossible) must not make both sides connect—that's the exact
-    // mutual cross-connect deadlock arbitration exists to prevent.
-    // Deferring on both sides is safe: `deferralTimeout`'s self-heal
-    // promotes one side automatically.
+    // Identical nonces (astronomically unlikely at 24 bits, but not impossible)
+    // must not make both sides connect. That's the exact mutual cross-connect
+    // deadlock arbitration exists to prevent. Deferring on both sides is safe:
+    // `deferralTimeout`'s self-heal promotes one side automatically.
     XCTAssertEqual(
       CoreBluetoothMeshTransport.arbitrationDecision(ourNonce: "abcdef", peerNonce: "abcdef"),
       .defer

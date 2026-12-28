@@ -17,8 +17,8 @@ import XCTest
 /// this lexer happened to produce.
 ///
 /// Where the parser's behaviour is surprising
-/// the test says so—those are the cases where a "cleanup" of the lexer would
-/// silently desync the editor from the renderer.
+/// the test says so, because there a "cleanup" of the lexer would desync the
+/// editor from the renderer.
 final class MicronSyntaxTests: XCTestCase {
 
   // MARK: - Helpers
@@ -48,8 +48,8 @@ final class MicronSyntaxTests: XCTestCase {
     }
   }
 
-  /// Substring covered by the nth token—proves the ranges are usable, not
-  /// merely self-consistent.
+  /// Substring covered by the nth token, which proves the ranges are usable,
+  /// not only self-consistent.
   private func slice(_ text: String, _ index: Int) -> String {
     let token = MicronSyntax.tokens(in: text)[index]
     guard let range = Range(token.range, in: text) else { return "<invalid>" }
@@ -117,11 +117,9 @@ final class MicronSyntaxTests: XCTestCase {
 
   func testHeadingContainingFieldOpenerLosesHeadingStatusEntirely() {
     // `first == ">" && line.contains("`<")` drops the whole ">" run and
-    // re-treats the line as ordinary. The markers render as nothing—but
-    // they still get a token, `.droppedHeadingMarker`, so the editor can
-    // mark them as non-rendering and the linter can warn. Without it a
-    // heading that works and one that silently does not were identical on
-    // screen and both reported "No issues".
+    // re-treats the line as ordinary. The markers render as nothing, but they
+    // still get a token, `.droppedHeadingMarker`, so the editor can mark them
+    // as non-rendering and the linter can warn.
     assertTokens(
       ">`<name`data>",
       [
@@ -176,8 +174,8 @@ final class MicronSyntaxTests: XCTestCase {
   }
 
   func testLiteralFenceMustBeTheEntireLine() {
-    // "`= " is not a fence; it is a backtick followed by the command "=",
-    // which `makeOutput` does not implement—so it is silently deleted.
+    // "`= " is not a fence; it is a backtick followed by the command "=", which
+    // `makeOutput` does not implement, so it is silently deleted.
     assertTokens("`= \nfoo", [(.unknownCommand, 0, 2)])
   }
 
@@ -215,8 +213,8 @@ final class MicronSyntaxTests: XCTestCase {
   }
 
   func testTableFenceIsAnyLineStartingWithBacktickT() {
-    // The align/width parse is lenient (`Int(rest)` simply fails), so junk
-    // after "`t" does not stop it being a fence.
+    // The align/width parse is lenient (`Int(rest)` fails), so junk after "`t"
+    // does not stop it being a fence.
     assertTokens(
       "`tzzz\nrow\n`t",
       [
@@ -253,7 +251,7 @@ final class MicronSyntaxTests: XCTestCase {
 
   func testLiteralFenceWinsInsideTableMode() {
     // The fence comparison is the very first thing parseLine does, ahead of
-    // table buffering—so "`=" opens literal mode even mid-table.
+    // table buffering, so "`=" opens literal mode even mid-table.
     assertTokens(
       "`t\n`=\nrow\n`=\n`t",
       [
@@ -365,7 +363,7 @@ final class MicronSyntaxTests: XCTestCase {
   }
 
   func testColourWithTooFewCharactersDropsTheCommandOnly() {
-    // "`F12": neither branch fits, so the switch falls through—the "`F"
+    // "`F12": neither branch fits, so the switch falls through: the "`F"
     // vanishes and "12" renders as text.
     assertTokens("`F12", [(.colorTag, 0, 2)])
   }
@@ -378,15 +376,9 @@ final class MicronSyntaxTests: XCTestCase {
   }
 
   func testAnchorWithEmptyNameResumesAtTheVeryNextCharacter() {
-    // The anchor branch `continue`s without the loop's i += 1, so the
-    // character that ended the name is re-read in text mode.
-    //
-    // The terminator has to be something that PRODUCES A TOKEN, or the test
-    // cannot fail: with a plain "!" the expected output is `[.anchor]`
-    // whether the character is re-read or swallowed, so changing
-    // `index = end; continue` to `index = end + 1`—desyncing the lexer
-    // from the parser—would still pass. A backtick command does produce
-    // one.
+    // The anchor branch continues without the loop's `i += 1`, so the character that ended the name
+    // is read again. The terminator must produce a token, such as a backtick command: with a plain
+    // "!" the test would pass either way.
     assertTokens("`:`!x", [(.anchor, 0, 2), (.styleTag, 2, 2)])
     assertTokens("`:!x", [(.anchor, 0, 2)])
   }
@@ -620,10 +612,10 @@ final class MicronSyntaxTests: XCTestCase {
   }
 
   func testCarriageReturnsAreNotLineBreaks() {
-    // Faithfulness, not politeness: "\r\n" is a single grapheme cluster, so
-    // `split(separator: "\n")` in MicronParser does not break on it and the
-    // whole CRLF document is one line. A lexer that split on CRLF would
-    // highlight lines the renderer never produces.
+    // "\r\n" is a single grapheme cluster, so `split(separator: "\n")` in
+    // MicronParser does not break on it and the whole CRLF document is one
+    // line. A lexer that split on CRLF would highlight lines the renderer never
+    // produces.
     assertTokens("# c\r\n`!", [(.comment, 0, 7)])
   }
 

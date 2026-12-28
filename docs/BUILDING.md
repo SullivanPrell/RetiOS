@@ -30,7 +30,7 @@ files.
 > 1. It copies the committed `./Package.resolved` into
 >    `RetiOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`, so Xcode and
 >    `xcodebuild` resolve the exact package versions CI builds against instead of
->    whatever "latest" happens to be. (The generated project is gitignored, so the
+>    the latest ones. (The generated project is gitignored, so the
 >    canonical lockfile lives at the repo root.)
 > 2. It exports `DEVELOPMENT_TEAM` for XcodeGen's `${DEVELOPMENT_TEAM}`
 >    substitution. See [Signing](#4-signing).
@@ -71,7 +71,7 @@ build produces no `Runestone.build` intermediate. Two consequences:
 
 - Every `Runestone` symbol in app code must sit behind `#if os(iOS)`. See the
   header comment in `RetiOS/NomadNet/MicronSourceEditor.swift`.
-- Verify this behaviour again after an XcodeGen upgrade, because it isn't a
+- Verify this behavior again after an XcodeGen upgrade, because it isn't a
   documented guarantee.
 
 ### Developing the whole stack locally
@@ -105,8 +105,8 @@ over the file. With neither set, the team is empty and only Simulator builds wor
 
 > **Don't set the team in Xcode's UI alone.** Xcode writes it to
 > `project.pbxproj`, which is gitignored and rewritten wholesale by every
-> `xcodegen generate`. The next regeneration silently reverts signing to
-> blank, and the following device/Mac build fails with *"Signing for RetiOS
+> `xcodegen generate`. The next regeneration resets signing to
+> blank without a warning, and the following device/Mac build fails with *"Signing for RetiOS
 > requires a development team"*. A team in `.xcode-team` survives regeneration.
 
 Full certificate / provisioning / TestFlight / App Store walkthrough:
@@ -132,7 +132,7 @@ make uitest  # XCUITest suite
 ```
 
 `make ci` resolves with `-onlyUsePackageVersionsFromResolvedFile`, so a stale or
-drifting lockfile fails loudly instead of silently upgrading.
+drifting lockfile fails the build instead of upgrading.
 
 See [docs/TESTING.md](TESTING.md) for the per-platform behavior matrix and the
 manual QA checklist.

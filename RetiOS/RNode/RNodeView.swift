@@ -12,9 +12,7 @@ import ReticulumSwift
 import SwiftUI
 
 struct RNodeView: View {
-  // App-scoped, not `@State`—see the ownership note in `RetiOSApp`. A
-  // view-scoped controller left a dead `RNodeInterface` registered with
-  // Transport forever once the user navigated away.
+  // App-scoped, not `@State`; see `RetiOSApp`.
   @Environment(RNodeScannerController.self) private var scanner
 
   // No default frequency: the legal band depends on where the user is.
@@ -45,18 +43,12 @@ struct RNodeView: View {
     }
     .rnsScreenBackground()
     .navigationTitle("RNode (BLE)")
-    // Inline title (flush, no large-title dead space)—matches the other
-    // pushed detail screens (Interfaces, Logs, Identity).
+    // Inline title (flush, no large-title dead space). Matches the other pushed
+    // detail screens (Interfaces, Logs, Identity).
     .rnsInlineNavigationTitle()
     .toolbar { scanToolbar }
-    // `setup` / `onInterfacesChanged` are wired once in `RetiOSApp`, not
-    // here—this view no longer owns the controller's lifetime.
-    //
-    // Scanning still stops on the way out: it is per-visit work (the device
-    // list is only meaningful while this screen is visible) and it keeps the
-    // BLE radio from scanning in the background. It deliberately does NOT
-    // disconnect—an established RNode link is the user's radio, and must
-    // survive them navigating elsewhere in the app.
+    // Stop scanning on the way out, since the device list only matters here. Don't disconnect: an
+    // established RNode link must survive navigation.
     .onDisappear {
       scanner.stopScanning()
     }
@@ -330,7 +322,7 @@ private struct DeviceRow: View {
       }
     }
     .frame(width: 18)
-    // The bars are purely visual—expose signal strength to VoiceOver.
+    // The bars are purely visual: expose signal strength to VoiceOver.
     .accessibilityElement()
     .accessibilityLabel("Signal strength")
     .accessibilityValue("\(bars) of 3 bars, \(rssi) dBm")

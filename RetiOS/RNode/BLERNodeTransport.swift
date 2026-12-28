@@ -17,9 +17,9 @@ import ReticulumSwift
 /// CoreBluetooth implementation of RNodeTransport using the Nordic UART Service (NUS).
 ///
 /// GATT layout:
-///   Service  6E400001—Nordic UART
-///     RX char 6E400002—write (phone → RNode)
-///     TX char 6E400003—notify (RNode → phone)
+///   Service  6E400001: Nordic UART
+///     RX char 6E400002: write (phone → RNode)
+///     TX char 6E400003: notify (RNode → phone)
 ///
 /// write() chunks outbound data to the peripheral's negotiated MTU so BLE
 /// packet boundaries don't truncate KISS frames. Incoming notifications
@@ -34,14 +34,10 @@ final class BLERNodeTransport: NSObject {
   // RNodeTransport requirement
   var byteHandler: (@Sendable (Data) -> Void)?
 
-  /// RNodeTransport requirement: the interface's device-loss surface.
+  /// Reports device loss to the interface.
   ///
-  /// Required by the protocol rather than defaulted, because a transport that cannot report
-  /// loss leaves its interface Up over a dead radio forever (`bugs/058`). CoreBluetooth
-  /// already delivers the signal—a write attempted on a disconnected peripheral, or a
-  /// notify that fails—so this is a matter of forwarding what the framework says instead of
-  /// dropping it. `RNodeInterface` reacts by going offline and redialling, which is what the
-  /// scanner previously did by hand for disconnects it happened to observe.
+  /// The protocol requires it, because an interface whose transport can't report loss stays Up over
+  /// a dead radio. `RNodeInterface` reacts by going offline and redialing.
   var onTransportError: (@Sendable (Error) -> Void)?
 
   private let peripheral: CBPeripheral

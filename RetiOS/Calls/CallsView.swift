@@ -35,9 +35,9 @@ struct CallsView: View {
         }
       }
       .rnsCanvasBackground()
-      // Flush pinned title (no large-title dead space)—matches the
-      // Messages tab. The New Call action moves from the nav-bar toolbar
-      // into the pinned header's trailing slot.
+      // Flush pinned title (no large-title dead space). Matches the Messages
+      // tab. The New Call action moves from the nav-bar toolbar into the pinned
+      // header's trailing slot.
       .rnsPinnedTitle("Calls") {
         Button(action: { showNewCall = true }) {
           Image(systemName: "phone.badge.plus")
@@ -56,8 +56,8 @@ struct CallsView: View {
         default: return nil
         }
       }
-      // Menu-bar "File ▸ New Call" (⌘⇧C). Only when idle—matches the
-      // toolbar button's disabled state.
+      // Menu-bar "File ▸ New Call" (⌘⇧C). Only when idle. Matches the toolbar
+      // button's disabled state.
       .onChange(of: notifs.requestNewCall) { _, _ in
         if calls.callState == .idle { showNewCall = true }
       }
@@ -192,10 +192,10 @@ struct CallsView: View {
               .font(.title)
               .frame(width: 64, height: 64)
               // `.quaternary` is the native, cross-platform fill for an
-              // inactive control—a translucent neutral that stays visible
-              // on ANY background in both Light and Dark. (Grouped-tertiary
-              // matched the grouped call screen exactly in Light, making the
-              // circle invisible; plain `Color(.systemGray5)` is UIKit-only.)
+              // inactive control, a translucent neutral that stays visible on
+              // ANY background in both Light and Dark. (Grouped-tertiary would
+              // match the grouped call screen in Light and hide the circle;
+              // plain `Color(.systemGray5)` is UIKit-only.)
               .background(
                 calls.isMuted
                   ? AnyShapeStyle(Color.rnsWarning)
@@ -399,22 +399,13 @@ private struct CallRecordRow: View {
 
 // MARK: - Call hash → contact resolution
 
-/// Maps a hash surfaced by `CallsController` onto the `lxmf.delivery` hash that
-/// `PeerEntity.destinationHash` stores, so the other party can be saved as a
-/// contact.
+/// Maps a hash from `CallsController` to the `lxmf.delivery` hash that `PeerEntity.destinationHash`
+/// stores, so the other party can be saved as a contact.
 ///
-/// **An LXST call hash isn't a contact hash.** Two different 16-byte
-/// namespaces show up in this tab, both derived from the same remote Identity but
-/// not interchangeable:
-///
-///   * `lxst.telephony` destination hashes—what LXST announces carry, and what
-///     `LXSTPeer.destinationHash`, an inbound ring, and an outbound dial from
-///     the peers list hold.
-///   * `lxmf.delivery` destination hashes—the only thing `PeerEntity` accepts.
-///
-/// Writing a call hash straight into a `PeerEntity` would mint a contact whose
-/// address routes nowhere and whose messages could never be delivered, so every
-/// contact action here resolves first and is simply unavailable when it cannot.
+/// An LXST call hash isn't a contact hash. Both derive from the same remote identity, but
+/// `lxst.telephony` hashes come from LXST announces, inbound rings and dials, and `PeerEntity`
+/// accepts only `lxmf.delivery` hashes. A contact saved under a call hash could never receive a
+/// message, so every contact action resolves first and isn't offered when that fails.
 enum CallPeerResolver {
   /// The remote party's `lxmf.delivery` destination hash (hex), or nil when the
   /// link to a real Identity cannot be proven.
@@ -428,19 +419,13 @@ enum CallPeerResolver {
     forCallHash hash: Data,
     liveIdentity: Identity? = nil
   ) -> String? {
-    // Case 0—a call is on the line, so the link handshake has already
-    // proven the remote public key. This is the ONLY branch that works for
-    // an inbound call from a peer that hasn't announced LXST this session,
-    // which is precisely the caller a user most wants to save: their call
-    // hash doesn't recall.
+    // Case 0: a call is on the line, so the link handshake has proven the remote public key. It's
+    // the only branch that works for an inbound call from a peer that hasn't announced LXST this
+    // session, because that call hash doesn't recall.
     //
-    // This branch alone falls back to the unproven derivation. The other
-    // case requires an announce of the delivery destination (see
-    // `announcedDeliveryHash`), because it fires passively while a list is
-    // on screen. Here the identity is cryptographically verified and the
-    // user has explicitly asked to save this caller, so deriving their
-    // address is warranted even though whether they run LXMF at all is not yet
-    // knowable.
+    // Only this branch derives the address without an announce (see `announcedDeliveryHash`). The
+    // user explicitly asked to save a caller whose identity is verified, though whether they run
+    // LXMF isn't known yet.
     if let liveIdentity {
       return announcedDeliveryHash(for: liveIdentity)?.hexString
         ?? Destination.hash(
@@ -452,11 +437,11 @@ enum CallPeerResolver {
 
     guard !hash.isEmpty else { return nil }
 
-    // Case A—`hash` is a destination hash heard in an announce (an LXST
-    // peer row, an inbound ring, or a hash dialled from Peers / New Call).
-    // Recall hands back the remote Identity and the delivery address follows
-    // from it. This is the same derivation `hasLXSTCallPath` performs, run the
-    // other way round.
+    // Case A: `hash` is a destination hash heard in an announce (an LXST peer
+    // row, an inbound ring, or a hash dialled from Peers / New Call). Recall
+    // hands back the remote Identity and the delivery address follows from it.
+    // This is the same derivation `hasLXSTCallPath` performs, run the other way
+    // round.
     guard let identity = Identity.recall(destinationHash: hash) else { return nil }
     return announcedDeliveryHash(for: identity)?.hexString
   }
@@ -483,19 +468,10 @@ enum CallPeerResolver {
     }
   }
 
-  /// The identity's `lxmf.delivery` hash, but only if that destination has
-  /// actually been announced.
+  /// The identity's `lxmf.delivery` hash, but only if that destination has announced.
   ///
-  /// The derivation itself always succeeds—a destination hash is a pure
-  /// function of the identity and the name—so returning it unconditionally
-  /// mints an address for a node that may serve no LXMF at all. `rnphone`
-  /// (LXST's own console entry point) is exactly that: it constructs only an
-  /// `lxst.telephony` destination and never imports LXMF. Saving one of those
-  /// as a contact produced a permanent row in Messages ▸ Contacts for an
-  /// address nothing on the network answers, and neither list offers a delete.
-  ///
-  /// Recalling the derived hash is the proof: it succeeds only if that exact
-  /// destination was announced and ingested.
+  /// Deriving the hash always succeeds, even for a node that serves no LXMF, such as `rnphone`.
+  /// Recalling the derived hash proves that the destination announced.
   private static func announcedDeliveryHash(for identity: Identity) -> Data? {
     let derived = Destination.hash(
       identity: identity,
@@ -515,9 +491,9 @@ private func saveCallPeerAsContact(lxmfHex: String, in context: ModelContext) {
   if let existing = try? context.fetch(descriptor).first {
     existing.isContact = true
   } else {
-    // No row yet: the peer announced LXST but never LXMF. The delivery hash
-    // was still derived from their real Identity, so this is their address—it
-    // just has not been heard announced yet.
+    // No row yet: the peer announced LXST but never LXMF. The delivery hash was
+    // still derived from their real Identity, so this is their address. It just
+    // has not been heard announced yet.
     context.insert(PeerEntity(destinationHash: lxmfHex, isContact: true))
   }
   try? context.save()
@@ -527,8 +503,7 @@ private func saveCallPeerAsContact(lxmfHex: String, in context: ModelContext) {
 /// connected screens.
 ///
 /// Renders nothing at all when the remote party cannot be resolved to an LXMF
-/// delivery address (see `CallPeerResolver`)—an inert or lying button would be
-/// worse than no button.
+/// delivery address (see `CallPeerResolver`).
 private struct CallContactAction: View {
   @Environment(\.modelContext) private var context
   /// Live row for the resolved peer, so the label flips the moment it is saved.
@@ -540,10 +515,10 @@ private struct CallContactAction: View {
   ///
   /// - Parameters:
   ///   - callHash: the call's own destination hash.
-  ///   - liveIdentity: the remote party's handshake-verified
-  ///     `Identity` when a call is on the line. Without it an inbound call from
-  ///     a peer that has not announced this session resolves to
-  ///     nothing—and an unknown caller is exactly the one worth saving.
+  ///   - liveIdentity: the remote party's handshake-verified `Identity` when a
+  ///     call is on the line. Without it an inbound call from a peer that has
+  ///     not announced this session resolves to nothing, and an unknown caller
+  ///     is the one worth saving.
   init(callHash: Data, liveIdentity: Identity? = nil) {
     let hex = CallPeerResolver.lxmfDeliveryHex(
       forCallHash: callHash, liveIdentity: liveIdentity)
@@ -582,8 +557,8 @@ private struct CallContactAction: View {
 
 /// An LXST peer paired with the LXMF peer record it resolves to.
 ///
-/// `LXSTPeer` carries no name—only a `lxst.telephony` hash and a last-seen
-/// date—so the display name and contact state both come from the resolved
+/// `LXSTPeer` carries no name (only a `lxst.telephony` hash and a last-seen
+/// date), so the display name and contact state both come from the resolved
 /// `PeerEntity`, and search matches against it.
 private struct ResolvedCallPeer: Identifiable {
   let peer: LXSTPeer

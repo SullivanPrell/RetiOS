@@ -14,7 +14,7 @@ import XCTest
 
 @testable import RetiOS
 
-/// The extension's router and the files the app reads (RI-09 phase 2).
+/// The extension's router and the files the app reads.
 final class BackgroundMessagingTests: XCTestCase {
   private var container: URL!
   private var paths: BackgroundMessaging.Paths!

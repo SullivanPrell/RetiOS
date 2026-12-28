@@ -12,42 +12,22 @@ import Foundation
 
 /// A source-range lexer and linter for Micron markup.
 ///
-/// `NomadNet.MicronParser.parse` already understands Micron perfectly well, but it
-/// returns `[MicronNode]` and **no node carries a source offset**. An editor needs
-/// the opposite of an AST: it needs to know that *these UTF-16 units* are a link
-/// URL. So this file re-walks the same grammar and emits ranges instead of nodes.
+/// `NomadNet.MicronParser.parse` returns nodes with no source offsets, and an editor needs ranges.
+/// So this walks the same grammar and emits UTF-16 ranges. Each branch that isn't obvious cites the
+/// `MicronParser.swift` behavior it mirrors: update both together.
 ///
-/// That makes it a second implementation of one grammar, which is a maintenance
-/// hazard—so every non-obvious branch below cites the exact behaviour in
-/// `MicronParser.swift` it is mirroring. When the parser changes, these comments
-/// are the diff list.
-///
-/// Two things worth knowing before reading further:
-///
-/// 1. **The parser's header doc is wrong about the escape prefix.** It claims a
-///    leading `\` makes "the remainder rendered literally (no further markup)".
-///    It does not: `makeOutput` starts with `var escape = preEscape`, and the
-///    very first character processed clears `escape` whatever it is. So a leading
-///    backslash escapes exactly *one* character—the first—and the rest of the
-///    line is parsed for tags as normal.
-///
-/// 2. **Only literal mode and table mode change tokenization.** The style
-///    toggles (bold/italic/underline/color/alignment) bleed across lines, but
-///    they never affect what is or isn't a token, so this lexer ignores them
-///    entirely. `MicronLinter` runs its own tiny pass for the one rule that does
-///    need them (a toggle left open at EOF).
+/// - A leading `\` escapes one character, not the whole line. `makeOutput` starts with `escape =
+///   preEscape`, and the first character clears it.
+/// - Only literal mode and table mode change the tokens. Style toggles carry across lines but don't
+///   affect what a token is, so the lexer ignores them. `MicronLinter` tracks them for its rule
+///   about a toggle left open at the end of the file.
 
 // MARK: - Tokens
 
-/// Lexical classes an editor cares about.
+/// Lexical classes an editor cares about: ranges to color, not `MicronNode` semantics.
 ///
-/// Deliberately *not* a mirror of
-/// `MicronNode`—these are ranges to color, not semantics to render.
-///
-/// Note there is no `text` case: ordinary body text produces no token at all.
-/// `headingText` exists only because heading content is worth coloring as a
-/// unit, and heading content is itself tag-parsed (`parseLine` runs it through
-/// `makeOutput`), so it arrives as runs interleaved with real tags.
+/// Ordinary body text produces no token. `headingText` exists because heading content is worth
+/// coloring as a unit. Headings can contain tags, so it arrives as runs between them.
 enum MicronTokenKind: String, CaseIterable, Sendable {
   case comment, escape
   case literalFence, literalBody
@@ -61,7 +41,7 @@ enum MicronTokenKind: String, CaseIterable, Sendable {
   case unknownCommand
   /// A ">" run on a line that also contains a form field. The parser drops it
   /// and renders the line as body text, so it is markup the author wrote that
-  /// produces nothing—distinct from `headingMarker`, which does work.
+  /// produces nothing, unlike `headingMarker`.
   case droppedHeadingMarker
 }
 
@@ -92,16 +72,10 @@ struct MicronDiagnostic: Equatable, Sendable {
   let message: String
 }
 
-/// A small, opinionated set of lints.
+/// A small set of lints for markup that the parser drops or changes without an error.
 ///
-/// The bar for inclusion is that the parser
-/// *silently* does something other than what the author wrote—Micron has no
-/// error reporting of its own, so a mistyped tag just vanishes from the page and
-/// the author is left staring at a hole. Each message therefore says what
-/// happens, not merely that something is wrong.
-///
-/// Severity is `error` when author content is discarded or swallowed, `warning`
-/// when only the tag itself is lost or degraded.
+/// Each message says what happens to the page. Severity is `error` when author content is lost, and
+/// `warning` when only the tag is.
 enum MicronLinter {
   static func diagnostics(in text: String) -> [MicronDiagnostic] {
     let result = MicronScanner.scan(text, collectDiagnostics: true)
@@ -118,12 +92,12 @@ enum MicronLinter {
     }
   }
 
-  /// The one rule that needs formatting state the lexer deliberately throws away.
+  /// The one rule that needs the formatting state the lexer throws away.
   ///
-  /// `ParseState.bold/underline/italic` are toggles that persist across lines
-  /// for the whole document—nothing resets them at end of line, end of
-  /// section or end of heading. Only `` `` `` (`resetFormatting`) clears them.
-  /// So an unmatched `` `! `` doesn't bold a word, it bolds the rest of the page.
+  /// `ParseState.bold/underline/italic` are toggles that persist across lines for
+  /// the whole document. Nothing resets them at end of line, end of section or
+  /// end of heading. Only `` `` `` (`resetFormatting`) clears them. So an
+  /// unmatched `` `! `` doesn't bold a word, it bolds the rest of the page.
   private static func openStyleDiagnostics(
     in text: String,
     result: MicronScanner.Result
@@ -175,8 +149,8 @@ enum MicronLinter {
 /// The single state machine behind both `MicronSyntax.tokens` and
 /// `MicronLinter.diagnostics`.
 ///
-/// They must agree—a token stream that says
-/// "field" where the linter says "not a field" is worse than either alone—so
+/// They must agree (a token stream that says
+/// "field" where the linter says "not a field" is worse than either alone), so
 /// there is exactly one walk of the document and the two public entry points are
 /// thin projections of its result.
 private struct MicronScanner {
@@ -201,12 +175,12 @@ private struct MicronScanner {
 
   /// Characters, not UTF-16 units: the parser indexes `Array(line)` and its
   /// bounds checks (`i + 7 < line.count`) are in those units, so any other
-  /// indexing would silently disagree with it on non-ASCII input.
+  /// indexing would disagree with it on non-ASCII input.
   private let chars: [Character]
   /// `offsets[i]` is the UTF-16 offset of `chars[i]`; `offsets[count]` is the end.
   ///
-  /// This is what keeps an emoji earlier in the document from shifting every
-  /// range after it.
+  /// This keeps an emoji earlier in the document from shifting every range
+  /// after it.
   private let offsets: [Int]
   /// Diagnostic messages are string interpolation on a hot path (`tokens(in:)`
   /// runs on every keystroke), so they are `@autoclosure`d behind this flag.
@@ -249,9 +223,9 @@ private struct MicronScanner {
     // Line splitting matches `MicronParser.parse`, which does
     // `split(separator: "\n", omittingEmptySubsequences: false)` over
     // *Characters*. Trap: "\r\n" is a single grapheme cluster and is not
-    // equal to "\n", so a CRLF document is one enormous line to the parser
-    //—and therefore to this lexer. Reproducing that is the point; a lexer that
-    // helpfully split on CRLF would highlight lines the renderer never sees.
+    // equal to "\n", so a CRLF document is one enormous line to the parser,
+    // and therefore to this lexer. This reproduces that, because a lexer that
+    // split on CRLF would highlight lines the renderer never sees.
     var lineStart = 0
     var index = 0
     while index <= chars.count {
@@ -271,8 +245,8 @@ private struct MicronScanner {
           + "document renders verbatim, tags and all. Add a closing `= line.")
     }
     if let fence = tableFence {
-      // `parse()` flushes `tableBuffer` at EOF, so the rows do render—but
-      // as table cells, not as markup.
+      // `parse()` flushes `tableBuffer` at EOF, so the rows do render, but as
+      // table cells, not as markup.
       diagnose(
         .error, fence.range, line: fence.line,
         "Table is never closed — every line to the end of the document "
@@ -301,7 +275,7 @@ private struct MicronScanner {
       return
     }
 
-    // 2. Literal body—no tag recognition at all.
+    // 2. Literal body: no tag recognition at all.
     if literal {
       emit(.literalBody, lo, hi)
       return
@@ -332,15 +306,10 @@ private struct MicronScanner {
       work = lo + 1
       preEscape = true
     } else if chars[lo] == ">", containsFieldOpener(lo, hi) {
-      // `parseLine`: a heading line that also contains "`<" loses heading
-      // status entirely—the whole run of ">" is dropped and the rest is
-      // parsed as an ordinary line.
-      //
-      // Worth a diagnostic even though nothing the author typed is lost:
-      // the heading silently is not a heading, and the editor's own
-      // palette builds this exact line (tap Heading, then Insert Field,
-      // both of which append to the current line). Emitted as .nonContent
-      // so the dropped ">" run is also visibly marked as not rendering.
+      // `parseLine`: a heading line that also contains "`<" isn't a heading. The parser drops the
+      // run of ">" and reads the rest as an ordinary line. The editor's own palette can build this
+      // line (Heading, then Insert Field). Emitted as .nonContent, so the dropped run is marked as
+      // not rendering.
       let markerStart = work
       while work < hi, chars[work] == ">" { work += 1 }
       if work > markerStart {
@@ -354,10 +323,10 @@ private struct MicronScanner {
     }
     guard work < hi else { return }
 
-    // 5. Table fence: `hasPrefix("`t")` and nothing more. The align
-    //    character and width are parsed leniently (`Int(rest)` failing just
-    //    means "no width"), so "`tzzz" is still a fence. Note this is
-    //    checked on the *escaped* line, which is why "\`t" toggles too.
+    // 5. Table fence: `hasPrefix("`t")` and nothing more. The align character
+    //    and width are parsed leniently (`Int(rest)` failing just means "no
+    //    width"), so "`tzzz" is still a fence. This is checked on the *escaped*
+    //    line, so "\`t" toggles too.
     if work + 1 < hi, chars[work] == "`", chars[work + 1] == "t" {
       emit(.tableFence, work, hi)
       table.toggle()
@@ -449,9 +418,8 @@ private struct MicronScanner {
 
   /// Mirrors `MicronParser.makeOutput`.
   ///
-  /// Index arithmetic is kept identical to
-  /// the parser's (`i += 7; i += 1` and friends) because the off-by-ones there
-  /// are exactly what decides which characters survive into the page.
+  /// Keep the index arithmetic identical to the parser's (`i += 7; i += 1`): it decides which
+  /// characters reach the page.
   ///
   /// - Parameters:
   ///   - lo: first index of the range to scan.
@@ -602,8 +570,8 @@ private struct MicronScanner {
           }
 
         default:
-          // Anything else after a backtick is consumed and produces
-          // nothing—both characters simply disappear from the page.
+          // Anything else after a backtick is consumed and produces nothing, so
+          // both characters disappear from the page.
           emit(.unknownCommand, tagStart, index + 1)
           diagnose(
             .warning, tagStart, index + 1,
@@ -737,11 +705,11 @@ private struct MicronScanner {
     let characters = Array(hex)
     guard characters.count == 3 else { return false }
     if characters[0] == "g" { return UInt8(String(characters[1...2])) != nil }
-    // ASCII-only. `Character.isHexDigit` is Unicode-wide and returns true
-    // for the fullwidth forms U+FF10…, which a CJK IME produces—but the
-    // parser validates with `UInt8(_:radix: 16)`, which is strictly ASCII
-    // and returns nil for them. Accepting them here meant a color tag that
-    // silently does nothing passed the lint as valid.
+    // ASCII-only. `Character.isHexDigit` is Unicode-wide and returns true for
+    // the fullwidth forms U+FF10…, which a CJK IME produces, but the parser
+    // validates with `UInt8(_:radix: 16)`, which is strictly ASCII and returns
+    // nil for them. Accepting them here would pass a color tag that does
+    // nothing.
     return characters.allSatisfy { $0.isASCII && $0.isHexDigit }
   }
 

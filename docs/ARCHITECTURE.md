@@ -50,11 +50,12 @@ RetiOS/
 ├── Interfaces/     Interface management + interface directory
 ├── Network/        Path table, announces, ping, network visualizer
 ├── Identity/       Identity detail + Keychain integration
-├── Destinations/   Peers / address book
 ├── Settings/       Settings, logs, propagation-node sync
 ├── Yggdrasil/      YggdrasilConfig + YggdrasilVPNManager (drives YggdrasilTunnel/)
 ├── Data/           SwiftData entities, PersistenceController, announce ingest
-├── Design/         RNSBrand — the design system (row/list/background modifiers,
+├── Shared/         Code the app and the YggdrasilTunnel extension both compile: shared-instance
+│                   paths, background messaging, held chats, attachments
+├── Design/         RNSBrand, the design system (row/list/background modifiers,
 │                   brand colors, empty states, badges, toolbar placements)
 ├── Views/          RootView (the tab / sidebar shell)
 └── Resources/      Assets, theme, localizations
@@ -91,8 +92,6 @@ The NomadNet tab is a section switcher (`NomadNetContainerView`):
 | Browse | URL bar, history, and the Micron renderer; a star in the URL bar toggles `NomadNodeEntity.isFavorite` for the node being viewed |
 | Peers | Searchable list of announced NomadNet nodes |
 | Favorites | The starred subset of those nodes |
-| RRC | RRC hubs, discovered hubs and chat rooms, via `RRCManager` |
-| Identity | Addresses, QR codes, announce state and the announce interval (`AnnounceSchedule`) |
 | Pages | The `.mu` page library and editor (iOS/iPadOS only) |
 
 ### Micron page authoring (iOS/iPadOS only)
@@ -105,7 +104,7 @@ identifies pages by path relative to the root, not by absolute URL, because the 
 can relocate the root.
 
 The editor (`MicronPageEditorView`) previews with
-`MicronView(nodes: MicronParser.parse(text))`, the same call the Browse
+`MicronView(page: MicronParser.parsePage(text))`, the same call the Browse
 section makes, so the preview can't drift from what a peer sees.
 `MicronSyntax.swift` supplies a source-range lexer and linter for the editor;
 it re-walks the grammar `NomadNetSwift`'s `MicronParser` implements, because that
@@ -121,4 +120,4 @@ and every `Runestone` symbol lives behind `#if os(iOS)`.
 So the whole section is iOS/iPadOS-only. `NomadSection.pages` doesn't exist as an
 enum case on macOS, and the section picker is built from `allCases`, so it can't offer
 a segment that resolves to nothing. `RetiOS/NomadNet/MicronSourceEditor.swift` records
-the full rationale and what closing the gap on macOS would cost.
+what a Mac version would need.

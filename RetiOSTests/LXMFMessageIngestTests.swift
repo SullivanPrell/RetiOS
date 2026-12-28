@@ -74,7 +74,7 @@ final class LXMFMessageIngestTests: XCTestCase {
     let context = ModelContext(container)
     let all = FetchDescriptor<MessageEntity>()
     var polls = 0
-    // 120 s: three flushes on a CI simulator that took 14 s for one (run 2026-12-21).
+    // 120 s, because one flush can take 14 s on a CI simulator and this needs three.
     while try context.fetchCount(all) == 0, polls < 1200 {
       try await Task.sleep(for: .milliseconds(100))
       polls += 1

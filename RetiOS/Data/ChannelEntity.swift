@@ -13,7 +13,8 @@ import SwiftData
 
 /// A NomadNet RRC chat room (hub) that the user has joined or bookmarked.
 ///
-/// Keyed by `channelHash`—the hex-encoded `RRCHub.hubHash` (16 bytes, 32 hex chars).
+/// Keyed by `channelHash`: the hex-encoded `RRCHub.hubHash` (16 bytes, 32 hex
+/// chars).
 @Model
 final class ChannelEntity {
   /// Hub destination hash in hex (32 chars / 16 bytes).

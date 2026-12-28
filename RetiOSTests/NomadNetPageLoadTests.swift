@@ -112,10 +112,8 @@ final class NomadNetPageLoadTests: XCTestCase {
     }
   }
 
-  /// Opening a second node closes the first node's link.
-  ///
-  /// That close marked the new page as superseded, so it arrived and was dropped, and the spinner
-  /// never stopped.
+  /// Opening a second node closes the first node's link, which must not mark the new page as
+  /// superseded.
   func testAPageOnAnotherNodeLoadsTheFirstTime() async throws {
     browser.navigate(to: home(0))
     try await wait("the first node's page") { loaded == [home(0)] }

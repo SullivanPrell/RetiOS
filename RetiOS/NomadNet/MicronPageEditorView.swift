@@ -13,19 +13,11 @@
 import SwiftUI
 import NomadNet
 
-// The Micron page editor: source on one side, the app's real renderer on the
-// other.
+// The Micron page editor: source on one side, the rendered page on the other.
 //
-// iOS/iPadOS only, because `MicronSourceEditor` is—it wraps Runestone, which
-// is UIKit-only. See the header of MicronSourceEditor.swift for the full
-// constraint and for what a Mac version would take.
-//
-// The preview is deliberately `MicronView(page: MicronParser.parsePage(text))`—the
-// parser and renderer the Browse tab uses (NomadNetBrowserView.pageContent). Any
-// other preview would be a second renderer that could disagree with what a peer
-// sees, which is the one thing a page author cannot tolerate. MicronParser is
-// non-throwing and degrades silently on malformed input, so it is safe to run
-// against a half-typed document.
+// iOS and iPadOS only, because `MicronSourceEditor` is. The preview uses the same parser and
+// renderer as the Browse tab, so an author sees what a peer sees. MicronParser never throws, so it
+// can run on a half-typed document.
 struct MicronPageEditorView: View {
   let page: MicronPage
 
@@ -63,11 +55,10 @@ struct MicronPageEditorView: View {
     }
   }
 
-  /// Micron is a terminal markup—NomadNet renders it into a fixed-width
-  /// pane.
+  /// Micron is a terminal markup: NomadNet renders it into a fixed-width pane.
   ///
-  /// Previewing at the device width alone tells the author nothing about
-  /// how the page reads where it is actually read.
+  /// Previewing at the device width alone tells the author nothing about how
+  /// the page reads where it is read.
   enum PreviewWidth: String, CaseIterable, Hashable {
     case fit
     case cols80 = "80"
@@ -82,8 +73,9 @@ struct MicronPageEditorView: View {
     }
   }
 
-  // Re-linting on every keystroke is fine at page scale—a Micron page is a
-  // document a human wrote, not a log file. The pass is linear over the text.
+  // Re-linting on every keystroke is fine at page scale, because a Micron page
+  // is a document a human wrote, not a log file. The pass is linear over the
+  // text.
   private var diagnostics: [MicronDiagnostic] { MicronLinter.diagnostics(in: text) }
 
   var body: some View {
@@ -102,7 +94,7 @@ struct MicronPageEditorView: View {
     .task(id: page.id) { load() }
     .onChange(of: text) { _, _ in scheduleSave() }
     // `onDisappear` covers navigating back, but NOT backgrounding or
-    // termination—iOS calls neither on the way to the app switcher. A
+    // termination: iOS calls neither on the way to the app switcher. A
     // keystroke inside the debounce window would otherwise never reach disk.
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { flush() }
@@ -135,15 +127,11 @@ struct MicronPageEditorView: View {
 
   // MARK: - Content
 
-  /// The editor is ALWAYS mounted, and Preview mode collapses it to zero
-  /// width rather than removing it.
+  /// The editor is always mounted, and Preview mode collapses it to zero width.
   ///
-  /// A `switch` over the mode put `editor` in a different `_ConditionalContent`
-  /// branch per case, which is a different structural identity—so every
-  /// Edit↔Split↔Preview switch deallocated the Runestone `TextView` and built
-  /// a fresh one, dropping the caret, the scroll position, the keyboard and
-  /// the whole undo stack. Keeping one instance in one position is what makes
-  /// mode switching non-destructive.
+  /// A `switch` over the mode would give the editor a different structural identity in each case,
+  /// so every mode change would build a new Runestone `TextView` and lose the caret, the scroll
+  /// position and the undo stack.
   private var content: some View {
     HStack(spacing: 0) {
       editor
@@ -190,9 +178,9 @@ struct MicronPageEditorView: View {
 
   private var preview: some View {
     ScrollView {
-      // Links are inert in preview: following one would mean leaving
-      // the editor mid-edit, and a relative link has no node to
-      // resolve against until the page is actually being served.
+      // Links are inert in preview: following one would mean leaving the editor
+      // mid-edit, and a relative link has no node to resolve against until the
+      // page is served.
       MicronView(
         page: MicronParser.parsePage(text), onLinkTapped: { _, _ in },
         collapsed: $previewCollapsed
@@ -356,13 +344,13 @@ struct MicronPageEditorView: View {
       savedText = text
       loadFailed = false
     } catch {
-      // MUST leave `loadFailed` set. A page that could not be read shows
-      // an empty editor, and autosave would then write that empty string
-      // over a file that still has content—`store.read` throws
-      // `.notUTF8` for any non-UTF-8 file, and the store lists every
-      // regular file in the directory because `.mu` is a convention, not
-      // a requirement. Pointing the root at a real node's storage/pages,
-      // opening such a file and tapping Back destroyed it.
+      // MUST leave `loadFailed` set. A page that could not be read shows an
+      // empty editor, and autosave would then write that empty string over a
+      // file that still has content: `store.read` throws `.notUTF8` for any
+      // non-UTF-8 file, and the store lists every regular file in the directory
+      // because `.mu` is a convention, not a requirement. Pointing the root at
+      // a real node's storage/pages, opening such a file and tapping Back
+      // destroyed it.
       text = ""
       savedText = nil
       loadFailed = true
@@ -379,13 +367,9 @@ struct MicronPageEditorView: View {
 
   /// Debounced autosave.
   ///
-  /// There is no dirty flag and no unsaved-changes dialog:
-  /// this is a file the user is editing in place, and the whole feature is
-  /// worth less if a page they typed is not the page on disk.
-  ///
-  /// The debounce is capped. Restarting the timer on every keystroke means a
-  /// fast typist could go arbitrarily long with nothing on disk; after
-  /// `maxDebounce` from the first unsaved edit, the next keystroke saves.
+  /// The user edits the file in place, so there's no dirty flag and no unsaved-changes dialog. The
+  /// debounce is capped: after `maxDebounce` from the first unsaved edit, the next keystroke saves,
+  /// so a fast typist never goes long with nothing on disk.
   private func scheduleSave() {
     guard canSave else { return }
     let now = Date()
@@ -411,10 +395,8 @@ struct MicronPageEditorView: View {
 
   private func saveNow() {
     guard canSave else { return }
-    // Skip a write that would change nothing. Without this, simply opening
-    // a page wrote it back: `onChange(of: text)` sees the initial "" become
-    // the file's contents and schedules a save, which rewrote the file and
-    // bumped its modification date for a page the user only looked at.
+    // Skip a write that would change nothing. Opening a page also triggers `onChange(of: text)`,
+    // and saving then would bump the file's modification date.
     guard text != savedText else {
       firstUnsavedEdit = nil
       return
@@ -431,10 +413,11 @@ struct MicronPageEditorView: View {
   // MARK: - Insertion
 
   /// Appends at the end of the document. `MicronSourceEditor` does not expose
-  /// the selection range yet—Runestone has one, but plumbing it back out
-  /// through the representable is its own piece of work—so a selection-aware
-  /// wrap is not possible here. `caretBack` is accepted now so callers already
-  /// express intent for when that lands.
+  /// the selection range yet (Runestone has one, but plumbing it back out
+  /// through the representable is its own piece of work), so a selection-aware
+  /// wrap is not possible here.
+  ///
+  /// Callers pass `caretBack`, which nothing uses yet.
   private func insert(_ snippet: String, caretBack: Int = 0) {
     _ = caretBack
     text += snippet
@@ -450,9 +433,7 @@ struct MicronPageEditorView: View {
 
 /// Wraps `MicronLinkSnippet`.
 ///
-/// All markup construction lives in that value type
-/// so it can be unit-tested—as `@State private` fields in here it was
-/// unreachable from a test, and it was wrong (see the `.page` case).
+/// That value type builds all the markup, so tests can reach it.
 struct MicronLinkBuilderSheet: View {
   @Environment(\.dismiss) private var dismiss
   let onInsert: (String) -> Void
@@ -511,7 +492,7 @@ struct MicronLinkBuilderSheet: View {
 
 // MARK: - Field builder
 
-/// Wraps `MicronFieldSnippet`—the one Micron construct nobody remembers.
+/// Wraps `MicronFieldSnippet`: the one Micron construct nobody remembers.
 struct MicronFieldBuilderSheet: View {
   @Environment(\.dismiss) private var dismiss
   let onInsert: (String) -> Void

@@ -65,17 +65,12 @@ struct LXSTPeer: Identifiable {
 
 /// Manages the LXST audio call lifecycle.
 ///
-/// As of the C2 interop fix this is a thin coordinator over LXSTSwift's
-/// `Telephone`, rather than a hand-rolled link flow. `Telephone` owns the
-/// signalling handshake (AVAILABLE → identify → RINGING → CONNECTING →
-/// ESTABLISHED), profile negotiation, and the audio pipeline; it talks to the
-/// `lxst.telephony` destination—the *same* aspect a Python `rnphone`/LXST node
-/// uses—so RetiOS calls now interoperate with Python endpoints. (The previous
-/// implementation used a non-standard `lxst.call` aspect and exchanged no
-/// signalling, so it could only ever call another copy of itself.)
+/// A thin coordinator over LXSTSwift's `Telephone`, which owns the signalling handshake (AVAILABLE
+/// → identify → RINGING → CONNECTING → ESTABLISHED), profile negotiation and the audio pipeline.
+/// `Telephone` talks to the `lxst.telephony` destination, the same aspect Python `rnphone` uses.
 ///
-/// This controller maps `Telephone`'s callbacks onto the `@Published` UI state
-/// and supplies the platform audio backend + microphone-permission gating.
+/// This controller maps `Telephone`'s callbacks onto the UI state, and supplies the platform audio
+/// backend and the microphone permission.
 @MainActor
 @Observable
 final class CallsController {
@@ -125,7 +120,7 @@ final class CallsController {
   ///
   /// Used to label the call UI.
   @ObservationIgnored private var activePeerHash: Data?
-  // In-progress call record—pushed to history when the call ends.
+  // In-progress call record: pushed to history when the call ends.
   @ObservationIgnored private var pendingRecord: CallRecord?
 
   @ObservationIgnored private var lxstAnnounceHandler: LXSTCallAnnounceHandler?
@@ -169,8 +164,8 @@ final class CallsController {
     if lxstAnnounceEnabled { sendLXSTAnnounce() }
     startAnnounceTimer()
 
-    // Track LXST peers from mesh announces (now lxst.telephony, matching the
-    // destination Telephone actually serves).
+    // Track LXST peers from mesh announces (lxst.telephony, the destination
+    // Telephone serves).
     let handler = LXSTCallAnnounceHandler { [weak self] hex in
       Task { @MainActor [weak self] in self?.receivedLXSTPeer(hex) }
     }
@@ -300,8 +295,8 @@ final class CallsController {
     if let remoteIdentity = Identity.recall(destinationHash: destinationHash) {
       return dial(destinationHash, remoteIdentity)
     }
-    // A path request brings the announce, and the identity with it. Failing at once here made
-    // only the second tap connect.
+    // A path request brings the announce, and the identity with it. Failing at once here
+    // would make only the second tap connect.
     activePeerHash = destinationHash
     callState = .calling(destinationHash)
     DispatchQueue.global().async {
@@ -359,11 +354,11 @@ final class CallsController {
   /// The remote party's `Identity` for the call currently on the line.
   ///
   /// This is the *verified* public key from the link handshake, not something
-  /// reconstructed from a hash—so it is the only reliable way to address the
-  /// other party while a call is up. It matters because the hash in
-  /// `callState.incoming` recalls only if the caller has announced LXST this
-  /// session, and nothing else resolves a peer who hasn't. Exposed so the
-  /// in-call add-to-contacts action can derive their `lxmf.delivery` address exactly.
+  /// reconstructed from a hash, so it is the only reliable way to address the other
+  /// party while a call is up. It matters because the hash in `callState.incoming`
+  /// recalls only if the caller has announced LXST this session, and nothing else
+  /// resolves a peer who hasn't. Exposed so the in-call add-to-contacts action can
+  /// derive their `lxmf.delivery` address exactly.
   var activeCallRemoteIdentity: Identity? {
     telephone?.activeCall?.remoteIdentity
   }

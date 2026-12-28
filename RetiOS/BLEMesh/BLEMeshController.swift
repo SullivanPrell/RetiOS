@@ -15,25 +15,13 @@ import ReticulumSwift
 
 // MARK: - BLEMeshController
 
-/// Manages the BLE mesh radio lifecycle and `BLEMeshInterface` registration—the
-/// BLE-mesh counterpart to `RNodeScannerController`.
+/// Runs the BLE mesh radio and registers its `BLEMeshInterface`.
 ///
-/// ## Why this state machine looks different from RNode's
-///
-/// `RNodeScannerController` walks through a multi-step pairing flow because
-/// it's connecting to *one specific piece of hardware* the user picks from a
-/// scan list: scan → connect → discover services → discover characteristics
-/// → detect firmware → online.
-///
-/// A BLE mesh has no such device to pick—every nearby ble-reticulum device
-/// *is* a peer, arriving and leaving on its own schedule. So there's
-/// nothing to "connect to": the user simply switches meshing on, and from
-/// then on `CoreBluetoothMeshTransport` discovers and links with whoever it
-/// finds, fully automatically. This controller's job shrinks accordingly—it
-/// owns enable/disable, surfaces Bluetooth-availability, and republishes
-/// `BLEMeshInterface.peerCount` for the UI. The actual peer table lives in
-/// `BLEMeshInterface`/`CoreBluetoothMeshTransport`, exactly as the RNode
-/// radio-config readout lives in `RNodeInterface`, not the scanner.
+/// `RNodeScannerController` pairs with one device the user picks from a scan list. A mesh has
+/// nothing to pick: once the user turns it on, `CoreBluetoothMeshTransport` links with every
+/// ble-reticulum device in range. So this controller only owns enable and disable, reports
+/// Bluetooth availability, and republishes `BLEMeshInterface.peerCount` for the UI. The peer table
+/// lives in the interface and the transport.
 @MainActor
 @Observable
 final class BLEMeshController: NSObject {
@@ -71,12 +59,8 @@ final class BLEMeshController: NSObject {
 
   /// Traffic counters mirrored from `BLEMeshInterface`.
   ///
-  /// `BLEMeshInterface` is a plain library class, not observable, so a view
-  /// reading `iface.txPackets` directly registers no dependency and never
-  /// refreshes. Previously the rows only updated as a side effect of this
-  /// controller's per-second `peerCount` write; once that became
-  /// assign-on-change the counters froze on screen. Mirroring them into
-  /// observed properties makes the dependency explicit instead of incidental.
+  /// `BLEMeshInterface` isn't observable, so a view that reads `iface.txPackets` directly never
+  /// refreshes.
   private(set) var txPackets: Int = 0
   private(set) var txBytes: Int = 0
   private(set) var rxPackets: Int = 0
@@ -84,9 +68,9 @@ final class BLEMeshController: NSObject {
   /// Called after this controller adds or removes its interface from
   /// `Transport`.
   ///
-  /// Wired to `StackController.noteInterfacesChanged()` so the
-  /// Interfaces screen refreshes—it lists `transport.interfaces`, which is
-  /// not observable and so cannot signal the change itself.
+  /// Wired to `StackController.noteInterfacesChanged()` so the Interfaces
+  /// screen refreshes. It lists `transport.interfaces`, which is not observable
+  /// and so cannot signal the change itself.
   @ObservationIgnored var onInterfacesChanged: (() -> Void)?
 
   private(set) var enableOnStart: Bool = {
@@ -118,7 +102,7 @@ final class BLEMeshController: NSObject {
   /// Reticulum stack can route through it.
   ///
   /// - Parameter localName: advertised name nearby peers see (for example, the
-  ///   node's display name)—purely cosmetic, has no protocol meaning.
+  ///   node's display name). It is cosmetic and has no protocol meaning.
   func enable(localName: String) {
     guard !state.isOnline, state != .starting else { return }
     state = .starting
@@ -171,8 +155,8 @@ final class BLEMeshController: NSObject {
   // MARK: - Private helpers
 
   private func handleRadioStateChange(_ cbState: CBManagerState) {
-    // Ignore stale callbacks from an already torn-down transport—`disable()`/a
-    // fresh `enable()` may have raced this notification.
+    // Ignore stale callbacks from an already torn-down transport, because
+    // `disable()`/a fresh `enable()` may have raced this notification.
     guard bleTransport != nil else { return }
 
     switch cbState {
@@ -204,20 +188,17 @@ final class BLEMeshController: NSObject {
   /// `BLEMeshInterface.peerCount` is a thread-safe snapshot, not a
   /// publisher.
   ///
-  /// Polling at UI-refresh cadence is the simplest correct way
-  /// to keep `peerCount` current—wiring up a bespoke
-  /// peer-table change notification through `BLEMeshTransport` would add
-  /// real protocol surface for what is purely a display nicety.
+  /// Polling at UI-refresh cadence is the simplest correct way to keep
+  /// `peerCount` current. A peer-table change notification through
+  /// `BLEMeshTransport` would add protocol surface only for display.
   private func startPeerPolling() {
     peerPollTask?.cancel()
     peerPollTask = Task { [weak self] in
       while let self, !Task.isCancelled {
         guard self.state.isOnline, let iface = self.meshInterface else { return }
-        // Assign only on change. sends objectWillChange for
-        // EVERY assignment, equal or not—writing unconditionally
-        // re-rendered every view observing this controller once a
-        // second for as long as the mesh stayed online, even though the
-        // peer count almost never changes between ticks.
+        // Assign only on change. SwiftUI sends `objectWillChange` for EVERY
+        // assignment, equal or not, so an unconditional write would re-render
+        // every observing view once a second while the mesh is online.
         let count = iface.peerCount
         if self.peerCount != count { self.peerCount = count }
 

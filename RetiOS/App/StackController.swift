@@ -36,11 +36,11 @@ final class StackController {
 
   /// The wire-level interface type for a saved entry.
   ///
-  /// Defaults to `.tcp` so existing persisted data (pre-multi-kind) decodes unchanged.
+  /// A saved entry with no kind decodes as `.tcp`.
   enum SavedInterfaceKind: String, Codable {
     case tcp
     case backbone
-    case yggdrasil  // TCP over an IPv6 Yggdrasil address—stored separately for icon/label
+    case yggdrasil  // TCP over an IPv6 Yggdrasil address, stored separately for icon/label
   }
 
   /// A user-added client interface whose config survives app restarts.
@@ -54,10 +54,9 @@ final class StackController {
     /// IFAC segment credentials, matching a config file's `network_name` and `passphrase`.
     ///
     /// An interface on an IFAC-protected segment without them comes up, reports Up, and passes
-    /// nothing: every frame it sends is unflagged and dropped by the peer, and every frame it
-    /// receives is flagged and dropped locally. RetiOS builds its interfaces in code rather
-    /// than from a config file, so `bugs/015`'s fix in `synthesizeInterfaces` does not reach
-    /// them—these carry the same two values to the same entry point.
+    /// nothing: the peer drops every frame it sends, and it drops every frame it receives. RetiOS
+    /// builds its interfaces in code instead of from a config file, so it passes these two values
+    /// to the same entry point.
     var networkName: String?
     var passphrase: String?
 
@@ -92,7 +91,7 @@ final class StackController {
       host = try c.decode(String.self, forKey: .host)
       port = try c.decode(UInt16.self, forKey: .port)
       kind = try c.decodeIfPresent(SavedInterfaceKind.self, forKey: .kind) ?? .tcp
-      // Absent in interfaces saved before this release—decoded as nil, which is "no IFAC".
+      // Absent in saved interfaces without IFAC settings.
       networkName = try c.decodeIfPresent(String.self, forKey: .networkName)
       passphrase = try c.decodeIfPresent(String.self, forKey: .passphrase)
       gravity = try c.decodeIfPresent(Int.self, forKey: .gravity)
@@ -174,10 +173,10 @@ final class StackController {
   private(set) var i2pRestartRequired = false
   /// Saved Yggdrasil node preferences (system-VPN packet tunnel).
   private(set) var savedYggdrasilConfig: SavedYggdrasilConfig?
-  /// Whether the shared instance runs in the packet tunnel (RI-09).
+  /// Whether the shared instance runs in the packet tunnel.
   ///
-  /// It keeps Reticulum running with the app closed. Separate from Yggdrasil: the two share
-  /// the one tunnel.
+  /// It keeps Reticulum running with the app closed. Separate from Yggdrasil: the two share the one
+  /// tunnel.
   private(set) var backgroundNodeEnabled = UserDefaults.standard.bool(
     forKey: StackController.backgroundNodeKey)
   /// The tunnel's status as the Yggdrasil node's: a tunnel up only for the background node
@@ -190,15 +189,10 @@ final class StackController {
   /// Observe this directly for address / peer updates.
   let yggdrasilVPN = YggdrasilVPNManager()
 
-  /// Bumped whenever `transport.interfaces` is mutated behind SwiftUI's back.
+  /// Bumped whenever `transport.interfaces` changes.
   ///
-  /// `Transport` is not observable, so a view listing the live interfaces has
-  /// nothing to depend on. Under `ObservableObject` this was a blanket
-  /// `objectWillChange.send()`, which worked precisely *because* it was a
-  /// firehose—it invalidated every observer regardless of what they read.
-  /// `@Observable` has no equivalent: observers are notified only for the
-  /// properties they actually touched. So the dependency has to be explicit—`InterfacesView`
-  /// reads this counter alongside `transport.interfaces`.
+  /// `Transport` isn't observable, so `InterfacesView` reads this counter alongside
+  /// `transport.interfaces`.
   private(set) var interfacesRevision: Int = 0
 
   /// Where the saved interface and I2P lists persist; tests substitute a suite.
@@ -310,7 +304,7 @@ final class StackController {
   /// Live state of an inbound propagation-node sync (mirrors the router's
   /// state machine; polled while a sync runs since LXMRouter is not observable).
   private(set) var propagationSyncState: PropagationTransferState = .idle
-  /// 0.0–1.0 progress of the current propagation sync.
+  /// 0.0 to 1.0 progress of the current propagation sync.
   private(set) var propagationSyncProgress: Double = 0
   @ObservationIgnored private var syncPollTask: Task<Void, Never>?
   /// 16-byte hash of the local lxmf.delivery destination (available after bringUp).
@@ -340,7 +334,7 @@ final class StackController {
   /// Coalesces inbound LXMF messages into batched SwiftData writes.
   ///
   /// Held so it
-  /// outlives `bringUp`—the router's callback captures it.
+  /// outlives `bringUp`: the router's callback captures it.
   @ObservationIgnored private var messageIngest: LXMFMessageIngest?
   /// Where imports from the background node are written.
   @ObservationIgnored private var modelContainer: ModelContainer?
@@ -350,22 +344,14 @@ final class StackController {
   private static let lxmfAnnounceKey = "lxmfAnnounceEnabled"
   private static let nodeDisplayNameKey = "nodeDisplayName"
 
-  /// UI-test hook (DEBUG-only, never compiled into Release): bring the stack
-  /// up with **no interfaces registered**, so the app renders at full fidelity
-  ///—real identity, real router, real screens—while touching nothing on
-  /// the network.
+  /// UI-test hook, never compiled into Release: bring the stack up with no interfaces registered.
   ///
-  /// XCUITest relaunches the app for every test method. Without this, each
-  /// method re-joined AutoInterface's multicast group, redialled every saved
-  /// TCP/Backbone gateway, respawned the i2pd daemon and re-armed the
-  /// Yggdrasil VPN profile, then had all of it killed abruptly when the test
-  /// ended. That churn is disruptive to a real mesh the developer's machine
-  /// is part of, and it makes the tests slow and dependent on the network
-  /// being in a particular state. No interfaces means nothing reaches the
-  /// wire, which is exactly what a launch/reachability/appearance test wants.
+  /// The app keeps its real identity, router and screens but touches nothing on the network.
+  /// XCUITest relaunches the app for every test method, and each launch would otherwise join
+  /// AutoInterface's multicast group, dial every saved gateway, start i2pd and re-arm the VPN
+  /// profile.
   ///
-  /// Set via `app.launchArguments += ["-stackOffline", "YES"]`—the argument
-  /// domain outranks persisted defaults, so it needs no test-only UI.
+  /// Set it with `app.launchArguments += ["-stackOffline", "YES"]`.
   static var isOfflineUITestRun: Bool {
     #if DEBUG
     return UserDefaults.standard.bool(forKey: "stackOffline")
@@ -430,12 +416,12 @@ final class StackController {
 
     // Enable wire-compatible bz2 compression for Resource transfers. Without
     // this, `Resource.compressor` stays `NoCompressor`, whose `decompress`
-    // returns nil—so any COMPRESSED resource sent by a Python peer (large
-    // NomadNet pages, large LXMF messages, RRC resources—all of which
-    // Python bz2-compresses) fails to assemble ("decompression failed"),
-    // tearing down the link ("Link closed before the page loaded"). Small
-    // single-packet responses are unaffected, which masked this. Set once,
-    // before any resource activity; idempotent across bring-up retries.
+    // returns nil, so any COMPRESSED resource sent by a Python peer (large
+    // NomadNet pages, large LXMF messages, RRC resources, all of which Python
+    // bz2-compresses) fails to assemble ("decompression failed"), tearing down
+    // the link ("Link closed before the page loaded"). Small single-packet
+    // responses are unaffected. Set once, before any resource activity;
+    // idempotent across bring-up retries.
     Resource.compressor = BZip2Compressor()
 
     let offline = StackController.isOfflineUITestRun
@@ -460,11 +446,11 @@ final class StackController {
       try stack.start()
       networkSettings.apply(to: stack)
 
-      // Acquire the identity up front—before registering any interfaces
-      // or starting the Yggdrasil tunnel. A failure here (for example, a corrupt
+      // Acquire the identity up front: before registering any interfaces or
+      // starting the Yggdrasil tunnel. A failure here (for example, a corrupt
       // on-disk identity file) would otherwise jump to `catch` with the
-      // AutoInterface / saved gateways / I2P daemon / VPN already running
-      // and no handle to stop them, leaving the app wedged at "Starting…".
+      // AutoInterface / saved gateways / I2P daemon / VPN already running and no
+      // handle to stop them, leaving the app wedged at "Starting…".
       let id = try stack.loadOrCreateIdentity()
 
       if offline {
@@ -523,7 +509,7 @@ final class StackController {
           }
         }
 
-        // Restore I2P configuration—requires CI2PD.xcframework.
+        // Restore I2P configuration: requires CI2PD.xcframework.
         // After running build_ci2pd_ios.sh the guard below is extended to include iOS.
         loadSavedI2PConfig()
         #if os(macOS) || os(iOS)
@@ -537,10 +523,10 @@ final class StackController {
             connectable: i2pConfig.connectable,
             peers: i2pConfig.peers)
           stack.transport.register(interface: i2pIface)
-          // Not `try?`: starting the daemon can now fail for a reason
-          // worth reading—i2pd's globals are process-wide and can't be
-          // re-initialised once shut down—and a silent failure here
-          // looks exactly like a peer that won't connect.
+          // Not `try?`: starting the daemon can fail (i2pd's globals are
+          // process-wide and can't be
+          // re-initialised once shut down), and a silent failure here looks
+          // like a peer that won't connect.
           do {
             try i2pIface.start()
             Reticulum.log(
@@ -555,13 +541,13 @@ final class StackController {
         }
         #endif
 
-        // Restore the Yggdrasil node (system-VPN packet tunnel). The engine
-        // runs in the YggdrasilTunnel extension; this step discovers any existing
-        // VPN profile and (re)start it if the user left it enabled. Once the
-        // tunnel is up the device carries a real Yggdrasil IPv6, and Reticulum
-        // rides over it via ordinary TCP/Backbone interfaces pointed at
-        // Yggdrasil addresses (the "Add Yggdrasil Peer" flow)—wire-compatible
-        // with Python RNS-over-Yggdrasil nodes.
+        // Restore the Yggdrasil node (system-VPN packet tunnel). The engine runs
+        // in the YggdrasilTunnel extension; this step discovers any existing VPN
+        // profile and (re)start it if the user left it enabled. Once the tunnel
+        // is up the device carries a real Yggdrasil IPv6, and Reticulum rides
+        // over it via ordinary TCP/Backbone interfaces pointed at Yggdrasil
+        // addresses (the "Add Yggdrasil Peer" flow), wire-compatible with Python
+        // RNS-over-Yggdrasil nodes.
         #if os(macOS) || os(iOS)
         loadSavedYggdrasilConfig()
         await yggdrasilVPN.refreshManager()
@@ -579,8 +565,8 @@ final class StackController {
         #endif
       }  // !offline
 
-      // In the App Group on iOS, so the background node's router keeps the ratchets peers
-      // already hold (RI-09 phase 2).
+      // In the App Group on iOS, so the background node's router keeps the ratchets peers already
+      // hold.
       let lxmfPath = Self.lxmfStorage(default: storage.appendingPathComponent("lxmf")).path
       try? FileManager.default.createDirectory(atPath: lxmfPath, withIntermediateDirectories: true)
       if let saved = UserDefaults.standard.string(forKey: Self.propagationNodeKey),
@@ -610,15 +596,9 @@ final class StackController {
         lxmfDeliveryHash = Destination.hash(identity: id, appName: "lxmf", aspects: ["delivery"])
       }
 
-      // Wire inbound message receipt → coalesced SwiftData insert.
-      //
-      // The router delivers one callback per message from a transport
-      // background thread, and a propagation-node sync replays the whole
-      // offline backlog back-to-back. Writing (and saving) per message on
-      // the main context re-ran every on-screen @Query per message, which
-      // is what hung the UI during the sync that runs on every launch.
-      // LXMFMessageIngest buffers off-actor and writes one batch per
-      // window, mirroring LXMFPeerAnnounceHandler.
+      // The router delivers one callback per message from a background thread, and a propagation
+      // sync replays the whole backlog at once. LXMFMessageIngest buffers them and writes one batch
+      // per window.
       let myHex = id.hash.hexString
       // The background node posts its own banners for what it receives.
       let ingest = LXMFMessageIngest(
@@ -659,10 +639,10 @@ final class StackController {
 
       #if DEBUG
       // Interop-test hook: when launched by `make mobile-verify`
-      // (RETIOS_INTEROP_TCP set), re-announce LXMF a few times after
-      // bring-up so the Python oracle reliably catches an announce once
-      // the seeded TCP link finishes connecting—the single startup
-      // announce above can race the link coming up. DEBUG-only, env-gated.
+      // (RETIOS_INTEROP_TCP set), re-announce LXMF a few times after bring-up
+      // so the Python oracle reliably catches an announce once the seeded TCP
+      // link finishes connecting, because the single startup announce above can
+      // race the link coming up. DEBUG-only, env-gated.
       if ProcessInfo.processInfo.environment["RETIOS_INTEROP_TCP"] != nil {
         Task { @MainActor [weak self] in
           for _ in 0..<20 where !Task.isCancelled {
@@ -734,8 +714,8 @@ final class StackController {
   /// Builds a saved interface with its whole config block applied, before it's registered
   /// or started.
   ///
-  /// Before the first frame, matching `Reticulum.py:975`: an IFAC key installed later lets this
-  /// interface's opening announce go out unprotected, and the peer drops it (`bugs/015`).
+  /// The config comes before the first frame, matching `Reticulum.py:975`. With an IFAC key
+  /// installed later, the opening announce would go out unprotected and the peer would drop it.
   nonisolated static func makeInterface(for saved: SavedInterface) -> any Interface {
     let iface: any Interface
     switch saved.kind {
@@ -822,23 +802,18 @@ final class StackController {
   ///
   /// Takes effect at the next launch.
   ///
-  /// The absence of a live restart here is deliberate, not an oversight: i2pd's
-  /// router is a set of process-global singletons, and `C_TerminateI2P`—which
-  /// stopping the interface has to call—leaves them unusable for the rest of
-  /// the process (`I2PDaemon` documents the constraint and now refuses the
-  /// re-init outright rather than corrupting them). So a swap in place could
-  /// only ever tear the old daemon down and fail to bring a new one up.
-  /// `i2pRestartRequired` exists so the UI can say that plainly instead of the
-  /// user watching an edit apparently do nothing.
+  /// There is no live restart, because i2pd's router is a set of process-global singletons that
+  /// `C_TerminateI2P` leaves unusable for the rest of the process (see `I2PDaemon`). The UI reads
+  /// `i2pRestartRequired` to say so.
   func saveI2PConfig(_ config: SavedI2PConfig) {
     let changed = config != savedI2PConfig
     savedI2PConfig = config
     if let data = try? JSONEncoder().encode(config) {
       defaults.set(data, forKey: Self.savedI2PConfigKey)
     }
-    // Only nag when the edit really is stranded. Before bring-up there is
-    // nothing to reconcile—`bringUp()` reads the saved config on its way
-    // past—and re-saving identical settings changes nothing either way.
+    // Warn only when the edit is stranded. Before bring-up there is nothing to
+    // reconcile (`bringUp()` reads the saved config on its way
+    // past), and re-saving identical settings changes nothing either way.
     if changed && isRunning {
       i2pRestartRequired = true
     }
@@ -848,19 +823,16 @@ final class StackController {
   ///
   /// Halting it terminates the embedded i2pd for the lifetime of the process
   /// (see `saveI2PConfig(_:)`), so I2P stays gone until relaunch even if a new
-  /// config is added afterwards—`saveI2PConfig(_:)` flags that case.
+  /// config is added afterwards, and `saveI2PConfig(_:)` flags that case.
   func removeI2PConfig() {
     let ifaceName = savedI2PConfig?.name ?? "I2P"
     savedI2PConfig = nil
     defaults.removeObject(forKey: Self.savedI2PConfigKey)
     i2pRestartRequired = false
 
-    // Deliberately not `deregisterLiveInterface(named:)`, which stops the
-    // interface inline. Stopping this one shuts down the embedded i2pd—joining
-    // its router threads and flushing its netDb—which is far too
-    // slow to run while the user is looking at the list. Deregister first so
-    // the row disappears and Transport stops routing to it, then let the
-    // shutdown finish in the background.
+    // Not `deregisterLiveInterface(named:)`, which stops the interface inline. Stopping this one
+    // joins i2pd's router threads and flushes its netDb, which is too slow while the user looks at
+    // the list. Deregister first, then let the shutdown finish in the background.
     guard let transport,
       let iface = transport.interfaces.first(where: { $0.name == ifaceName })
     else { return }
@@ -934,26 +906,26 @@ final class StackController {
   private func startTunnel() async {
     let saved = savedYggdrasilConfig ?? SavedYggdrasilConfig()
 
-    // Make sure NetworkExtension has actually been queried before deciding
-    // whether a profile (and thus a persisted node key) already exists.
+    // Make sure NetworkExtension has been queried before deciding whether a
+    // profile (and thus a persisted node key) already exists.
     if !yggdrasilVPN.didLoadManagers {
       await yggdrasilVPN.refreshManager()
     }
 
     let config: YggdrasilConfig
     if let existing = yggdrasilVPN.loadSavedConfig() {
-      // A profile exists and its config is readable—reuse it so the node
-      // keeps its identity / IPv6 address across restarts.
+      // A profile exists and its config is readable: reuse it so the node keeps
+      // its identity / IPv6 address across restarts.
       config = existing
     } else if yggdrasilVPN.didLoadManagers && !yggdrasilVPN.isConfigured {
-      // NE answered and there is genuinely no profile: this
-      // is a true first run, so mint a fresh key.
+      // NE answered and there is no profile, so this is the first run: mint a
+      // fresh key.
       config = YggdrasilConfig(multicastEnabled: saved.multicastEnabled)
     } else {
-      // Either NE couldn't be queried, or a profile exists but its config
-      // is unreadable. Do NOT generate a new key—that would silently
-      // change the node's identity/address and break peers keyed to it.
-      // Fail closed and surface the error instead.
+      // Either NE couldn't be queried, or a profile exists but its config is
+      // unreadable. Do NOT generate a new key. That would silently change the
+      // node's identity/address and break peers keyed to it. Fail closed and
+      // surface the error instead.
       let detail = yggdrasilVPN.lastError.map { " (\($0))" } ?? ""
       Reticulum.log(
         "StackController: Yggdrasil profile unreadable — not regenerating node key\(detail)",
@@ -974,7 +946,7 @@ final class StackController {
         ? Self.backgroundNodeInterfaces(savedInterfaces) : [])
   }
 
-  // MARK: - Background node (RI-09)
+  // MARK: - Background node
 
   /// Whether this app reaches the network through the background node's socket.
   ///
@@ -1001,8 +973,8 @@ final class StackController {
 
   /// Whether the background node carries every interface the app would run.
   ///
-  /// The extension's own sockets bypass its tunnel, so it can't dial a Yggdrasil peer, and
-  /// I2P doesn't fit its memory (RI-09, "Limits found").
+  /// The extension's own sockets bypass its tunnel, so it can't dial a Yggdrasil peer, and I2P
+  /// doesn't fit in its memory limit.
   nonisolated static func backgroundNodeCarries(_ saved: [SavedInterface], i2pPeers: Int) -> Bool {
     i2pPeers == 0 && !saved.contains { $0.kind == .yggdrasil }
   }
@@ -1098,17 +1070,10 @@ final class StackController {
     deregisterLiveInterface(named: name)
   }
 
-  /// Stop a live interface *and* remove it from `transport.interfaces`.
+  /// Stops a live interface and removes it from `transport.interfaces`.
   ///
-  /// This replaced a bare `transport.halt(interfaceName:)`, which—by design,
-  /// mirroring Python's `halt_interface`—only stops the interface but leaves
-  /// it *registered*. The Interfaces screen lists the live `transport.interfaces`,
-  /// so a halted-but-still-registered interface never left the list and its
-  /// "Remove" action (gated on `isSaved`, just cleared above) also
-  /// vanished: that was the "interface delete does nothing" bug, identical on
-  /// iOS and macOS because this is shared code. `Transport` is not an
-  /// `ObservableObject`, so mutating `interfaces` won't refresh SwiftUI on its
-  /// own—hence the explicit `interfacesRevision` bump.
+  /// `transport.halt(interfaceName:)`, like Python's `halt_interface`, stops an interface but
+  /// leaves it registered, so the Interfaces screen would still list it.
   private func deregisterLiveInterface(named name: String) {
     guard let transport,
       let iface = transport.interfaces.first(where: { $0.name == name })
@@ -1118,25 +1083,11 @@ final class StackController {
     interfacesRevision &+= 1
   }
 
-  /// Register a newly built interface with the live transport, keeping the
-  /// Interfaces screen in sync.
+  /// Signal that `transport.interfaces` changed through a controller that does its own registration
+  /// (BLE Mesh and RNode).
   ///
-  /// Every path that adds to `transport.interfaces`
-  /// must go through here (or call `noteInterfacesChanged()`)—see the
-  /// property's note on why an implicit refresh no longer exists.
-  func registerLiveInterface(_ iface: any Interface) {
-    transport?.register(interface: iface)
-    interfacesRevision &+= 1
-  }
-
-  /// Signal that `transport.interfaces` changed by a route that owns its own
-  /// registration (BLE Mesh and RNode each build and register their interface
-  /// from their own controller).
-  ///
-  /// Without this the Interfaces screen keeps
-  /// showing a stale Active list until the user navigates away and back:
-  /// enabling BLE Mesh adds a live interface the list never shows, and
-  /// disabling it leaves a ghost row.
+  /// Without this the Interfaces screen shows a stale Active list until the user navigates away and
+  /// back.
   func noteInterfacesChanged() {
     interfacesRevision &+= 1
   }
@@ -1147,7 +1098,7 @@ final class StackController {
 
   /// Decodes the saved list and fills each passphrase from the Keychain.
   ///
-  /// A passphrase still in the JSON, from an earlier version, is moved there.
+  /// A passphrase still in the JSON is moved there.
   nonisolated static func loadSavedInterfaces(from defaults: UserDefaults) -> [SavedInterface]? {
     guard let data = defaults.data(forKey: savedInterfacesKey),
       var saved = try? JSONDecoder().decode([SavedInterface].self, from: data)
@@ -1167,8 +1118,8 @@ final class StackController {
   ///
   /// Not persisted
   /// (kept out of UserDefaults) and DEBUG-only, so it never affects Release
-  /// builds or a user's saved interfaces. Host must be IPv4/hostname (the
-  /// last ':' separates the port—bracketless IPv6 is intentionally unsupported).
+  /// builds or a user's saved interfaces. Host must be IPv4/hostname (the last
+  /// ':' separates the port; bracketless IPv6 is intentionally unsupported).
   private func seedInteropInterfaceFromEnvironment() {
     guard let spec = ProcessInfo.processInfo.environment["RETIOS_INTEROP_TCP"],
       let sep = spec.lastIndex(of: ":")
@@ -1344,22 +1295,14 @@ final class StackController {
     beginTearDown()?()
   }
 
-  /// Begin an orderly shutdown, handing back the blocking half of it.
+  /// Begins an orderly shutdown and returns the blocking half of it.
   ///
-  /// Split in two because the two halves belong on different threads.
-  /// Flipping the UI state is main-actor work; `Reticulum.stop()` is not—it
-  /// stops every registered interface and flushes paths, ratchets, known
-  /// destinations and the packet hashlist to disk, and for the embedded i2pd
-  /// it also joins i2pd's own router threads and writes out its netDb. That is
-  /// comfortably long enough to beachball a Quit, so the returned closure is
-  /// meant to run off the main thread while the caller waits asynchronously.
+  /// Changing the UI state is main-actor work. `Reticulum.stop()` isn't: it stops every interface,
+  /// writes the paths, ratchets and packet hashlist to disk, and joins i2pd's threads. Run the
+  /// returned closure off the main thread.
   ///
-  /// Returns `nil` when there is nothing to stop, or when a teardown is
-  /// already under way—calling it twice must not run the stop twice.
-  ///
-  /// Skipping this entirely is what produced the macOS quit crash: `exit()`
-  /// destroys the embedded i2pd's C++ globals while its worker threads are
-  /// still running, and one of them segfaults on the way down.
+  /// Returns `nil` when there's nothing to stop, or when a teardown is already under way. Don't
+  /// skip it on macOS: see `RetiOSApp`'s app delegate for the crash that causes.
   @discardableResult
   func beginTearDown() -> (() -> Void)? {
     guard !isTearingDown, let rns = reticulum else { return nil }
@@ -1439,11 +1382,8 @@ final class StackController {
 
   /// App-side deadline for a propagation sync poll.
   ///
-  /// Deliberately above the library's own
-  /// stall net (`LXMRouter.cleanLinks(syncStallTimeout:)`, 240 s), so the library gets to
-  /// report the failure it detects and this deadline only fires when the library's
-  /// protections did not (`swift_devel/bugs/020`, design D5: a caller that can only stop
-  /// when its callee behaves is the same class of fault, one level up).
+  /// Longer than the library's own stall limit (`LXMRouter.cleanLinks(syncStallTimeout:)`, 240 s),
+  /// so the library reports the failures it detects and this deadline catches the rest.
   static let syncPollTimeout: TimeInterval = 300
 
   /// Whether the sync poll task is live.
@@ -1458,7 +1398,7 @@ final class StackController {
   }
 
   /// Mirror the router's (non-observable) transfer state into observable properties twice a
-  /// second until the sync reaches a terminal state—or until `timeout`, after which the
+  /// second until the sync reaches a terminal state, or until `timeout`, after which the
   /// underlying request is cancelled and the sync is reported failed.
   ///
   /// The parameters exist so
@@ -1506,8 +1446,9 @@ final class StackController {
         }
         try? await Task.sleep(nanoseconds: 500_000_000)
       }
-      // Cancelled from outside: whoever cancelled owns `syncPollTask`—a replacement
-      // poll may already be in the slot, so this task must not touch it.
+      // Cancelled from outside: whoever cancelled owns `syncPollTask`: a
+      // replacement poll may already be in the slot, so this task must not touch
+      // it.
     }
   }
 
@@ -1571,7 +1512,7 @@ final class StackController {
     }
   }
 
-  // MARK: - Background node messaging (RI-09 phase 2)
+  // MARK: - Background node messaging
 
   /// The LXMF storage: the App Group's on iOS, moved there once from `old`.
   nonisolated static func lxmfStorage(default old: URL) -> URL {
@@ -1677,8 +1618,8 @@ final class StackController {
     content: String, title: String = "", attachments: MessageAttachments? = nil,
     to peerHash: Data, context: ModelContext
   ) throws {
-    // Throw rather than silently return: a bare `return` here made the
-    // compose UI report success even though nothing was sent (stack not up).
+    // Throws, because a bare `return` here would make the compose UI report
+    // success with nothing sent (stack not up).
     if inBackgroundNode {
       try sendThroughBackgroundNode(
         content: content, title: title, attachments: attachments, to: peerHash, context: context)
@@ -1688,13 +1629,8 @@ final class StackController {
       throw StackError.notRunning
     }
 
-    // Recall peer identity from the Transport announce store. If it isn't
-    // known yet, request a path so the identity can be resolved from the
-    // network (a shared-instance rnsd answers with a path response),
-    // then fail this attempt—a retry after the response arrives succeeds.
-    // Mirrors NomadNet's Conversation.send(), which now calls
-    // RNS.Transport.request_path(...) on an unknown destination instead of
-    // silently giving up.
+    // Recall the peer's identity. If it isn't known yet, request a path and fail this attempt: a
+    // retry after the path response arrives succeeds. Mirrors NomadNet's Conversation.send().
     guard let peerIdentity = Identity.recall(destinationHash: peerHash) else {
       try? transport?.requestPath(for: peerHash)
       throw SendError.unknownPeer
@@ -1709,17 +1645,10 @@ final class StackController {
       destination: dest, source: source,
       content: content, title: title, fields: attachments?.fields ?? [:])
 
-    // Every transition, not just the terminal one.
+    // Every transition, not just the terminal one. Delivery is proof-gated: a message stays in
+    // `.sending` for as long as the network takes, and drops back to `.outbound` for a retry when
+    // no proof comes back. Without this the UI would show a clock that never changes.
     //
-    // Delivery is proof-gated as of ReticulumSwift 1.8.0 / `bugs/014`: a message dwells in
-    // `.sending` for as long as the network actually takes, and drops back to `.outbound`
-    // when a proof does not come back, to be retried. Wired only to `onDelivery`, the UI
-    // showed a clock that never changed and a retry that was invisible—the message simply
-    // stopped moving with no explanation.
-    //
-    // Previously `onDelivery` fired synchronously from `send()`, so the checkmark appeared
-    // instantly and always, whether or not anyone received the message. That is the
-    // behaviour change users notice, and it is the point (R3).
     // `ModelContext` isn't `Sendable`; the caller's is the container's main context.
     let container = context.container
     msg.onStateChange = { [weak self] message in
@@ -1859,10 +1788,9 @@ final class StackController {
     try? context.save()
   }
 
-  // Inbound message persistence moved to `LXMFMessageIngest`, which coalesces
-  // a burst (for example, a propagation-node backlog replay) into one batched write
-  // instead of one fetch + insert + save—and therefore one full @Query
-  // re-run—per message.
+  // `LXMFMessageIngest` persists inbound messages. It coalesces a burst (for
+  // example, a propagation-node backlog replay) into one batched write instead of
+  // one fetch + insert + save, and therefore one full @Query re-run, per message.
 
   // MARK: - macOS daemon probe
 

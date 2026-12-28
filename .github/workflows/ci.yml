@@ -41,7 +41,7 @@ jobs:
       # *runtime* with `if #available(iOS 26, *)`. `#available` doesn't relax the
       # *compile-time* SDK requirement, so the app must be built with the Xcode
       # that ships the iOS 26 SDK. The runner image carries it (iOS 26 simulator
-      # runtimes are present) but defaults `xcodebuild` to an older Xcode — so
+      # runtimes are present) but defaults `xcodebuild` to an older Xcode, so
       # select the newest installed Xcode explicitly.
       - name: Select newest Xcode
         run: |
@@ -55,13 +55,12 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      # Single source of truth: this is the exact script contributors run locally
-      # via `make ci`, so a green build here is reproducible on any dev machine
-      # (and vice-versa). It regenerates the project, installs the committed
-      # lockfile (Package.resolved) so the ReticulumSwift stack builds at the
-      # EXACT pinned versions rather than "latest", and builds the app for this
-      # job's platform, pinned to arm64. Bump the pin deliberately with
-      # `make update`. See scripts/ci.sh for the rationale.
+      # Contributors run this script locally with `make ci`, so a build that passes
+      # here also passes on a dev machine, and the reverse. It regenerates the
+      # project, installs the committed lockfile (Package.resolved) so the
+      # ReticulumSwift stack builds at the pinned versions, and builds the app for
+      # this job's platform, pinned to arm64. Move the pin with `make update`.
+      # See scripts/ci.sh for the rationale.
       #
       # The Mac app is only compiled, because hosted runners can't run its UI
       # tests (see below). Nothing else here compiles `#if os(macOS)` code.
@@ -77,11 +76,11 @@ jobs:
         run: make test
 
       # UI tests launch the real app and drive it through the accessibility
-      # API. They exist to catch what nothing else here can: a scene that
-      # forgets to inject an `@Environment` model traps at RUNTIME — it still
-      # compiles, and unit tests never build a scene.
+      # API. They catch what nothing else here can: a scene that forgets to
+      # inject an `@Environment` model compiles and then traps at runtime, and
+      # unit tests never build a scene.
       #
-      # iOS Simulator only, deliberately. macOS UI testing additionally
+      # iOS Simulator only. macOS UI testing also
       # requires Accessibility permission granted to the process running
       # xcodebuild (otherwise every test fails with "has not loaded
       # accessibility" after a 60 s wait), which a hosted runner cannot grant
