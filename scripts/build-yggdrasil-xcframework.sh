@@ -22,10 +22,10 @@
 # The engine source lives in the repo at:
 #   reference_implementations/yggdrasil-go   (yggdrasil-go v0.5.14)
 #
-# We bind the STANDARD mobile API (contrib/mobile: MobileYggdrasil with
+# We bind the standard mobile API (contrib/mobile: MobileYggdrasil with
 # StartJSON / GetAddressString / GetSubnetString / GetMTU / TakeOverTUN / Stop /
 # GetPeersJSON, plus the free MobileGenerateConfigJSON / MobileGetVersion). This
-# is exactly the surface the reference yggdrasil-ios app (and our extension) use.
+# is the surface that the reference yggdrasil-ios app and our extension use.
 #
 set -ef
 
@@ -40,7 +40,7 @@ PKGSRC=github.com/yggdrasil-network/yggdrasil-go/src/version
 PKGVER=$(git describe --tags 2>/dev/null || echo "v0.5.14")
 LDFLAGS="-X $PKGSRC.buildName=yggdrasil -X $PKGSRC.buildVersion=$PKGVER -s -w"
 
-echo "Building Yggdrasil.xcframework ($PKGVER) — ios + iossimulator + macos ..."
+echo "Building Yggdrasil.xcframework ($PKGVER): ios + iossimulator + macos ..."
 rm -rf Yggdrasil.xcframework
 gomobile bind \
   -target ios,iossimulator,macos -tags mobile \

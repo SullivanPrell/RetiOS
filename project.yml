@@ -33,9 +33,8 @@ packages:
     url: https://github.com/SullivanPrell/NomadNetSwift.git
     from: 2.3.2
   # The Micron (.mu) Tree-sitter grammar, for real syntax highlighting in the
-  # Pages editor. Plain portable C, no UIKit dependency — unlike Runestone
-  # below, it is NOT destinationFilters-restricted and should compile for the
-  # macOS destination too.
+  # Pages editor. Plain portable C with no UIKit dependency, so unlike Runestone
+  # below it has no destinationFilters and compiles for the macOS destination too.
   #
   # See tree-sitter-micron/README.md for the grammar itself and its other
   # editor integrations (VS Code, Zed, Vim, Neovim).
@@ -62,7 +61,6 @@ targets:
     type: application
     # One target builds natively for iPhone, iPad, and Mac. On a Mac it's an AppKit-hosted
     # app, and `#if os(macOS)` code compiles for it.
-    # app wearing a Mac's clothes.
     supportedDestinations: [iOS, macOS]
     deploymentTarget:
       iOS: "18.0"
@@ -76,7 +74,7 @@ targets:
       - path: RetiOS
     info:
       path: RetiOS/Info.plist
-      # `xcodegen generate` overwrites the file at `path` with exactly these properties, so
+      # `xcodegen generate` overwrites the file at `path` with these properties alone, so
       # add every Info.plist key here. A key added in Xcode is lost at the next generate.
       properties:
         # The version comes from MARKETING_VERSION and CURRENT_PROJECT_VERSION in `settings`
@@ -144,8 +142,8 @@ targets:
         product: LXST
       - package: NomadNetSwift
         product: NomadNet
-      # Plain portable C — deliberately no destinationFilters, unlike Runestone
-      # right below. Compiles for both iOS and macOS destinations.
+      # Plain portable C, so unlike Runestone below it has no destinationFilters.
+      # Compiles for both iOS and macOS destinations.
       - package: TreeSitterMicron
         product: TreeSitterMicron
       # iOS only. Runestone is UIKit-based, so linking it for the Mac app fails with "no such
@@ -169,8 +167,8 @@ targets:
       - target: YggdrasilTunnel
         embed: true
 
-  # Yggdrasil packet-tunnel network extension — runs the embedded yggdrasil-go
-  # engine and gives the device a real Yggdrasil IPv6 (split-tunnel 0200::/7).
+  # Yggdrasil packet-tunnel network extension. Runs the embedded yggdrasil-go
+  # engine and gives the device a Yggdrasil IPv6 address (split-tunnel 0200::/7).
   YggdrasilTunnel:
     type: app-extension
     supportedDestinations: [iOS, macOS]
@@ -191,15 +189,15 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.sprell.retios.YggdrasilTunnel
         PRODUCT_NAME: YggdrasilTunnel
         # Hand-written Info.plist (carries the NSExtension packet-tunnel dict).
-        # Referenced via INFOPLIST_FILE — NOT `info:` — so `xcodegen generate`
-        # does not regenerate/overwrite it (which would drop NSExtension).
+        # INFOPLIST_FILE references it. With `info:`, `xcodegen generate` would
+        # overwrite it and drop NSExtension.
         INFOPLIST_FILE: YggdrasilTunnel/Info.plist
         CODE_SIGN_ENTITLEMENTS: YggdrasilTunnel/YggdrasilTunnel.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: YggdrasilTunnel/YggdrasilTunnel-Bridging-Header.h
         DEVELOPMENT_TEAM: "${DEVELOPMENT_TEAM}"
         CODE_SIGN_STYLE: Automatic
         SWIFT_VERSION: "6.0"
-        # Must match the app target's version — the App Store rejects a bundle
+        # Must match the app target's version. The App Store rejects a bundle
         # whose embedded extension disagrees with its container.
         MARKETING_VERSION: "0.18.0"
         CURRENT_PROJECT_VERSION: "36"
@@ -240,7 +238,7 @@ targets:
         # without a generated Info.plist the bundle is rejected at load time.
         GENERATE_INFOPLIST_FILE: "YES"
         CODE_SIGN_STYLE: Automatic
-        # Substituted from $DEVELOPMENT_TEAM — see the app target above.
+        # Substituted from $DEVELOPMENT_TEAM. See the app target above.
         DEVELOPMENT_TEAM: "${DEVELOPMENT_TEAM}"
         # The app hosts the tests, which `@testable import RetiOS` requires.
         # `$(BUNDLE_EXECUTABLE_FOLDER_PATH)` expands to `Contents/MacOS` on macOS and to nothing
@@ -252,11 +250,10 @@ targets:
 
   # UI tests run the real app and drive it through the accessibility API.
   #
-  # Worth the target for one specific reason: `@Environment(SomeModel.self)` is
-  # non-optional and **traps at runtime** when a scene forgets to inject it —
-  # it does not fail to compile, and unit tests never construct a scene, so
-  # nothing else in this project can catch it. macOS makes that sharper still,
-  # because the Preferences window (⌘,) is a *separate* `Settings` scene with
+  # They catch one failure that nothing else in this project can.
+  # `@Environment(SomeModel.self)` is non-optional and traps at runtime when a
+  # scene forgets to inject it. The code still compiles, and unit tests never
+  # construct a scene. macOS adds a second case, because the Preferences window (⌘,) is a *separate* `Settings` scene with
   # its own environment; a screen reachable from both the main window and
   # Preferences can work in one and crash in the other.
   #

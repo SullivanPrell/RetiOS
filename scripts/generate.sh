@@ -14,8 +14,8 @@
 # Package.resolved lockfile into it.
 #
 # Use this instead of a bare `xcodegen generate` so that Xcode and xcodebuild
-# resolve the EXACT package versions the whole team and CI build against, rather
-# than whatever "latest" happens to resolve at that moment:
+# resolve the pinned package versions that CI builds against, instead of the latest
+# ones:
 #
 #   scripts/generate.sh && open RetiOS.xcodeproj      # or: make generate
 #
@@ -39,7 +39,7 @@ export DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-}"
 if [[ -n "$DEVELOPMENT_TEAM" ]]; then
   echo "⚙️  Signing with team $DEVELOPMENT_TEAM"
 else
-  echo "⚙️  No DEVELOPMENT_TEAM set — simulator builds only (see scripts/generate.sh)"
+  echo "⚙️  No DEVELOPMENT_TEAM set: simulator builds only (see scripts/generate.sh)"
 fi
 
 xcodegen generate
@@ -49,5 +49,5 @@ if [[ -f Package.resolved ]]; then
   mkdir -p "$SWIFTPM_DIR"
   cp Package.resolved "$SWIFTPM_DIR/Package.resolved"
 else
-  echo "warning: ./Package.resolved not found — packages will resolve to latest, not pinned" >&2
+  echo "warning: ./Package.resolved not found, so packages will resolve to latest, not pinned" >&2
 fi

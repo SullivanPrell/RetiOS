@@ -11,7 +11,7 @@
 
 #
 # Capture a screenshot of each macOS screen, for reviewing how the Mac build
-# actually looks.
+# looks.
 #
 # XCUITest needs an Accessibility grant and has to activate the app, which fails whenever
 # another app holds focus. This script opens the app on the screen it wants (`-startTab`,
@@ -65,7 +65,7 @@ xcodebuild build \
   CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
   CODE_SIGN_ENTITLEMENTS= PROVISIONING_PROFILE_SPECIFIER= \
   > /tmp/retios-mac-build.log 2>&1 \
-  || { echo "build failed — see /tmp/retios-mac-build.log"; exit 1; }
+  || { echo "build failed: see /tmp/retios-mac-build.log"; exit 1; }
 
 mkdir -p "$OUT"
 
@@ -89,8 +89,7 @@ for screen in "${SCREENS[@]}"; do
     $(launch_args "$screen") >/dev/null 2>&1 &
   pid=$!
 
-  # Wait for the window rather than sleeping a fixed amount: the first frame
-  # can lag behind process start.
+  # Poll for the window, because the first frame can lag behind process start.
   wid=""
   for _ in $(seq 1 40); do
     if wid=$(window_id "$pid" 2>/dev/null); then break; fi

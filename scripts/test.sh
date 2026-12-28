@@ -39,6 +39,6 @@ xcodebuild test \
 if grep -q "TEST SUCCEEDED" /tmp/retios-test.log; then
   printf '\n\033[1;32m✓ unit tests passed\033[0m\n'
 else
-  printf '\n\033[1;31m✗ unit tests failed — full log: /tmp/retios-test.log\033[0m\n'
+  printf '\n\033[1;31m✗ unit tests failed. Full log: /tmp/retios-test.log\033[0m\n'
   exit 1
 fi
