@@ -33,7 +33,7 @@ and `MARKETING_VERSION` in `project.yml`.
   never the node's Reticulum identity. Android and Linux nodes can't find an iPhone while RetiOS is
   in the background, because iOS then hides the service from other systems.
 - A device linked in both directions counts as one BLE mesh peer, where it used to count as two.
-- ReticulumSwift 2.0.0, from 1.42.1, LXMFSwift 2.0.0, LXSTSwift 2.0.0 and NomadNetSwift 3.0.0. An
+- ReticulumSwift 2.0.2, from 1.42.1, LXMFSwift 2.0.0, LXSTSwift 2.0.0 and NomadNetSwift 3.0.0. An
   interface with a network name or passphrase signs every packet each way, which took about 41 ms of
   CPU for each and now takes 0.02 ms (iOS Simulator on an M1 Pro). Stamp searches take about a ninth
   of the CPU. Curve25519 now runs on libsodium, which the app includes.
@@ -55,6 +55,8 @@ and `MARKETING_VERSION` in `project.yml`.
   daemon's.
 - With a shared instance, opening a page or resending a message could freeze the interface while
   the app waited for the daemon.
+- As a transport node, the app sent each interface's waiting announces one every 5 seconds. They now
+  leave as soon as the announce limit allows.
 - On iPhone and iPad, the app's announce-filter calls never reached the background node. The app
   now uses the node's socket and key, with nothing to set.
 - On the Mac, the back button in Settings floated in the middle of the window, and the sidebar's
