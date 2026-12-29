@@ -71,9 +71,16 @@ final class BoundedMessagesTests: XCTestCase {
   }
 
   #if os(iOS)
+  /// Keeps the open thread's container for the rest of the run.
+  ///
+  /// SwiftUI can drop the thread's queries after the test returns, and SwiftData traps on the next
+  /// save in any context if a live query's container is gone.
+  private static var threadContainer: ModelContainer?
+
   /// An open thread marks every message read, including those older than the ones it loads.
   func testAnOpenThreadMarksOlderMessagesRead() async throws {
     let container = try makeContainer()
+    Self.threadContainer = container
     let context = container.mainContext
     let count = MessageWindow.page + 20
     for i in 1...count { context.insert(message(i, isRead: false)) }
