@@ -49,6 +49,7 @@ and `MARKETING_VERSION` in `project.yml`.
 - A message sent to an RRC room before the hub answered showed as sent, but the hub dropped it.
   The app now says that the hub isn't connected.
 - Leaving an RRC room kept its messages in memory and its unread mark.
+- A partial in a NomadNet page now starts with the page's own text and background colors.
 - iOS could end the app in the background before it saved its paths and known destinations. They're
   now saved when the app leaves the foreground.
 - On the Mac with a shared `rnsd`, Tools ▸ Paths showed only the app's own paths. It now shows the

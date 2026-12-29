@@ -8,10 +8,10 @@
 // SPDX-License-Identifier: LicenseRef-Reticulum
 //===----------------------------------------------------------------------===//
 
-import ReticulumSwift
 import XCTest
 
 @testable import RetiOS
+@testable import ReticulumSwift
 
 /// The Interfaces screen's Remove action and its per-interface `rnstatus` block.
 @MainActor
@@ -48,6 +48,17 @@ final class InterfaceRemovalAndStatusTests: XCTestCase {
     stack.removeInterface(named: "test TCP")
 
     XCTAssertEqual(StackController.loadSavedInterfaces(from: defaults)?.count, 0)
+  }
+
+  func testAWiFiPeerIsNotListedBesideItsParent() {
+    let transport = Transport()
+    let parent = AutoInterface(name: "AutoInterface")
+    transport.register(interface: parent)
+    transport.register(
+      interface: AutoInterfacePeer(address: "fe80::1", ifname: "en0", parentInterface: parent))
+
+    XCTAssertEqual(transport.interfaces.count, 2)
+    XCTAssertEqual(transport.listedInterfaces.map(\.name), ["AutoInterface"])
   }
 
   func testStatusBlockShowsStateGravityAndIfacButNotThePassphrase() throws {

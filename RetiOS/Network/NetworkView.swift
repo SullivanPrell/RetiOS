@@ -220,7 +220,7 @@ private struct NetworkToolsView: View {
     let next = NodeInfo(
       paths: await stack.pathTable().count,
       identities: transport.knownIdentities.count,
-      interfaces: transport.interfaces.count
+      interfaces: transport.listedInterfaces.count
     )
     if nodeInfo != next { nodeInfo = next }
   }
@@ -358,7 +358,7 @@ private struct NetworkToolsView: View {
     events = []
     foundEntry = nil
     foundHex = hex
-    requestInterfaces = transport.interfaces.filter(\.isOnline).map(\.name)
+    requestInterfaces = transport.listedInterfaces.filter(\.isOnline).map(\.name)
     lookupTimeout = Transport.pathRequestTimeout
     lookupStarted = Date()
     lookup = Task {

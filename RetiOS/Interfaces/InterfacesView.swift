@@ -140,9 +140,7 @@ struct InterfacesView: View {
         // Offset-keyed rows mis-associate identity when an interface is
         // added/removed (offsets shift), corrupting remove animations
         // and swipe/context-menu state.
-        // The BLE Mesh screen counts its peers, which come and go without bumping the revision.
-        ForEach(transport.interfaces.filter { !($0 is BLEMeshPeerInterface) }, id: \.name) {
-          iface in
+        ForEach(transport.listedInterfaces, id: \.name) { iface in
           interfaceLink(name: iface.name) { InterfaceRow(interface: iface) }
         }
         // The background node runs the saved gateways, so this app has no live object for them.
@@ -356,6 +354,16 @@ private struct InterfaceRow: View {
     case is BLEMeshInterface: return "Bluetooth mesh"
     default: return "Interface"
     }
+  }
+}
+
+extension Transport {
+  /// The interfaces the app lists.
+  ///
+  /// A Bluetooth or Wi-Fi peer isn't listed beside its parent, as in `rnstatus`
+  /// (`rnstatus.py:465-473`). It comes and goes without bumping the revision.
+  var listedInterfaces: [any Interface] {
+    interfaces.filter { !($0 is BLEMeshPeerInterface || $0 is AutoInterfacePeer) }
   }
 }
 
