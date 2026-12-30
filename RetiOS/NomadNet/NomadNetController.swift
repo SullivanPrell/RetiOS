@@ -411,7 +411,10 @@ final class NomadNetController {
         return failed("Response is not text")
       }
       let trimmed = String(markup.reversed().drop(while: \.isWhitespace).reversed())
-      return MicronParser.parsePage(NomadNetUtil.stripModifiers(trimmed) ?? "").nodes
+      return MicronParser.parsePage(
+        NomadNetUtil.stripModifiers(trimmed) ?? "",
+        inheritingColorsFrom: currentPage ?? NomadNet.MicronPage(nodes: [])
+      ).nodes
     }
   }
 
