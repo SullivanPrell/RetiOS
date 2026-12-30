@@ -33,7 +33,7 @@ and `MARKETING_VERSION` in `project.yml`.
   never the node's Reticulum identity. Android and Linux nodes can't find an iPhone while RetiOS is
   in the background, because iOS then hides the service from other systems.
 - A device linked in both directions counts as one BLE mesh peer, where it used to count as two.
-- ReticulumSwift 2.0.3, from 1.42.1, LXMFSwift 2.0.0, LXSTSwift 2.0.0 and NomadNetSwift 3.0.0. An
+- ReticulumSwift 2.1.0, from 1.42.1, LXMFSwift 2.1.0, LXSTSwift 2.0.1 and NomadNetSwift 3.1.0. An
   interface with a network name or passphrase signs every packet each way, which took about 41 ms of
   CPU for each and now takes 0.02 ms (iOS Simulator on an M1 Pro). Stamp searches take about a ninth
   of the CPU. Curve25519 now runs on libsodium, which the app includes.
@@ -50,6 +50,12 @@ and `MARKETING_VERSION` in `project.yml`.
   The app now says that the hub isn't connected.
 - Leaving an RRC room kept its messages in memory and its unread mark.
 - A partial in a NomadNet page now starts with the page's own text and background colors.
+- Back, forward and reload on a NomadNet page dropped the form fields it was requested with.
+- **Callers heard the noise in the room rise between words.** The microphone's automatic gain raised
+  silence as well as speech.
+- Canceling a message didn't stop a transfer that had already started.
+- **As a transport node with one interface, the app didn't relay between two devices on it** that
+  could each hear only this one.
 - iOS could end the app in the background before it saved its paths and known destinations. They're
   now saved when the app leaves the foreground.
 - On the Mac with a shared `rnsd`, Tools ▸ Paths showed only the app's own paths. It now shows the
