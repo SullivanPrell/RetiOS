@@ -31,6 +31,8 @@ struct SettingsView: View {
   @Environment(\.openWindow) private var openWindow
   /// Stored, because HIG ▸ Settings asks the window to reopen on the pane it last showed.
   @AppStorage("settingsPane") private var pane = "general"
+  @State private var isChoosingDaemonFolder = false
+  @State private var daemonFolderHasNoKey = false
   #endif
 
   // Not wrapped in its own `NavigationStack`. `TabRootView` wraps it at the call site, and
@@ -229,13 +231,42 @@ struct SettingsView: View {
         Label("Enter an even number of hex digits.", systemImage: "exclamationmark.triangle")
           .foregroundStyle(Color.rnsError)
       }
+      Button("Choose rnsd Folder…") { isChoosingDaemonFolder = true }
+        .fileImporter(isPresented: $isChoosingDaemonFolder, allowedContentTypes: [.folder]) {
+          readDaemonKey(from: $0)
+        }
+        .fileDialogDefaultDirectory(Self.daemonFolder)
+        .fileDialogBrowserOptions(.includeHiddenFiles)
+      if daemonFolderHasNoKey {
+        Label(
+          "That folder has no rnsd key. Choose the folder with rnsd's config file.",
+          systemImage: "exclamationmark.triangle"
+        )
+        .foregroundStyle(Color.rnsError)
+      }
     } header: {
       Text("Local Daemon")
     } footer: {
       Text(
-        "Enter the rpc_key from the config file of the rnsd on this Mac. A change takes "
+        "RetiOS needs this key to read paths and signal levels from the rnsd on this Mac. Choose "
+          + "rnsd's folder, usually .reticulum in your home folder, to fill it in. A change takes "
           + "effect the next time RetiOS opens.")
     }
+  }
+
+  /// The default folder of `rnsd`, from the user record: the sandbox's home APIs give the container.
+  private static let daemonFolder = getpwuid(getuid()).map {
+    URL(fileURLWithPath: String(cString: $0.pointee.pw_dir)).appendingPathComponent(".reticulum")
+  }
+
+  /// Copies the key, so the app keeps no access to the daemon's private identity.
+  private func readDaemonKey(from result: Result<URL, any Error>) {
+    guard case .success(let folder) = result else { return }
+    let scoped = folder.startAccessingSecurityScopedResource()
+    defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+    let key = try? SharedInstance.rpcKey(configDirectory: folder)
+    if let key { stack.networkSettings.rpcKey = key.hexString }
+    daemonFolderHasNoKey = key == nil
   }
   #endif
 

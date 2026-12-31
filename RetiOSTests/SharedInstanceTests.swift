@@ -195,6 +195,28 @@ final class SharedInstanceTests: XCTestCase {
     XCTAssertTrue(app.wantsDestinationType("nomadnetwork.node"))
   }
 
+  /// `Reticulum.py:399-400` and `:616-622`: the config's `rpc_key`, or the derived key.
+  func testAnInstancesKeyComesFromItsFolder() throws {
+    let previous = Reticulum.rpcKey
+    defer { Reticulum.rpcKey = previous }
+    let folder = URL(fileURLWithPath: "/tmp/rt-\(UUID().uuidString.prefix(8))")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    XCTAssertThrowsError(try SharedInstance.rpcKey(configDirectory: folder))
+
+    for config in ["[reticulum]\n", "[reticulum]\nrpc_key = c0ffee\n"] {
+      Reticulum.rpcKey = nil
+      try Data(config.utf8).write(to: folder.appendingPathComponent("config"))
+      let node = try InstanceConnection.attach(
+        configDirectory: folder, synthesizeInterfaces: false,
+        localSocketPath: folder.appendingPathComponent("rns.sock").path)
+      defer { node.stop() }
+      XCTAssertEqual(
+        try SharedInstance.rpcKey(configDirectory: folder), node.reticulum.rpcAuthenticationKey())
+    }
+    XCTAssertEqual(Reticulum.rpcKey, Data([0xc0, 0xff, 0xee]), "the control: the config was read")
+  }
+
   func testTheAppAttachesOnlyWhenTheNodeCarriesEveryInterface() {
     let gateway = StackController.SavedInterface(name: "gw", host: "h", port: 1)
     let yggPeer = StackController.SavedInterface(
