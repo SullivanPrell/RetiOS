@@ -10,9 +10,10 @@ and `MARKETING_VERSION` in `project.yml`.
 - **Settings ▸ Licenses** shows the app's notice and the license of every component in it. On the
   Mac it has its own window, opened from Settings ▸ General. The notice now covers Yggdrasil,
   SwiftTerm and ble-reticulum, which it left out.
-- **An RPC key setting on the Mac.** Settings ▸ General ▸ Local Daemon takes the `rpc_key` from your
-  `rnsd` config. Without it the daemon refuses the app's calls and logs `RPC auth failed`. The
-  key is kept in the Keychain.
+- **An RPC key setting on the Mac.** Settings ▸ General ▸ Local Daemon fills in the key of the `rnsd`
+  on your Mac when you choose its folder, or takes one that you type. Without it the daemon refuses
+  the app's calls and logs `RPC auth failed`. The key is kept in the Keychain. An iPhone or iPad
+  needs no setting: the app reads its background node's key itself.
 - **Slash commands in RRC rooms**, as in NomadNet: `/join`, `/part`, `/me`, `/nick`, `/who`,
   `/list`, `/topic`, `/clear`, `/ping`, and the moderation commands. `/help` lists them all. The
   app used to send most of them to the room as text.
