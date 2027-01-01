@@ -22,7 +22,7 @@ options:
 packages:
   ReticulumSwift:
     url: https://github.com/SullivanPrell/ReticulumSwift.git
-    from: 2.1.1
+    from: 2.1.2
   LXMFSwift:
     url: https://github.com/SullivanPrell/LXMFSwift.git
     from: 2.1.0

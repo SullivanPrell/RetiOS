@@ -34,7 +34,7 @@ and `MARKETING_VERSION` in `project.yml`.
   never the node's Reticulum identity. Android and Linux nodes can't find an iPhone while RetiOS is
   in the background, because iOS then hides the service from other systems.
 - A device linked in both directions counts as one BLE mesh peer, where it used to count as two.
-- ReticulumSwift 2.1.1, from 1.42.1, LXMFSwift 2.1.0, LXSTSwift 2.0.1 and NomadNetSwift 3.1.0. An
+- ReticulumSwift 2.1.2, from 1.42.1, LXMFSwift 2.1.0, LXSTSwift 2.0.1 and NomadNetSwift 3.1.0. An
   interface with a network name or passphrase signs every packet each way, which took about 41 ms of
   CPU for each and now takes 0.02 ms (iOS Simulator on an M1 Pro). Stamp searches take about a ninth
   of the CPU. Curve25519 now runs on libsodium, which the app includes.
